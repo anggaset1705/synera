@@ -1,4 +1,6 @@
-﻿# Berkontribusi ke SYNERA
+# Berkontribusi ke SYNERA
+
+[English](CONTRIBUTING.en.md)
 
 Terima kasih telah membantu. Mulai dengan issue yang menjelaskan masalah, versi Windows, layanan AI, langkah reproduksi, hasil yang diharapkan, dan hasil yang terjadi. Hapus semua token, cookie, alamat email, chat pribadi, dan jalur folder sensitif dari log serta screenshot.
 
