@@ -1,0 +1,55 @@
+{
+    "productName":  "SYNERA",
+    "version":  "0.2.0",
+    "identifier":  "id.synera.desktop",
+    "build":  {
+                  "frontendDist":  "../renderer"
+              },
+    "app":  {
+                "withGlobalTauri":  true,
+                "windows":  [
+                                {
+                                    "label":  "main",
+                                    "title":  "SYNERA",
+                                    "width":  1440,
+                                    "height":  900,
+                                    "minWidth":  1024,
+                                    "minHeight":  640
+                                }
+                            ],
+                "security":  {
+                                 "csp":  "default-src \u0027self\u0027; script-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; img-src \u0027self\u0027 data: blob: asset: http://asset.localhost; media-src \u0027self\u0027 data: blob: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost; font-src \u0027self\u0027 data:; object-src \u0027none\u0027; frame-src \u0027none\u0027; base-uri \u0027none\u0027",
+                                 "assetProtocol":  {
+                                                       "enable":  true,
+                                                       "scope":  [
+                                                                     "$APPLOCALDATA/attachments/**"
+                                                                 ]
+                                                   }
+                             }
+            },
+    "bundle":  {
+                   "active":  true,
+                   "targets":  [
+                                   "nsis"
+                               ],
+                   "icon":  [
+                                "icons/icon.ico",
+                                "icons/icon.png"
+                            ],
+                   "resources":  [
+                                     "runtime/"
+                                 ],
+                   "windows":  {
+                                   "nsis":  {
+                                                "headerImage":  "icons/installer-header.bmp",
+                                                "sidebarImage":  "icons/installer-sidebar.bmp",
+                                                "installerIcon":  "icons/icon.ico",
+                                                "languages":  [
+                                                                  "Indonesian",
+                                                                  "English"
+                                                              ],
+                                                "installMode":  "currentUser"
+                                            }
+                               }
+               }
+}

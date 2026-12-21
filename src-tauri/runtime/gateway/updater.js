@@ -1,0 +1,69 @@
+// Kantor AI — cek update dari rilis GitHub, tanpa dependency eksternal.
+// Hanya MEMBACA info rilis terbaru; tidak mengunduh/memasang apa pun sendiri.
+// Pemakai yang memutuskan mengunduh installer versi baru.
+'use strict';
+const https = require('https');
+
+// Repo rilis resmi. Bisa diganti lewat environment variable bila repo pindah.
+const DEFAULT_REPO = process.env.KANTOR_AI_UPDATE_REPO || 'anggaset1705/kantor-ai-desktop';
+
+// Bandingkan versi semver sederhana: "1.2.3" vs "v1.2.10".
+// Hasil: -1 bila a<b, 0 bila sama, 1 bila a>b.
+function compareVersions(a, b) {
+  const pa = String(a || '0').replace(/^v/i, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0').replace(/^v/i, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+function fetchJson(url, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, {
+      headers: { 'User-Agent': 'Kantor-AI-Updater', Accept: 'application/vnd.github+json' },
+      timeout: timeoutMs || 10000,
+    }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; if (data.length > 1024 * 1024) req.destroy(new Error('Respons terlalu besar')); });
+      res.on('end', () => {
+        if (res.statusCode === 404) return resolve(null); // belum ada rilis
+        if (res.statusCode !== 200) return reject(new Error('GitHub menjawab ' + res.statusCode));
+        try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('Cek update kehabisan waktu')));
+    req.on('error', reject);
+  });
+}
+
+// Cek apakah ada versi lebih baru dari currentVersion.
+// Selalu mengembalikan objek (tidak pernah throw) supaya UI aman:
+// { ok, updateAvailable, currentVersion, latestVersion, url, notes, error }
+async function checkForUpdate(currentVersion, repo) {
+  const target = repo || DEFAULT_REPO;
+  try {
+    const rel = await fetchJson(`https://api.github.com/repos/${target}/releases/latest`);
+    if (!rel || !rel.tag_name) {
+      return { ok: true, updateAvailable: false, currentVersion, latestVersion: null, url: null, notes: '', error: null };
+    }
+    const latestVersion = String(rel.tag_name).replace(/^v/i, '');
+    // Cari aset installer .exe bila ada; kalau tidak, pakai halaman rilis.
+    const exe = (rel.assets || []).find((a) => /\.exe$/i.test(a.name || ''));
+    return {
+      ok: true,
+      updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
+      currentVersion,
+      latestVersion,
+      url: exe ? exe.browser_download_url : rel.html_url,
+      notes: String(rel.body || '').slice(0, 2000),
+      error: null,
+    };
+  } catch (err) {
+    return { ok: false, updateAvailable: false, currentVersion, latestVersion: null, url: null, notes: '', error: String(err.message || err) };
+  }
+}
+
+module.exports = { checkForUpdate, compareVersions, DEFAULT_REPO };

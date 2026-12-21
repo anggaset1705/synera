@@ -1,0 +1,19 @@
+﻿/src-tauri/target/
+/src-tauri/muse-agent-engine/target/
+/src-tauri/runtime/node.exe
+/src-tauri/runtime/synera-agent-engine.exe
+/src-tauri/gen/
+*.log
+*.bak
+*.exe
+*.msi
+*.zip
+.env
+.env.*
+node_modules/
+dist/
+build/
+data/
+backups/
+**/WebView2/
+**/User Data/

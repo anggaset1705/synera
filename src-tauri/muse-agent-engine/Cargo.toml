@@ -1,0 +1,15 @@
+[package]
+name = "synera-agent-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace]
+members = ["vendor/muse-agent", "vendor/muse-store"]
+resolver = "2"
+
+[dependencies]
+muse-agent = { path = "vendor/muse-agent" }
+serde_json = "1"
+async-trait = "0.1"
+tokio = { version = "1", features = ["full"] }

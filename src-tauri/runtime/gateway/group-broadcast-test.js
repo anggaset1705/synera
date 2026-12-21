@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {groupTargets}=require('./routing');
+const all=[{id:'s',name:'SOUKLE',role:'Frontend'},{id:'r',name:'Roland',role:'Backend'},{id:'a',name:'Aldo',role:'DevOps'},{id:'b',name:'Baskara',role:'APK Developer'}];
+const names=t=>groupTargets(t,all).map(m=>m.name);
+assert.deepEqual(names('Sekarang kita bekerja di proyek apa? Sebutkan lokasi foldernya.'),all.map(m=>m.name));
+assert.deepEqual(names('Halo semuanya, bagaimana progres?'),all.map(m=>m.name));
+assert.deepEqual(names('Aldo, apa kabar?'),all.map(m=>m.name));
+assert.deepEqual(names('@semuanya apa kabar?'),all.map(m=>m.name));
+assert.deepEqual(names('@Roland cek bagian backend'),['Roland']);
+assert.deepEqual(names('@Aldo dan @Baskara cek hasil'),['Aldo','Baskara']);
+assert.deepEqual(names('@TidakAda halo'),[]);
+console.log('PASS broadcast plain group message to four, explicit mention routing, unknown mention safety');

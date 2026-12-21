@@ -1,0 +1,21 @@
+'use strict';
+const assert=require('assert/strict');
+const {explicitUserTargets,relayTargets}=require('./routing');
+const {ConversationRegistry,ensureContext,conversationUrl}=require('./conversations');
+const {createAdapter}=require('./adapters');
+(async()=>{
+ const roster=[{id:'a',name:'Soukle'},{id:'b',name:'Roland'},{id:'c',name:'Aldo T.'}];
+ const ids=(text,list=roster)=>explicitUserTargets(text,list).map(x=>x.id);
+ assert.deepEqual(ids('@semuanya halo'),['a','b','c']);assert.deepEqual(ids('@SEMuaNYA @Aldo'),['a','b','c']);assert.deepEqual(ids('@Aldo T. hai'),['c']);
+ assert.deepEqual(ids('@semuanya',roster.slice(1,2)),['b']);assert.deepEqual(ids('@Roland halo'),['b']);assert.deepEqual(ids('email@semuanya.com'),[]);assert.deepEqual(ids('`@semuanya`'),[]);assert.deepEqual(ids('@semuanya2'),[]);assert.deepEqual(relayTargets(roster[0],'@semuanya',roster),[]);
+ const registry=new ConversationRegistry(),context=()=>({roomContext:{registry,key:'soukle|chat-qa',service:'muse'},transportState:{}}),old={composer:true,count:5,userCount:2,text:'old',pageKey:'https://muse.ai/'},fresh={composer:true,count:0,userCount:0,text:'',pageKey:'https://muse.ai/thread/new'};
+ assert.equal(conversationUrl('muse','https://muse.ai/thread/new'),null);assert.equal(conversationUrl('muse','https://muse.ai/thread/test-id'),'https://muse.ai/thread/test-id');
+ let seq=[old,old,fresh,fresh],opened=0;let session=context();
+ const adapter={openNewChat:async()=>{opened++},waitForReady:async()=>seq.shift()||fresh};
+ await ensureContext(session,adapter,old,{wait:async()=>{}});assert.equal(opened,1);assert(session.roomContext.started);
+ await assert.rejects(ensureContext(context(),{openNewChat:async()=>{},waitForReady:async()=>old},old,{wait:async()=>{}}),/belum dapat diverifikasi/);
+ await assert.rejects(ensureContext(context(),{openNewChat:async()=>{},waitForReady:async()=>({...fresh,composerText:'manual'})},old,{wait:async()=>{}}),/draf/);
+ const muse=createAdapter('muse');let k=0;muse.readReply=async()=>[null,{composer:false},{composer:true}][Math.min(k++,2)];
+ assert.equal(await muse.loginStatus({}, {wait:async()=>{}}),'connected');muse.readReply=async()=>({composer:false});assert.equal(await muse.loginStatus({}, {tries:2,wait:async()=>{}}),'unknown');muse.readReply=async()=>({authRequired:true,composer:false});assert.equal(await muse.loginStatus({}, {wait:async()=>{}}),'login-required');
+ console.log('PASS: explicit broadcast limited to room, distinct DM, no AI broadcast, delayed Muse fresh chat, old history and draft blocked, login tri-state');
+})().catch(e=>{console.error(e);process.exitCode=1});

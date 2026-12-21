@@ -1,0 +1,282 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SYNERA</title><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="icons.css"><link rel="stylesheet" href="live.css"></head><body><div id="legacy-engine" hidden>
+<div id="legacy-app">
+  <!-- Rel ikon kiri -->
+  <nav id="rail">
+    <div class="logo" title="Kantor AI">K</div>
+    <button class="rail-btn active" data-screen="chat"><span class="rail-ico">💬</span>Chat</button>
+    <button class="rail-btn" data-screen="anggota"><span class="rail-ico">👥</span>Anggota</button>
+    <button class="rail-btn" data-screen="proyek"><span class="rail-ico">📁</span>Proyek</button>
+    <button class="rail-btn" data-screen="terminal"><span class="rail-ico">&lt;/&gt;</span>Terminal</button>
+    <button class="rail-btn" data-screen="git"><span class="rail-ico">⑂</span>Git</button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" data-screen="anggota"><span class="rail-ico">⚙️</span>Setelan</button>
+  </nav>
+
+  <!-- ===== Layar Chat ===== -->
+  <section id="screen-chat" class="screen active">
+    <aside id="chat-list">
+      <div class="chat-list-head">
+        <h2>Percakapan</h2>
+        <span class="count-pill" id="member-count">5</span>
+      </div>
+      <input id="chat-search" type="search" placeholder="Cari percakapan">
+      <div class="list-label">GRUP &amp; PESAN PRIBADI</div>
+      <div id="thread-list"></div><div class="thread-footer"><button id="add-group-btn" type="button" title="Buat grup baru" aria-label="Buat grup baru">+</button></div>
+    </aside>
+    <main id="chat-main">
+      <header id="chat-head">
+        <div>
+          <button id="chat-title" type="button">🌐 Grup Kantor</button>
+          <div id="chat-subtitle">Semua anggota · pesan di sini dibaca semua orang</div>
+        </div>
+        <div class="room-actions"><button id="room-reset-btn" class="btn-ghost">Reset chat</button><span id="live-pill">● 5 Live</span></div>
+      </header>
+      <div id="msgs"></div>
+      <div id="route-hint" hidden></div>
+      <div id="attachment-draft" hidden></div>
+      <form id="composer">
+        <button type="button" id="attach-btn" title="Tambahkan file, gambar atau video" aria-label="Tambahkan lampiran">📎</button>
+        <input id="composer-input" type="text" placeholder="Tulis pesan untuk tim… (awali &quot;Aldo —&quot; untuk pesan terarah)" autocomplete="off">
+        <button type="submit" id="send-btn">Kirim ➤</button>
+      </form>
+    </main>
+  </section>
+  <dialog id="forward-dialog"><h3>Teruskan lampiran</h3><p id="forward-name"></p><label for="forward-recipient">Penerima</label><select id="forward-recipient"></select><div class="forward-actions"><button type="button" id="forward-cancel">Batal</button><button type="button" id="forward-confirm" class="btn-primary">Tambahkan ke pesan</button></div></dialog>
+
+  <!-- ===== Layar Anggota ===== -->
+  <section id="screen-anggota" class="screen">
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1>Anggota <span class="count-pill" id="anggota-count">5 anggota</span></h1>
+          <p>Kelola tim AI Anda, status, dan model yang digunakan.</p>
+        </div>
+        <button id="add-member-btn" class="btn-primary">+ Tambah Anggota</button>
+      </header>
+      <div class="filter-row">
+        <button class="chip active">Semua</button>
+        <button class="chip"><span class="dot dot-green"></span>Bekerja</button>
+        <button class="chip"><span class="dot dot-amber"></span>Standby</button>
+        <button class="chip"><span class="dot dot-grey"></span>Idle hemat</button>
+      </div>
+      <div id="member-grid"></div>
+    </div>
+  </section>
+
+  <!-- ===== Layar Proyek ===== -->
+  <section id="screen-proyek" class="screen">
+    <div class="page page-wide">
+      <header class="page-head">
+        <div>
+          <h1>Proyek</h1>
+          <p id="project-path">Belum ada folder dipilih.</p><label class="scope-label">Ruang <select id="project-room" class="room-select"></select></label>
+        </div>
+        <div class="head-actions">
+
+          <button id="pick-folder-btn" class="btn-primary">Pilih Folder Proyek</button>
+        </div>
+      </header>
+      <details id="work-panel" class="work-panel" open>
+        <summary><strong id="work-mode-title">Kerja Tim AI</strong> <span id="work-badge">Siap</span></summary>
+        <p class="muted">Turbo • Auto Approve Always di folder terpilih. Tugas dan isi file yang dibaca dikirim ke akun AI anggota. Script npm berjalan dengan hak pengguna PC; gunakan hanya proyek tepercaya. Push/merge tetap manual.</p>
+        <textarea id="work-task" rows="3" placeholder="Tugas dan kriteria selesai, contoh: buat halaman login, uji desktop/HP, semua tes harus lulus."></textarea>
+        <div class="work-fields">
+          <label>URL review (opsional)<input id="work-url" placeholder="http://localhost:5173"></label>
+          <label>Jalankan server<select id="work-preview"><option value="">Sudah berjalan / tidak perlu</option><option value="dev">npm run dev</option><option value="start">npm run start</option><option value="preview">npm run preview</option></select></label>
+          <label class="work-check"><input type="checkbox" id="work-commit"> Commit lokal otomatis</label>
+        </div>
+        <div class="head-actions"><button id="work-start" class="btn-primary">Mulai kerja tim</button><button id="work-pause" class="btn-ghost" disabled>Jeda</button><button id="work-resume" class="btn-ghost" disabled>Lanjutkan</button><button id="work-cancel" class="btn-ghost" disabled>Batalkan</button></div>
+        <div class="head-actions"><button id="work-hp" class="btn-ghost">HP tugas</button><button id="work-reset" class="btn-ghost">Reset konteks tugas</button></div><p id="work-note" class="muted"></p><div id="work-members"></div><pre id="work-log"></pre>
+      </details>
+      <div id="project-layout">
+        <aside id="explorer">
+          <div class="list-label">EXPLORER</div>
+          <div id="file-tree"><p class="muted">Pilih folder untuk melihat isinya.</p></div>
+        </aside>
+        <div id="editor-wrap">
+          <div id="editor-head"><span id="editor-file">Belum ada file dibuka</span>
+            <button id="save-file-btn" class="btn-ghost" disabled>Simpan</button></div>
+          <textarea id="editor" spellcheck="false" placeholder="Klik file di explorer untuk membuka dan mengeditnya di sini."></textarea>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Layar Terminal ===== -->
+  <section id="screen-terminal" class="screen">
+    <div class="page page-wide">
+      <header class="page-head">
+        <div>
+          <h1>Terminal</h1><label class="scope-label">Ruang <select id="terminal-room" class="room-select"></select></label><p id="terminal-path"></p>
+          <p>Terminal lokal realtime. Jalankan perintah di folder proyek, atau gunakan Kerja Tim AI di menu Proyek.</p><button id="terminal-stop" class="btn-ghost">Hentikan proses</button>
+        </div>
+      </header>
+      <div id="terminal">
+        <div id="terminal-out">Kantor AI Terminal — ketik perintah lalu Enter. Contoh: dir, git status, npm run dev</div>
+        <form id="terminal-form">
+          <span id="terminal-prompt">kantor&gt;</span>
+          <input id="terminal-input" type="text" autocomplete="off" spellcheck="false" placeholder="perintah…"><button id="terminal-stdin" class="btn-ghost" type="button">Kirim input proses</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Layar Git & Repo ===== -->
+  <section id="screen-git" class="screen">
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1>Git &amp; Repo</h1><label class="scope-label">Ruang <select id="git-room" class="room-select"></select></label><p id="git-path"></p>
+          <p>Branch, perubahan, commit, dan rumah repo tim Anda.</p>
+        </div>
+        <button id="refresh-git-btn" class="btn-ghost">↻ Muat Ulang</button>
+      </header>
+      <div class="git-grid">
+        <div class="card">
+          <h3>Repository lokal</h3>
+          <p>Branch: <strong id="git-branch">—</strong></p>
+          <p class="muted" id="git-remote">Remote belum terbaca.</p>
+          <div class="list-label">PERUBAHAN</div>
+          <ul id="git-changes"><li class="muted">Belum dimuat.</li></ul>
+          <label class="field-label" for="commit-msg">Pesan commit</label>
+          <input id="commit-msg" type="text" placeholder="feat: jelaskan perubahan ini">
+          <div class="btn-row">
+            <button id="commit-btn" class="btn-ghost">Commit</button>
+            <button id="commit-push-btn" class="btn-primary">Commit &amp; Push</button>
+          </div>
+          <p class="muted" id="git-result"></p>
+        </div>
+        <div class="card">
+          <h3>Hubungkan repo</h3>
+          <div class="connect-row">
+            <div><strong>GitHub</strong><div class="muted" id="github-state">Belum terhubung</div></div>
+            <span class="btn-row-inline">
+              <button class="btn-primary" data-connect="github">Connect GitHub</button>
+              <button class="btn-ghost" data-disconnect="github" hidden>Putuskan</button>
+            </span>
+          </div>
+          <div class="connect-row">
+            <div><strong>Gitea</strong><div class="muted" id="gitea-state">Belum terhubung</div></div>
+            <span class="btn-row-inline">
+              <button class="btn-ghost" data-connect="gitea">Connect Gitea</button>
+              <button class="btn-ghost" data-disconnect="gitea" hidden>Putuskan</button>
+            </span>
+          </div>
+
+          <form id="connect-form" hidden>
+            <h4 id="connect-title">Connect</h4>
+            <p class="muted">Izin yang diminta aplikasi ini, terang-terangan:</p>
+            <ul id="connect-permissions" class="perm-list"></ul>
+            <p class="muted" id="connect-guide"></p>
+            <div id="gitea-url-row" hidden>
+              <label class="field-label" for="gitea-base-url">Alamat server Gitea</label>
+              <input id="gitea-base-url" type="text" placeholder="https://gitea.contoh.id" autocomplete="off">
+            </div>
+            <label class="field-label" for="connect-token">Token akses (dimasukkan pemilik akun)</label>
+            <input id="connect-token" type="password" placeholder="Tempel token di sini" autocomplete="off">
+            <p class="muted">Token disimpan aman di PC ini (file mode 600), tidak pernah dikirim ke mana-mana selain ke layanan itu sendiri, dan tidak ditampilkan lagi sesudah disimpan.</p>
+            <p class="error" id="connect-error"></p>
+            <div class="btn-row">
+              <button type="button" id="connect-cancel" class="btn-ghost">Batal</button>
+              <button type="submit" id="connect-submit" class="btn-primary">Validasi &amp; Simpan</button>
+            </div>
+          </form>
+
+          <label class="field-label" for="repo-provider">Buat repo private di</label>
+          <select id="repo-provider">
+            <option value="github">GitHub</option>
+            <option value="gitea">Gitea</option>
+          </select>
+          <label class="field-label" for="repo-name">Nama repo private baru</label>
+          <input id="repo-name" type="text" placeholder="mis. proyek-baru">
+          <label class="field-label" for="repo-desc">Deskripsi (boleh kosong)</label>
+          <input id="repo-desc" type="text" placeholder="Repo tim Kantor AI">
+          <button id="create-repo-btn" class="btn-primary btn-block">Buat Repo Private + Push Folder Proyek</button>
+          <p class="muted" id="create-repo-result"></p>
+          <div class="list-label">REPO ANDA</div>
+          <ul id="repo-list"><li class="muted">Hubungkan GitHub/Gitea untuk melihat daftar repo.</li></ul>
+        </div>
+        <div class="card">
+          <h3>Pull Request</h3>
+          <div class="pr-card">
+            <div><strong>PR dari branch saat ini</strong><div class="muted">Branch tugas di-push lalu PR dibuat ke branch tujuan. Merge ditinjau manusia atau anggota peninjau, bukan asal gabung.</div></div>
+            <span class="status-pill status-standby">Ditinjau dulu</span>
+          </div>
+          <label class="field-label" for="pr-title">Judul pull request</label>
+          <input id="pr-title" type="text" placeholder="feat: jelaskan perubahan branch ini">
+          <label class="field-label" for="pr-base">Branch tujuan</label>
+          <input id="pr-base" type="text" value="main">
+          <label class="field-label" for="pr-body">Keterangan (boleh kosong)</label>
+          <input id="pr-body" type="text" placeholder="Ringkasan + cara menguji">
+          <button id="create-pr-btn" class="btn-primary btn-block">Push Branch &amp; Buat PR</button>
+          <p class="muted" id="pr-result"></p>
+          <ul id="pr-list"><li class="muted">Belum ada pull request dibuat dari sini.</li></ul>
+          <label class="field-label" for="merge-pr-number">Merge PR nomor</label>
+          <input id="merge-pr-number" type="number" min="1" placeholder="mis. 3">
+          <label class="field-label" for="merge-method">Cara merge</label>
+          <select id="merge-method">
+            <option value="merge">Merge commit</option>
+            <option value="squash">Squash</option>
+            <option value="rebase">Rebase</option>
+          </select>
+          <button id="merge-pr-btn" class="btn-ghost btn-block">Merge PR (sesudah ditinjau)</button>
+          <p class="muted" id="merge-result"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Modal tambah anggota -->
+<div id="member-modal" class="modal" hidden>
+  <div class="modal-card">
+    <h2 id="member-modal-title">Tambah Anggota</h2>
+    <p class="muted">Anggota baru login manual di panel HP-nya. Password tidak pernah disimpan aplikasi.</p>
+    <label class="field-label" for="new-name">Nama</label>
+    <input id="new-name" type="text" placeholder="mis. Sinta">
+    <label class="field-label" for="new-role">Peran</label>
+    <select id="new-role">
+      <option>Mobile Developer (APK)</option><option>QA Fungsional</option><option>QA Visual</option>
+      <option>Frontend</option><option>Backend</option><option>UI/UX Designer</option>
+      <option>DevOps</option><option>SEO</option><option>Penulis Konten</option>
+      <option>Riset Produk &amp; Kompetitor</option><option>Copywriting &amp; Dokumentasi</option>
+      <option>Rilis &amp; ASO</option><option>Spesifikasi Produk</option><option>Keamanan</option>
+      <option value="lainnya">Lainnya (tulis sendiri)</option>
+    </select>
+    <input id="new-role-custom" type="text" placeholder="Tulis peran sesuai orangnya" hidden>
+    <label class="field-label" for="new-service">Layanan</label>
+    <select id="new-service">
+      <option>Muse</option><option>ChatGPT</option><option>Claude</option><option>Gemini</option>
+    </select>
+    <p class="error" id="member-error"></p>
+    <div class="btn-row">
+      <button id="member-delete" class="btn-danger" hidden>Hapus anggota</button><button id="member-cancel" class="btn-ghost">Batal</button>
+      <button id="member-save" class="btn-primary">Buat Anggota</button>
+    </div>
+  </div>
+</div>
+
+<div id="group-modal" class="modal" hidden>
+ <div class="modal-card"><h2 id="group-modal-title">Buat Grup</h2>
+ <label class="field-label" for="group-name">Nama grup</label><input id="group-name" maxlength="100" placeholder="Mis. Grup A">
+ <div class="field-label">Anggota grup</div><div id="group-member-list"></div><p id="group-error" class="error"></p>
+ <div class="btn-row"><button id="group-delete" class="btn-danger" hidden>Hapus grup</button><button id="group-cancel" class="btn-ghost">Batal</button><button id="group-save" class="btn-primary">Simpan</button></div>
+ </div>
+</div>
+<!-- Lightbox gambar -->
+<div id="lightbox" hidden>
+  <img id="lightbox-img" alt="">
+  <div class="lb-btns">
+    <a id="lb-download" href="#" download>⬇ Download</a>
+    <button id="lb-close" type="button">✕ Tutup</button>
+  </div>
+</div>
+
+
+<div id="update-banner" hidden style="position:fixed;top:14px;right:14px;z-index:999;background:#0F1B2D;color:#fff;border:1px solid #2563EB;border-radius:12px;padding:14px 16px;max-width:360px;box-shadow:0 12px 32px rgba(0,0,0,.25);font-family:Inter,system-ui,sans-serif">
+  <strong id="update-title">Versi baru tersedia</strong>
+  <p id="update-text" style="margin:6px 0 10px;font-size:13px;opacity:.85"></p>
+  <button id="update-download" style="background:#2563EB;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">Unduh versi baru</button>
+  <button id="update-later" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:8px 12px;cursor:pointer;margin-left:6px">Nanti saja</button>
+</div>
+</div><div id="app" class="app" data-theme="professional"></div><script src="tauri-bridge.js"></script><script src="engine.js"></script><script src="app.js"></script></body></html>

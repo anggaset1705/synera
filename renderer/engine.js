@@ -1,0 +1,932 @@
+(function(){
+// Kantor AI — logika renderer.
+// Chat grup/DM lokal, routing sapaan terarah, kartu anggota,
+// tambah anggota, proyek, terminal, dan Git lewat IPC (window.kantor).
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
+const nowTime = () => new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+// ---------- data anggota awal ----------
+const AVATAR_COLORS = ['#2563EB', '#7C3AED', '#DB2777', '#D97706', '#059669', '#0891B2', '#DC2626'];
+// Aplikasi mulai KOSONG (keputusan bos 16 Des 2026): tidak ada akun contoh,
+// pemakai menambah anggotanya sendiri. Anggota tersimpan di PC pemakai.
+const members = JSON.parse(localStorage.getItem('kantor-members') || '[]');
+members.forEach((m,i)=>{
+ m.color=m.color||AVATAR_COLORS[i%AVATAR_COLORS.length];
+ m.accountId=m.accountId||m.name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+ m.dmRoom=m.dmRoom||m.name;
+});
+const oldGroups=localStorage.getItem('kantor-groups');
+const groups=oldGroups?JSON.parse(oldGroups):[{id:'global',name:'Grup Kantor',all:true,memberIds:[]}];
+const saveGroups=()=>localStorage.setItem('kantor-groups',JSON.stringify(groups));
+const groupOf=key=>groups.find(g=>g.id===key);
+const membersFor=key=>{const g=groupOf(key);return g?members.filter(m=>g.all||g.memberIds.includes(m.accountId)):members.filter(m=>m.dmRoom===key);};
+const roomKeys=()=>[...groups.map(g=>g.id),...members.map(m=>m.dmRoom)];
+const memberPayload=m=>({accountId:m.accountId,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service,
+ status:m.status,connected:!!m.connected,model:m.model,models:m.models,reasoning:m.reasoning});
+saveGroups();
+function saveMembers() { localStorage.setItem('kantor-members', JSON.stringify(members)); }
+saveMembers();
+
+const MODELS = {
+  ChatGPT: ['GPT-5', 'GPT-5 Mini', 'GPT-4o'],
+  Claude: ['Claude Opus 4.1', 'Claude Sonnet 4.5', 'Claude Haiku 4.5'],
+  Gemini: ['Auto', 'Everyday help · 4 Hydrogen', 'Deeper analysis · 4 Neon', 'Code & complex work · 4 Carbon'],
+};
+const REASONING = ['Rendah', 'Sedang', 'Tinggi'];
+
+// ---------- navigasi layar ----------
+document.querySelectorAll('.rail-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.rail-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
+    $('screen-' + btn.dataset.screen).classList.add('active');
+    if (btn.dataset.screen === 'git') refreshGit();
+    if (btn.dataset.screen === 'anggota'&&window.syneraPrefs?.quota!==false) refreshAllQuotas();
+  });
+});
+
+// ---------- chat ----------
+let thread=roomKeys()[0]||null;
+const textDrafts=new Map();
+const threads=Object.create(null);
+roomKeys().forEach(k=>{threads[k]=[];});
+// Custom chat history is local to this WebView profile, separated by room.
+// IndexedDB records are append-only; no provider-native history is overwritten.
+let historyDB,historyWarned=false;
+function historyOpen(){
+ if(historyDB)return historyDB;
+ historyDB=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('synera-custom-chat-history',1);
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('messages')){const store=db.createObjectStore('messages',{autoIncrement:true});store.createIndex('room','room',{unique:false});}};
+  req.onsuccess=()=>resolve(req.result);
+  req.onerror=()=>reject(req.error||Error('Riwayat tidak dapat dibuka.'));
+  req.onblocked=()=>reject(Error('Riwayat sedang digunakan versi lain.'));
+ });
+ return historyDB;
+}
+function historyError(err,key=thread){
+ console.warn('SYNERA chat history:',err);
+ if(historyWarned||!key||!roomKeys().includes(key))return;historyWarned=true;
+ (threads[key]=threads[key]||[]).push({name:'SYNERA',text:'Riwayat lokal tidak dapat disimpan. Percakapan saat ini tetap tampil; periksa ruang penyimpanan sebelum menutup aplikasi.',at:nowTime()});
+ if(thread===key)renderMessages();
+}
+function persistMessage(key,msg){
+ historyOpen().then(db=>new Promise((resolve,reject)=>{
+  const tx=db.transaction('messages','readwrite');tx.objectStore('messages').add({room:key,message:msg});
+  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Penyimpanan dibatalkan.'));
+ })).catch(err=>historyError(err,key));
+}
+async function restoreHistory(){
+ try{
+  const db=await historyOpen();
+  const keys=roomKeys();
+  await Promise.all(keys.map(key=>new Promise((resolve,reject)=>{
+   const tx=db.transaction('messages','readonly'),req=tx.objectStore('messages').index('room').getAll(key);
+   req.onsuccess=()=>{
+    if(roomKeys().includes(key)){
+     const saved=req.result.map(r=>r.message).filter(m=>m&&typeof m==='object'),known=new Set(saved.map(m=>m.historyId).filter(Boolean));
+     threads[key]=saved.concat((threads[key]||[]).filter(m=>!m.historyId||!known.has(m.historyId)));
+    }
+    resolve();
+   };
+   req.onerror=()=>reject(req.error);
+  })));
+  renderThreadList();renderMessages();
+ }catch(err){historyError(err);}
+}
+
+
+function avatarHtml(member, size) {
+  const initial = esc(member.name.charAt(0).toUpperCase());
+  const dot = member.connected && member.status !== 'Idle hemat' ? '<span class="live-dot"></span>' : '';
+  const style = size ? ` style="width:${size}px;height:${size}px;background:${member.color}"` : ` style="background:${member.color}"`;
+  return `<span class="avatar"${style}>${initial}${dot}</span>`;
+}
+
+function renderThreadList() {
+ const list=$('thread-list');
+ const query=$('chat-search')?.value?.trim().toLowerCase()||'';
+ list.innerHTML=groups.filter(g=>g.name.toLowerCase().includes(query)).map(g=>
+  '<button class="thread '+(thread===g.id?'active':'')+'" data-thread="'+esc(g.id)+'"><span class="avatar" style="background:#0F1B2D">🌐</span><span><div class="t-name">'+esc(g.name)+'</div><div class="t-sub">'+membersFor(g.id).length+' anggota'+(roomJobs.get(g.id)?.running?' · Bekerja':'')+'</div></span></button>'
+ ).join('')+members.filter(m=>(m.name+' '+m.role+' '+m.service).toLowerCase().includes(query)).map(m=>
+  '<button class="thread '+(thread===m.dmRoom?'active':'')+'" data-thread="'+esc(m.dmRoom)+'">'+avatarHtml(m)+'<span><div class="t-name">'+esc(m.name)+'</div><div class="t-sub">'+esc(m.role)+' · '+esc(m.service)+(roomJobs.get(m.dmRoom)?.running?' · Bekerja':'')+'</div></span></button>'
+ ).join('');
+ list.querySelectorAll('.thread').forEach(el=>el.onclick=()=>openThread(el.dataset.thread));
+ $('member-count').textContent=members.length;$('anggota-count').textContent=members.length+' anggota';
+ $('live-pill').textContent='● '+membersFor(thread).filter(m=>m.connected&&m.status!=='Idle hemat').length+' Live';
+ refreshRoomSelectors();
+}
+function openThread(key) {
+ if(!roomKeys().includes(key))key=roomKeys()[0]||null;
+ if(thread!==key){if(thread)textDrafts.set(thread,$("composer-input").value);$("composer-input").value=textDrafts.get(key)||"";}
+ thread=key;const g=groupOf(key),m=membersFor(key)[0];
+ $('chat-title').textContent=g?'🌐 '+g.name:m?m.name:'Percakapan';
+ $('chat-title').classList.toggle('editable-group',!!g);
+ $('chat-title').disabled=!g;
+ $('chat-title').title=g?'Pengaturan grup':'';
+ $('chat-subtitle').textContent=g?membersFor(key).length+' anggota · percakapan grup':m?m.role+' · '+m.service+' · chat pribadi':'Buat grup atau tambah anggota.';
+ for(const id of ['composer-input','send-btn','attach-btn','room-reset-btn'])$(id).disabled=!key;
+ renderThreadList();renderMessages();renderAttachmentDraft();
+ switchWorkspace(key);
+}
+
+function highlightCode(code) {
+  let h = esc(code);
+  h = h.replace(/(#[^\n]*|\/\/[^\n]*)/g, '<span class="tok-com">$1</span>');
+  h = h.replace(/(&quot;[^&]*?&quot;|'[^'\n]*')/g, '<span class="tok-str">$1</span>');
+  h = h.replace(/\b(def|return|if|elif|else|while|for|in|not|and|or|True|False|None|function|const|let|var|new|class|import|from|async|await|try|except|break|continue|print|function)\b/g, '<span class="tok-kw">$1</span>');
+  h = h.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+  return h;
+}
+function richText(text) {
+  // Heuristik: blok diawali nama bahasa + baris kode -> jadikan kartu kode.
+  if (!String(text).includes('```')) {
+    const m = String(text).match(/^([\s\S]*?)\n+(python|javascript|typescript|bash|html|css|json)\n([\s\S]*)$/i);
+    if (m && /(def |function |const |class |import |print\()/.test(m[3])) {
+      text = m[1] + '\n```' + m[2].toLowerCase() + '\n' + m[3] + '\n```';
+    }
+  }
+  const parts = String(text || '').split(/```(\w*)\n?([\s\S]*?)```/g);
+  let out = '';
+  for (let i = 0; i < parts.length; i += 3) {
+    if (parts[i]) out += esc(parts[i]).replace(/\n/g, '<br>');
+    if (parts[i + 2] !== undefined) {
+      out += `<div class="code-block"><div class="code-head"><span>${esc(parts[i + 1] || 'kode')}</span><span><button class="code-copy" data-code="${esc(parts[i + 2])}" title="Salin kode">⧉ Salin</button> <button class="code-dl" data-code="${esc(parts[i + 2])}" data-lang="${esc(parts[i + 1] || 'txt')}" title="Download script">⬇ Download</button></span></div><pre>${highlightCode(parts[i + 2].replace(/\n$/, ''))}</pre></div>`;
+    }
+  }
+  return out;
+}
+const draftFiles=new Map();
+const draftFor=key=>draftFiles.get(key)||[];
+const fileSize=n=>n>=1024*1024?(n/(1024*1024)).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+function mediaHtml(files){
+  return (files||[]).map(f=>{
+    const preview=typeof f.preview==='string'&&f.preview.startsWith('file:')?esc(f.preview):'';
+    const image=f.kind==='image'&&preview?'<img class="chat-img" src="'+preview+'" alt="'+esc(f.name)+'" loading="lazy">':'';
+    const video=f.kind==='video'&&preview?'<video class="chat-video" src="'+preview+'" controls preload="metadata"></video>':'';
+    const dimensions=f.width&&f.height?' · '+f.width+' × '+f.height+' px':'';
+    const quality=f.quality==='original'?' · Unduhan asli':f.quality==='display'?' · Versi tampilan layanan':f.quality==='display-reencoded'?' · PNG dari tampilan Gemini':f.quality==='claude-export'?' · Ekspor PNG Claude':f.quality==='claude-preview'?' · Preview Artifact (bukan file asli)':'';
+    const open=f.artifact?'<button type="button" class="attachment-open-artifact" data-file-id="'+esc(f.id)+'">Buka</button>':'';
+    const stored=f.kind!=='artifact';
+    return '<div class="attachment-card">'+image+video+'<div class="attachment-details"><span class="attachment-name" title="'+esc(f.name)+'">'+esc(f.name)+'</span><small>'+esc(stored?fileSize(f.size)+dimensions+quality:'Artifact Claude · akses akun asli')+'</small></div><div class="attachment-actions">'+open+(stored?'<button type="button" class="attachment-save" data-file-id="'+esc(f.id)+'">↓ Simpan</button><button type="button" class="attachment-forward" data-file-id="'+esc(f.id)+'">↪ Teruskan</button>':'')+'</div></div>';
+  }).join('');
+}
+function attachmentNotice(message){
+  const hint=$('route-hint');hint.hidden=false;hint.textContent=message;
+}
+function renderAttachmentDraft(){
+  const files=draftFor(thread);
+  const box=$('attachment-draft');box.hidden=!files.length;
+  box.replaceChildren();
+  for(const f of files){
+    const item=document.createElement('div');item.className='attachment-chip';
+    const name=document.createElement('span');name.textContent=f.name+' · '+fileSize(f.size);
+    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.title='Buang lampiran';
+    remove.addEventListener('click',()=>{draftFiles.set(thread,draftFor(thread).filter(x=>x.id!==f.id));renderAttachmentDraft();});
+    item.append(name,remove);box.appendChild(item);
+  }
+  if(files.length&&groupOf(thread)){
+    const note=document.createElement('small');note.className='attachment-route';note.textContent='Tanpa @nama atau sapaan terarah, lampiran dikirim ke semua anggota grup.';box.appendChild(note);
+  }
+}
+function addDraftFiles(key,files){
+  const all=[...draftFor(key),...(files||[])].filter((f,i,a)=>a.findIndex(x=>x.id===f.id)===i);
+  if(all.length>5||all.reduce((n,f)=>n+f.size,0)>150*1024*1024){
+    attachmentNotice('Maksimal 5 lampiran dan total 150 MB per pesan. Buang lampiran sebelum menambah lagi.');return;
+  }
+  draftFiles.set(key,all);if(thread===key)renderAttachmentDraft();
+}
+async function chooseFiles(dropped){
+  const key=thread,button=$('attach-btn');if(!key)return;button.disabled=true;
+  try{
+    const res=dropped?await window.kantor.dropAttachments(dropped):await window.kantor.pickAttachments();
+    if(!res.ok)attachmentNotice(res.error);else addDraftFiles(key,res.files);
+  }catch(err){attachmentNotice('Lampiran gagal: '+String(err.message||err));}
+  finally{button.disabled=false;}
+}
+let forwardFile=null;
+function beginForward(f){
+  forwardFile=f; $('forward-name').textContent=f.name;
+  const select=$('forward-recipient');select.replaceChildren();
+  for(const [key,label] of roomKeys().map(k=>[k,roomLabel(k)])){
+    const opt=document.createElement('option');opt.value=key;opt.textContent=label;select.appendChild(opt);
+  }
+  select.value=thread;$('forward-dialog').showModal();
+}
+$('forward-confirm').addEventListener('click',()=>{
+  if(!forwardFile)return;
+  const key=$('forward-recipient').value;addDraftFiles(key,[forwardFile]);
+  $('forward-dialog').close();forwardFile=null;openThread(key);$('composer-input').focus();
+});
+$('forward-cancel').addEventListener('click',()=>{$('forward-dialog').close();forwardFile=null;});
+$('attach-btn').addEventListener('click',()=>chooseFiles());
+const dropZone=$('chat-main');
+dropZone.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';dropZone.classList.add('drop-active');}});
+dropZone.addEventListener('dragleave',e=>{if(!dropZone.contains(e.relatedTarget))dropZone.classList.remove('drop-active');});
+dropZone.addEventListener('drop',e=>{dropZone.classList.remove('drop-active');if(e.dataTransfer?.files?.length){e.preventDefault();chooseFiles(Array.from(e.dataTransfer.files));}});
+window.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files'))e.preventDefault();});
+window.addEventListener('drop',e=>{if(e.dataTransfer?.files?.length)e.preventDefault();});
+function bubbleHtml(msg) {
+  if (msg.me) {
+    return `<div class="msg me"><div class="bub">${richText(msg.text)}${mediaHtml(msg.files)}<div class="tm">${msg.at}</div></div></div>`;
+  }
+  const m = members.find((x) => x.name === msg.name) || { name: msg.name, role: '', color: '#64748B', status: 'Standby' };
+  const img = msg.image
+    ? `<img class="chat-img" src="${esc(msg.image)}" alt="Gambar dari ${esc(msg.name)}">` : '';
+  return `<div class="msg">${avatarHtml(m, 34)}
+    <div class="bub${msg.image ? ' has-img' : ''}">
+      <div class="who" style="color:${m.color}">${esc(msg.name)}<span class="role-tag">${esc(m.role)}</span></div>
+      ${richText(msg.text)}${img}${mediaHtml(msg.files)}${(msg.warnings||[]).map(w=>'<div class="attachment-warning">⚠ '+esc(w)+'</div>').join('')}
+      <div class="tm">${msg.at}</div>
+    </div></div>`;
+}
+
+const typingState = Object.create(null); // key -> [member]
+function renderMessages() {
+  const box = $('msgs');
+box.innerHTML = (threads[thread] || []).map(bubbleHtml).join('')
+    + (typingState[thread] || []).filter((m,i,list)=>list.findIndex(x=>x.name===m.name&&x.stage!=='queued')>=0?i===list.findIndex(x=>x.name===m.name&&x.stage!=='queued'):i===list.findIndex(x=>x.name===m.name)).map((m) =>
+      `<div class="msg typing">${avatarHtml(m, 34)}<div class="bub"><span class="dots"><i></i><i></i><i></i></span> ${esc(m.name)} ${esc(({queued:'menunggu giliran…',ready:'sedang mengetik…',generating:'sedang mengetik…',media:'sedang membuat media…',verifying:'sedang mengetik…',downloading:'sedang membuat media…'})[m.stage]||'sedang mengetik…')}</div></div>`).join('');
+  box.scrollTop = box.scrollHeight;
+  box.querySelectorAll('.code-copy').forEach((b) => {
+    b.addEventListener('click', () => { navigator.clipboard.writeText(b.dataset.code); b.textContent = '✓ Tersalin'; });
+  });
+  box.querySelectorAll('.code-dl').forEach((b) => {
+    b.addEventListener('click', () => {
+      const ext = { python: 'py', javascript: 'js', typescript: 'ts', bash: 'sh', html: 'html', css: 'css', json: 'json' }[b.dataset.lang] || 'txt';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([b.dataset.code], { type: 'text/plain' }));
+      a.download = 'script.' + ext; a.click(); URL.revokeObjectURL(a.href);
+    });
+  });
+  const files=new Map((threads[thread]||[]).flatMap(m=>(m.files||[]).map(f=>[f.id,f])));
+  box.querySelectorAll('.attachment-save').forEach(b=>b.addEventListener('click',async()=>{
+    try{const res=await window.kantor.saveAttachment(b.dataset.fileId);if(!res.ok)attachmentNotice(res.error);}
+    catch(err){attachmentNotice(String(err.message||err));}
+  }));
+  box.querySelectorAll('.attachment-forward').forEach(b=>b.addEventListener('click',()=>{const f=files.get(b.dataset.fileId);if(f)beginForward(f);}));
+  box.querySelectorAll('img.chat-img').forEach((img) => {
+    img.addEventListener('click', () => openLightbox(img.src));
+  });
+}
+
+function pushMessage(key, msg) {
+  if(!roomKeys().includes(key))return;
+  msg={...msg,historyId:msg.historyId||crypto.randomUUID()};
+  (threads[key] = threads[key] || []).push(msg);
+  persistMessage(key,msg);
+  if (thread === key) renderMessages();
+}
+
+// Sapaan terarah di awal pesan ("Aldo —", "@Aldo", "untuk Aldo:")
+// hanya diteruskan ke anggota itu, walau isi pesan menyebut nama lain.
+function directedTarget(text) {
+  const head = String(text).trim().split('\n')[0].toLowerCase();
+  for (const m of members) {
+    const first = m.name.split(' ')[0].toLowerCase();
+    const re = new RegExp('^\\s*(?:@|untuk\\s+|kepada\\s+)?' + first + '\\b\\s*(?:—|-|:|,|\\s)');
+    if (re.test(head)) return m;
+  }
+  return null;
+}
+
+// Real chat only. A failed provider appears as a system message, never a fake AI reply.
+const seenReplies = new Set();
+const endedTyping=new Set();
+function endTyping(room,name,jobId){if(jobId){endedTyping.add(jobId);if(endedTyping.size>5000)endedTyping.delete(endedTyping.values().next().value);}typingState[room]=(typingState[room]||[]).filter(m=>jobId?m.jobId!==jobId:m.name!==name);}
+const stillTyping=name=>Object.values(typingState).some(list=>list.some(x=>x.name===name));
+function displayReply(key, reply) {
+  if (!reply || (reply.id && seenReplies.has(reply.id))) return;
+  if(reply.jobId)endTyping(key,reply.name,reply.jobId);
+  if (reply.id) {
+    seenReplies.add(reply.id);
+    if(seenReplies.size>5000) seenReplies.delete(seenReplies.values().next().value);
+  }
+  const member=members.find(m=>m.name===reply.name);
+  if(reply.kind!=='work-log'&&!['BUSY','QUEUE_FULL'].includes(reply.code)) {
+    if(!reply.jobId)endTyping(key,reply.name,null);
+    if(member) {
+      member.status=stillTyping(member.name)?'Bekerja':'Standby';
+      if(reply.ok) {member.connected=true;member.task='Balasan diterima';saveMembers();}
+      else {member.task='Perlu diperiksa: '+(reply.error||'Komunikasi gagal');if(reply.needsLogin){member.connected=false;saveMembers();}}
+    }
+  }
+  if(reply.ok && (reply.text || (reply.images||[]).length || (reply.files||[]).length || (reply.warnings||[]).length)) {
+    pushMessage(key,{name:reply.name,text:reply.text||'',at:nowTime(),image:reply.images?.[0],files:reply.files||[],warnings:reply.warnings||[]});
+  } else {
+    pushMessage(key,{name:'SYNERA',text:'⚠️ '+(reply.name?reply.name+': ':'')+(reply.error||'Balasan belum terverifikasi.'),at:nowTime()});
+  }
+  renderMembers();renderThreadList();
+  if(thread===key) renderMessages();
+}
+if(window.kantor?.onChatTyping) {
+  window.kantor.onChatTyping(({thread:t,name,stage='ready',jobId})=>{
+    const m=members.find(x=>x.name===name);
+    if(!m||!roomKeys().includes(t))return;
+    if(stage==='done'){endTyping(t,name,jobId);m.status=stillTyping(name)?'Bekerja':'Standby';renderMembers();renderThreadList();if(thread===t)renderMessages();return;}
+    if(jobId&&(seenReplies.has(jobId)||endedTyping.has(jobId)))return;
+    const current=(typingState[t]||[]).find(x=>jobId?x.jobId===jobId:x.name===name);
+    if(stage==='queued'&&current&&current.stage!=='queued')return;
+    typingState[t]=[...(typingState[t]||[]).filter(x=>jobId?x.jobId!==jobId:x.name!==name),{...m,stage,jobId}];
+    m.status='Bekerja';renderMembers();renderThreadList();
+    if(thread===t) renderMessages();
+  });
+}
+if(window.kantor?.onChatReply) {
+  window.kantor.onChatReply(({thread:t,reply})=>displayReply(t,reply));
+}
+async function sendReal(text,key,files=[]) {
+  if(!window.kantor?.chatSend) {
+    displayReply(key,{ok:false,error:'Gateway Electron belum tersedia.'});return;
+  }
+  const hint=$('route-hint');
+  try {
+    const res=await window.kantor.chatSend({
+      text,thread:key,fileIds:files.map(f=>f.id),members:membersFor(key).map(memberPayload),
+    });
+    for(const r of res.replies||[]) displayReply(key,r);
+    if(!(res.replies||[]).length) {
+      hint.hidden=false; hint.textContent=res.error||'Tidak ada anggota penerima.';
+      displayReply(key,{ok:false,error:hint.textContent});
+    }
+  } catch(err) {
+    displayReply(key,{ok:false,error:'Gateway gagal: '+String(err.message||err)});
+  }
+}
+
+$('composer').addEventListener('submit',e=>{
+  e.preventDefault();
+  const input=$('composer-input'),text=input.value.trim();
+  const key=thread,files=draftFor(key);
+  if(!key||(!text&&!files.length))return;
+  if(/^\/kerja(?:\s|$)/i.test(text)){if(files.length){alert('Lampiran tugas proyek belum didukung langsung. Masukkan file ke folder proyek terlebih dahulu.');return;}input.value='';openWorkFromChat(text.replace(/^\/kerja\s*/i,''));return;}
+  input.value='';
+  draftFiles.delete(key);renderAttachmentDraft();
+  $('route-hint').hidden=true;
+  pushMessage(key,{me:true,text,files,at:nowTime()});
+  sendReal(text,key,files);
+});
+
+// ---------- anggota ----------
+function markConnected(m, model, models) {
+  if (models && models.length) { m.models = models; }
+  if (model && models?.includes(model)) m.model = model; else if (models?.length && !models.includes(m.model)) m.model="";
+  m.status = 'Standby'; m.connected = true; m.task = 'Terhubung — siap menerima tugas'; m.progress = 0;
+  m.active = 'Baru saja terhubung'; saveMembers(); renderMembers(); renderThreadList();
+  if($('screen-anggota').classList.contains('active'))refreshMemberQuota(m,true);
+}
+if (window.kantor && window.kantor.onLoggedIn) {
+  window.kantor.onLoggedIn(({ name, accountId, model, models }) => {
+    const m = members.find(x=>accountId?x.accountId===accountId:x.name===name);
+    if (m) markConnected(m, model, models);
+  });
+}
+function statusClass(status) {
+  return status === 'Bekerja' ? 'status-bekerja' : status === 'Standby' ? 'status-standby' : 'status-idle';
+}
+
+// Local, per-account quota cache. Never calculate a quota from message count.
+const quotaCache=(()=>{try{return JSON.parse(localStorage.getItem('kantor-usage-v1')||'{}')||{};}catch{return {};}})();
+const quotaPending=new Set(),quotaAttempts=new Map();
+let quotaBatch=false;
+const QUOTA_TTL=5*60*1000;
+const quotaTime=t=>{if(!t)return '';const d=new Date(t),now=new Date();return (d.toDateString()===now.toDateString()?'':d.toLocaleDateString('id-ID',{day:'numeric',month:'short'})+' ')+d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});};
+const quotaReset=s=>String(s||'').replace(/^weekly limit resets on /i,'Reset ').replace(/^resets? (?:at|on) /i,'Reset ').replace(/^resets? in /i,'Reset dalam ').replace(/^resets? /i,'Reset ').replace(/^never expires$/i,'Tidak kedaluwarsa');
+function quotaInner(m){
+ const cached=quotaCache[m.accountId],latest=quotaAttempts.get(m.accountId),loading=quotaPending.has(m.accountId);
+ const data=cached?.rows||[];
+ const head='<div class="quota-head"><strong>Sisa kuota</strong><button type="button" class="quota-refresh" data-quota-refresh="'+esc(m.accountId)+'" title="Perbarui kuota" aria-label="Perbarui kuota '+esc(m.name)+'" '+(!m.connected||loading?'disabled':'')+'>'+ (loading?'…':'⟳')+'</button></div>';
+ if(!m.connected)return head+'<div class="quota-empty">Login untuk melihat kuota.</div>';
+ if(!data.length)return head+'<div class="quota-empty">'+esc(loading?'Membaca kuota…':latest?.status==='busy'?'Anggota sedang bekerja. Coba lagi nanti.':latest?.status==='unavailable'?'Kuota tidak ditampilkan atau belum dapat dibaca.':latest?.status==='error'?'Gagal membaca kuota. Klik perbarui.':'Memuat kuota akun…')+'</div>';
+ const rows=data.map(q=>{
+  const n=Number(q.remaining);if(!Number.isFinite(n)||n<0||n>100)return '';
+  const pct=new Intl.NumberFormat('id-ID',{maximumFractionDigits:1}).format(n);
+  const tone=n<=10?'quota-low':n<=30?'quota-warn':'';
+  return '<div class="quota-metric"><div class="quota-metric-top"><span>'+esc(q.label)+'</span><strong class="'+tone+'">'+pct+'%</strong></div><div class="quota-track" role="progressbar" aria-label="'+esc(q.label)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+n+'"><span class="'+tone+'" style="width:'+n+'%"></span></div><div class="quota-reset">'+esc([quotaReset(q.reset),String(q.detail||'').replace(/tokens? left|tokens? remaining/i,'token tersisa')].filter(Boolean).join(' · ')||'')+'</div></div>';
+ }).join('');
+ const stale=latest&&latest.status!=='ok'&&latest.checkedAt>=cached.checkedAt;
+ return head+rows+(cached.note?'<div class="quota-scope">'+esc(cached.note)+'</div>':'')+'<div class="quota-updated">'+esc(loading?'Memperbarui…':stale?'Data terakhir '+quotaTime(cached.checkedAt)+' · belum diperbarui':'Diperbarui '+quotaTime(cached.checkedAt))+'</div>';
+}
+function updateQuotaCard(m){
+ const el=Array.from(document.querySelectorAll('[data-quota-account]')).find(x=>x.dataset.quotaAccount===m.accountId);
+ if(el)el.innerHTML=quotaInner(m);
+}
+async function refreshMemberQuota(m,force=false){
+ if(!m?.connected||!window.kantor?.memberUsage||quotaPending.has(m.accountId))return;
+ const last=quotaAttempts.get(m.accountId)||quotaCache[m.accountId];
+ if(!force&&last?.checkedAt&&Date.now()-last.checkedAt<(last.status==='busy'?30000:QUOTA_TTL))return;
+ if(m.status==='Bekerja'){quotaAttempts.set(m.accountId,{status:'busy',checkedAt:Date.now()});updateQuotaCard(m);return;}
+ quotaPending.add(m.accountId);updateQuotaCard(m);
+ try{
+  const result=await window.kantor.memberUsage({...memberPayload(m),connected:m.connected});
+  if(!members.some(x=>x.accountId===m.accountId))return;
+  const checkedAt=result.checkedAt||Date.now();
+  quotaAttempts.set(m.accountId,{status:result.status,checkedAt});
+  if(result.status==='ok'&&Array.isArray(result.rows)&&result.rows.length){
+   quotaCache[m.accountId]={status:'ok',checkedAt,rows:result.rows,note:result.note||''};
+   localStorage.setItem('kantor-usage-v1',JSON.stringify(quotaCache));
+  }
+ }catch{quotaAttempts.set(m.accountId,{status:'error',checkedAt:Date.now()});}
+ finally{quotaPending.delete(m.accountId);updateQuotaCard(m);}
+}
+async function refreshAllQuotas(){
+ if(quotaBatch)return;quotaBatch=true;
+ try{const roster=members.filter(m=>m.connected);for(let i=0;i<roster.length;i+=2){if(!$('screen-anggota').classList.contains('active'))break;await Promise.all(roster.slice(i,i+2).map(m=>refreshMemberQuota(m)));}}
+ finally{quotaBatch=false;}
+}
+$('member-grid').addEventListener('click',e=>{const btn=e.target.closest('[data-quota-refresh]');if(btn)refreshMemberQuota(members.find(m=>m.accountId===btn.dataset.quotaRefresh),true);});
+setInterval(()=>{if($('screen-anggota').classList.contains('active')&&window.syneraPrefs?.quota!==false)refreshAllQuotas();},60000);
+function renderMembers() {
+  if (!members.length) {
+    $('member-grid').innerHTML = '<div class="empty-state"><h3>Belum ada anggota</h3><p>Kantor masih kosong. Klik <b>+ Tambah Anggota</b> untuk menambah akun pertama — pilih nama, peran, dan layanannya (Muse, ChatGPT, Claude, atau Gemini), lalu login manual melalui tombol Login.</p></div>';
+    return;
+  }
+  $('member-grid').innerHTML = members.map((m, i) => {
+    // Pengaturan model + reasoning HANYA untuk layanan non-Muse.
+    const modelRow = m.service === 'Muse' ? '' : `
+      <div class="model-row">
+        <label>Model
+          <select data-model="${i}">${(m.models && m.models.length ? m.models : MODELS[m.service] || []).map((x) =>
+            `<option ${x === m.model ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+        </label>
+        <label>Reasoning
+          <select data-reasoning="${i}">${REASONING.map((x) =>
+            `<option ${x === m.reasoning ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        </label>
+      </div>`;
+    return `
+    <article class="member-card ${m.status === 'Idle hemat' ? 'idle' : ''}">
+      <div class="member-top">
+        ${avatarHtml(m)}
+        <div><div class="member-name">${esc(m.name)}</div><div class="member-role">${esc(m.role)}</div></div>
+        <span class="status-pill ${statusClass(m.status)}">● ${esc(m.status)}</span>
+      </div>
+      <span class="service-badge">${esc(m.service)}${m.connected ? ' · ● Terhubung' : ' · ○ Belum login'}</span>
+      <div class="member-quota" data-quota-account="${esc(m.accountId)}">${quotaInner(m)}</div>
+      ${modelRow}
+      <div class="member-meta"><span>🕐 ${esc(m.active)}</span><span>${m.service}</span></div>
+      <div class="btn-row">
+        <button class="btn-primary" data-open-hp="${esc(m.accountId)}">${m.connected?"Buka":"Login"}</button>
+        <button class="btn-ghost" data-settings="${esc(m.accountId)}">⚙️ Pengaturan</button>
+      </div>
+    </article>`;
+  }).join('');
+
+  $('member-grid').querySelectorAll('[data-model]').forEach((sel) => {
+    sel.addEventListener('change', () => { members[Number(sel.dataset.model)].model = sel.value;saveMembers(); });
+  });
+  $('member-grid').querySelectorAll('[data-reasoning]').forEach((sel) => {
+    sel.addEventListener('change', () => { members[Number(sel.dataset.reasoning)].reasoning = sel.value;saveMembers(); });
+  });
+  $('member-grid').querySelectorAll('[data-open-hp]').forEach(btn=>{
+    btn.onclick=async()=>{
+      const m=members.find(x=>x.accountId===btn.dataset.openHp);if(!m)return;
+      const action=m.connected?'open':'login';btn.disabled=true;btn.textContent='Membuka…';
+      try{
+       const res=await window.kantor.openHp({...memberPayload(m),action});
+       if(!res.ok)throw Error(res.error);
+       if(res.loggedIn)markConnected(m,res.model,res.models);
+       else{m.connected=false;m.task=action==='login'?'Menunggu login — jendela menutup setelah berhasil':'Sesi login belum aktif. Silakan login kembali.';saveMembers();renderMembers();renderThreadList();}
+      }catch(e){alert('Gagal membuka '+m.name+': '+String(e.message||e));}
+      finally{btn.disabled=false;btn.textContent=m.connected?'Buka':'Login';}
+    };
+  });
+  $('member-grid').querySelectorAll('[data-settings]').forEach(btn=>btn.onclick=()=>openMemberModal(members.find(x=>x.accountId===btn.dataset.settings)));
+}
+const modal=$('member-modal');let editingMember=null,pendingProfilePhoto;
+function openMemberModal(m=null){
+ editingMember=m||null;pendingProfilePhoto=undefined;modal.hidden=false;
+ $('member-modal-title').textContent=m?'Pengaturan Anggota':'Tambah Anggota';
+ $('member-save').textContent=m?'Simpan':'Buat Anggota';
+ $('member-delete').hidden=!m;
+ $('new-name').value=m?.name||'';$('new-service').value=m?.service||'Muse';
+ $('new-service').disabled=!!m;
+ const role=m?.role||'Mobile Developer (APK)',roles=$('new-role');
+ roles.value=Array.from(roles.options).some(o=>o.value===role)?role:'lainnya';
+ $('new-role-custom').hidden=roles.value!=='lainnya';$('new-role-custom').value=roles.value==='lainnya'?role:'';
+ $('member-error').textContent='';$('new-name').focus();
+}
+$('add-member-btn').onclick=()=>openMemberModal();
+$('member-cancel').onclick=()=>{modal.hidden=true;};
+$('new-role').onchange=e=>{$('new-role-custom').hidden=e.target.value!=='lainnya';};
+function forgetRoom(room){textDrafts.delete(room);delete threads[room];delete typingState[room];draftFiles.delete(room);workDrafts.delete(room);roomJobs.delete(room);roomRoots.delete(room);}
+function officeRefresh(){
+ saveMembers();saveGroups();renderMembers();
+ openThread(roomKeys().includes(thread)?thread:roomKeys()[0]||null);
+}
+$('member-save').onclick=async()=>{
+ const name=$('new-name').value.trim(),role=$('new-role').value==='lainnya'?$('new-role-custom').value.trim():$('new-role').value;
+ const err=$('member-error'),m=editingMember,service=$('new-service').value;
+ if(!name||name.length>100||/[\u0000-\u001f]/.test(name)||name.toLowerCase()==='global'||!role||role.length>100){err.textContent='Isi nama dan peran yang valid (maks. 100 karakter).';return;}
+ if(members.some(x=>x!==m&&x.name.toLowerCase()===name.toLowerCase())){err.textContent='Nama sudah digunakan.';return;}
+ const btn=$('member-save');btn.disabled=true;
+ try{
+  if(m){const res=await window.kantor.officeMemberChange({member:memberPayload(m)});if(!res.ok)throw Error(res.error);m.name=name;m.role=role;if(pendingProfilePhoto!==undefined)m.photo=pendingProfilePhoto;}
+  else{const id=crypto.randomUUID();const n={accountId:'a-'+id,dmRoom:'dm-'+id,name,role,service,connected:false,status:'Standby',task:'Menunggu login',progress:0,active:'Baru dibuat',color:AVATAR_COLORS[members.length%AVATAR_COLORS.length]};
+   if(service!=='Muse'){n.model=MODELS[service][0];n.reasoning='Sedang';}if(pendingProfilePhoto!==undefined)n.photo=pendingProfilePhoto;members.push(n);threads[n.dmRoom]=[];}
+  modal.hidden=true;officeRefresh();
+ }catch(e){err.textContent=String(e.message||e);}finally{btn.disabled=false;}
+};
+$('member-delete').onclick=async()=>{
+ const m=editingMember;if(!m||!confirm('Hapus akun anggota '+m.name+' dari SYNERA dan semua grup? Folder proyek serta data login layanan tetap tersimpan.'))return;
+ const btn=$('member-delete');btn.disabled=true;
+ try{const res=await window.kantor.officeMemberChange({member:memberPayload(m),remove:true});if(!res.ok)throw Error(res.error);
+  delete quotaCache[m.accountId];quotaAttempts.delete(m.accountId);localStorage.setItem('kantor-usage-v1',JSON.stringify(quotaCache));
+  members.splice(members.indexOf(m),1);for(const g of groups)g.memberIds=g.memberIds.filter(id=>id!==m.accountId);
+  forgetRoom(m.dmRoom);modal.hidden=true;officeRefresh();
+ }catch(e){$('member-error').textContent=String(e.message||e);}finally{btn.disabled=false;}
+};
+let editingGroup=null;
+function openGroupModal(g=null){
+ editingGroup=g;const box=$('group-member-list');box.replaceChildren();
+ $('group-modal-title').textContent=g?'Pengaturan Grup':'Buat Grup';
+ $('group-name').value=g?.name||'';$('group-delete').hidden=!g;$('group-error').textContent='';
+ for(const m of members){const label=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.value=m.accountId;cb.checked=!g||g.all||g.memberIds.includes(m.accountId);
+  label.append(cb,document.createTextNode(m.name+' · '+m.role));box.append(label);}
+ $('group-modal').hidden=false;$('group-name').focus();
+}
+$('add-group-btn').onclick=()=>openGroupModal();
+$('chat-title').onclick=()=>{const g=groupOf(thread);if(g)openGroupModal(g);};
+$('group-cancel').onclick=()=>{$('group-modal').hidden=true;};
+$('group-save').onclick=async()=>{
+ const g=editingGroup,name=$('group-name').value.trim(),err=$('group-error');
+ const ids=[...$('group-member-list').querySelectorAll('input:checked')].map(el=>el.value);
+ if(!name||name.length>100||groups.some(x=>x!==g&&x.name.toLowerCase()===name.toLowerCase())){err.textContent='Nama grup wajib diisi dan harus unik (maks. 100 karakter).';return;}
+ const btn=$('group-save');btn.disabled=true;
+ try{
+  if(g){const previous=membersFor(g.id).map(m=>m.accountId);const changed=previous.length!==ids.length||ids.some(id=>!previous.includes(id));
+   const res=await window.kantor.officeGroupChange({room:g.id,membersChanged:changed});if(!res.ok)throw Error(res.error);
+   g.name=name;if(changed){g.all=false;g.memberIds=ids;}
+  }else{const n={id:'group:'+crypto.randomUUID(),name,all:false,memberIds:ids};groups.push(n);threads[n.id]=[];}
+  $('group-modal').hidden=true;officeRefresh();if(!g)openThread(groups[groups.length-1].id);
+ }catch(e){err.textContent=String(e.message||e);}finally{btn.disabled=false;}
+};
+$('group-delete').onclick=async()=>{
+ const g=editingGroup;if(!g||!confirm('Hapus grup '+g.name+'? Anggota dan file di folder proyek tetap aman.'))return;
+ const btn=$('group-delete');btn.disabled=true;
+ try{const res=await window.kantor.officeGroupChange({room:g.id,remove:true});if(!res.ok)throw Error(res.error);
+  groups.splice(groups.indexOf(g),1);forgetRoom(g.id);$('group-modal').hidden=true;officeRefresh();
+ }catch(e){$('group-error').textContent=String(e.message||e);}finally{btn.disabled=false;}
+};
+
+// ---------- lightbox gambar ----------
+function openLightbox(src) {
+  $('lightbox-img').src = src;
+  $('lb-download').href = src;
+  $('lightbox').hidden = false;
+}
+function closeLightbox() { $('lightbox').hidden = true; $('lightbox-img').src = ''; }
+$('lb-close').addEventListener('click', closeLightbox);
+$('lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') closeLightbox(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLightbox(); });
+
+// ---------- workspace rooms ----------
+let workspaceRoom=thread,roomEpoch=0,currentFile=null,loadedRoom=false;
+const workDrafts=new Map(),roomJobs=new Map(),roomRoots=new Map();
+const roomLabel=room=>groupOf(room)?.name||(membersFor(room)[0]?'DM '+membersFor(room)[0].name:'Belum ada ruang');
+function refreshRoomSelectors(){
+ const selected=workspaceRoom||'';
+ for(const id of ['project-room','terminal-room','git-room']){
+  const el=$(id);if(!el)continue;const values=roomKeys();
+  const html=values.map(r=>'<option value="'+esc(r)+'">'+esc(roomLabel(r))+'</option>').join('');
+  if(el.innerHTML!==html)el.innerHTML=html;el.value=selected;
+ }
+}
+function draftSnapshot(){return {task:$('work-task').value,url:$('work-url').value,preview:$('work-preview').value,commit:$('work-commit').checked};}
+function applyDraft(d={}){$('work-task').value=d.task||'';$('work-url').value=d.url||'';$('work-preview').value=d.preview||'';$('work-commit').checked=!!d.commit;}
+function refreshRoot(room,root){roomRoots.set(room,root||null);if(workspaceRoom!==room)return;$('project-path').textContent=root||'Belum ada folder dipilih.';$('terminal-path').textContent=root||'Pilih folder proyek ruang ini.';$('git-path').textContent=root||'Pilih folder proyek ruang ini.';}
+function clearEditor(){currentFile=null;$('editor').value='';$('editor-file').textContent='Belum ada file dibuka';$('save-file-btn').disabled=true;$('file-tree').innerHTML='<p class="muted">Pilih folder untuk melihat isinya.</p>';}
+function resetGitPanel(){for(const id of ['git-result','create-repo-result','pr-result','merge-result','commit-msg','pr-title','pr-body','merge-pr-number','repo-name','repo-desc']){const el=$(id);if(el){if('value' in el)el.value='';else el.textContent='';}}$('git-branch').textContent='—';$('git-remote').textContent='Memuat ruang…';$('git-changes').innerHTML='';$('pr-list').innerHTML='';}
+async function switchWorkspace(room,force=false){
+ if(!force&&loadedRoom&&workspaceRoom===room)return;
+ if(loadedRoom)workDrafts.set(workspaceRoom,draftSnapshot());
+ workspaceRoom=room;loadedRoom=true;const epoch=++roomEpoch;refreshRoomSelectors();clearEditor();resetGitPanel();$('terminal-input').value='';$('terminal-out').textContent='Terminal — '+roomLabel(room);refreshRoot(room,roomRoots.get(room));
+ $('work-mode-title').textContent=groupOf(room)?'Kerja Tim AI':'Kerja Pribadi '+(membersFor(room)[0]?.name||'');
+ $('work-start').textContent=groupOf(room)?'Mulai kerja tim':'Mulai kerja pribadi';
+ $('work-start').disabled=true;$('pick-folder-btn').disabled=true;
+ applyDraft(workDrafts.get(room)||{});
+ if(!window.kantor||!room){renderWork(null);$('pick-folder-btn').disabled=true;$('work-note').textContent='Pilih percakapan dahulu.';return;}
+ try{
+ const r=await window.kantor.workStatus(room);if(epoch!==roomEpoch)return;
+ if(!r.ok){$('work-note').textContent=r.error;return;}
+ roomJobs.set(room,r.job);refreshRoot(room,r.root);if(!workDrafts.has(room))applyDraft(r.job||{});
+ renderWork(r.job);if(r.root)loadFiles(r.root,room,epoch);
+ const terminal=await window.kantor.terminalStatus(room);if(epoch===roomEpoch&&terminal.ok)$('terminal-out').textContent=terminal.text||'Terminal — '+roomLabel(room);
+ if(epoch===roomEpoch)refreshGit();
+ }catch(e){if(epoch===roomEpoch)$('work-note').textContent=String(e.message||e);}
+}
+for(const id of ['project-room','terminal-room','git-room'])$(id).addEventListener('change',e=>openThread(e.target.value));
+async function openWorkFromChat(task=''){
+ if(workspaceRoom!==thread||!loadedRoom)await switchWorkspace(thread);
+ document.querySelector('[data-screen="proyek"]').click();$('work-panel').open=true;
+ if(task){$('work-task').value=task;workDrafts.set(workspaceRoom,draftSnapshot());}
+ $('work-task').focus();
+}
+async function roomHp(room,task=false,reset=false){
+ let options=membersFor(room);
+ if(task){const j=roomJobs.get(room);if(!j){alert('Belum ada tugas di ruang ini.');return;}options=options.filter(m=>j.members.some(x=>x.accountId?x.accountId===m.accountId:x.name===m.name));}
+ if(!options.length)return alert('Belum ada anggota.');
+ let member=options[0];if(options.length>1){const name=prompt('Pilih nama anggota: '+options.map(m=>m.name).join(', '),member.name);if(name===null)return;member=options.find(m=>m.name.toLowerCase()===name.trim().toLowerCase());if(!member)return alert('Anggota tidak ditemukan.');}
+ if(reset&&!confirm('Mulai ulang konteks browser khusus ruang/tugas ini? Login tetap tersimpan, riwayat lama tidak dihapus dari layanan.'))return;
+ const r=await window.kantor.roomHp({room,member,task,reset});if(!r.ok)alert(r.error);else if(reset)alert('Konteks direset. Pengiriman berikutnya menggunakan percakapan baru.');
+}
+$('room-reset-btn').onclick=()=>roomHp(thread,false,true);
+$('work-hp').onclick=()=>roomHp(workspaceRoom,true);
+$('work-reset').onclick=()=>roomHp(workspaceRoom,true,true);
+$('pick-folder-btn').onclick=async()=>{
+ if(!window.kantor)return;const room=workspaceRoom,epoch=roomEpoch;
+ const res=await window.kantor.pickFolder(room);if(!res.ok){alert(res.error);return;}if(!res.root)return;
+ roomRoots.set(room,res.root);if(epoch!==roomEpoch)return;
+ clearEditor();refreshRoot(room,res.root);renderWork(roomJobs.get(room));await loadFiles(res.root,room,epoch);refreshGit();
+};
+async function loadFiles(dir,room=workspaceRoom,epoch=roomEpoch){
+ const res=await window.kantor.listFiles(dir,room);if(epoch!==roomEpoch||room!==workspaceRoom)return;
+ const tree=$('file-tree');if(!res.ok){tree.innerHTML='<p class="error">'+esc(res.error)+'</p>';return;}
+ tree.innerHTML=res.entries.map(e=>'<button class="file-item" data-path="'+esc(e.path)+'" data-dir="'+e.isDir+'">'+(e.isDir?'📁':'📄')+' '+esc(e.name)+'</button>').join('')||'<p class="muted">Folder kosong.</p>';
+ tree.querySelectorAll('.file-item').forEach(el=>el.onclick=async()=>{
+  if(epoch!==roomEpoch)return;if(el.dataset.dir==='true'){loadFiles(el.dataset.path,room,epoch);return;}
+  const f=await window.kantor.readFile(el.dataset.path,room);if(epoch!==roomEpoch)return;if(!f.ok)return alert(f.error);
+  currentFile={room,path:el.dataset.path};$('editor-file').textContent=currentFile.path;$('editor').value=f.content;$('save-file-btn').disabled=false;
+ });
+}
+$('save-file-btn').onclick=async()=>{
+ if(!currentFile||currentFile.room!==workspaceRoom)return;const f=currentFile,epoch=roomEpoch;
+ const r=await window.kantor.writeFile(f.path,$('editor').value,f.room);if(epoch===roomEpoch&&currentFile===f)$('editor-file').textContent=f.path+(r.ok?' — tersimpan ✓':' — gagal: '+r.error);
+};
+
+$('terminal-form').addEventListener('submit',async e=>{
+ e.preventDefault();const room=workspaceRoom,epoch=roomEpoch,input=$('terminal-input'),cmd=input.value.trim();if(!room||!cmd)return;input.value='';
+ const res=await window.kantor.startTerminal(cmd,room);if(!res.ok&&epoch===roomEpoch)$('terminal-out').textContent+='\n'+res.error+'\n';
+});
+if(window.kantor?.onTerminalOutput)window.kantor.onTerminalOutput(({room,text})=>{
+ if(room!==workspaceRoom)return;const out=$('terminal-out');out.textContent=(out.textContent+text).slice(-150000);out.scrollTop=out.scrollHeight;
+});
+$('terminal-stop').onclick=()=>window.kantor?.stopTerminal(workspaceRoom);
+$('terminal-stdin').onclick=async()=>{const room=workspaceRoom,epoch=roomEpoch,inp=$('terminal-input');if(await window.kantor?.terminalInput(inp.value,room)&&epoch===roomEpoch)inp.value='';};
+function renderWork(j){
+ const labels={running:'Bekerja',paused:'Dijeda',blocked:'Perlu tindakan',completed:'Terverifikasi',cancelled:'Dibatalkan'};
+ $('work-badge').textContent=j?labels[j.status]||j.status:'Siap';
+ $('work-note').textContent=j?(j.note||'')+(j.branch?' • Branch '+j.branch:'')+' • '+(j.changed||[]).length+' file • '+(j.checks||[]).filter(c=>c.ok).length+'/'+(j.checks||[]).length+' validasi lulus':'Pilih folder, lalu masukkan tugas.';
+ $('work-members').textContent=j?(j.workers||[]).map(w=>w.name+': '+w.status).join(' · ')+' · '+(j.solo?'Review mandiri':'Peninjau: '+j.reviewer):'';
+ $('work-log').textContent=j?(j.log||[]).slice(-18).map(l=>new Date(l.at).toLocaleTimeString('id-ID')+' '+l.who+': '+l.text).join('\n'):'';
+ $('work-log').scrollTop=$('work-log').scrollHeight;
+ $('work-start').disabled=!!j?.running||j?.status==='paused'||!roomRoots.get(workspaceRoom);
+ $('work-pause').disabled=!j?.running;
+ $('work-resume').disabled=!!j?.running||!['paused','blocked'].includes(j?.status);
+ $('work-cancel').disabled=!!j?.running||!['paused','blocked'].includes(j?.status);
+ $('pick-folder-btn').disabled=!!j?.running||['paused','blocked'].includes(j?.status);
+ $('work-hp').disabled=!j;$('work-reset').disabled=!j||!!j?.running;
+}
+async function workCall(method,p,room=workspaceRoom){
+ try{const r=method==='workStart'?await window.kantor.workStart({...p,room}):await window.kantor[method](room);
+ if(!r.ok){if(workspaceRoom===room)$('work-note').textContent=r.error;else alert(roomLabel(room)+': '+r.error);return;}
+ roomJobs.set(room,r.job);if(workspaceRoom===room){refreshRoot(room,r.root);renderWork(r.job);}
+ }catch(e){if(workspaceRoom===room)$('work-note').textContent=String(e.message||e);}
+}
+$('work-start').onclick=()=>{
+ const room=workspaceRoom,d=draftSnapshot(),roster=membersFor(room).filter(m=>m.connected);
+ if(!confirm('Mulai kerja otomatis di '+roomLabel(room)+'? Isi file yang dibaca akan diteruskan ke akun AI ruang ini. Script npm berjalan dengan hak pengguna PC. Gunakan proyek tepercaya.'))return;
+ workDrafts.set(room,d);workCall('workStart',{...d,members:roster.map(memberPayload)},room);
+};
+$('work-pause').onclick=()=>workCall('workPause');
+$('work-resume').onclick=()=>workCall('workResume');
+$('work-cancel').onclick=()=>{if(confirm('Batalkan tugas ruang ini? Perubahan file tetap ada.'))workCall('workCancel');};
+if(window.kantor?.onWorkStatus)window.kantor.onWorkStatus(({room,job})=>{roomJobs.set(room,job);renderThreadList();if(room===workspaceRoom)renderWork(job);});
+// ---------- git & repo ----------
+async function refreshGit() {
+  if (!window.kantor||!workspaceRoom) return;
+  const room=workspaceRoom,epoch=roomEpoch;
+  const res = await window.kantor.gitStatus(room);if(epoch!==roomEpoch)return;
+  if (!res.ok) {
+    $('git-branch').textContent = '—';
+    $('git-remote').textContent = res.error + '. Pilih folder proyek yang sudah repo git.';
+    $('git-changes').innerHTML = '<li class="muted">Tidak ada data.</li>';
+    return;
+  }
+  $('git-branch').textContent = res.branch;
+  $('git-remote').textContent = res.remote ? 'Remote: ' + res.remote : 'Belum ada remote origin.';
+  $('git-changes').innerHTML = res.changes.length
+    ? res.changes.map((c) => `<li><span class="change-state">${esc(c.state)}</span>${esc(c.file)}</li>`).join('')
+    : '<li class="muted">Tidak ada perubahan. Bersih ✓</li>';
+}
+$('refresh-git-btn').addEventListener('click', () => { refreshGit(); loadGitHost(); });
+
+async function doCommit(push) {
+  const msg = $('commit-msg').value.trim();
+  const result = $('git-result');
+  if (!msg) { result.textContent = 'Isi pesan commit dulu.'; return; }
+  if (!window.kantor) { result.textContent = 'Git hanya jalan di aplikasi desktop.'; return; }
+  result.textContent = 'Menjalankan git…';
+  const room=workspaceRoom,epoch=roomEpoch;
+  const res=await window.kantor.gitCommit(msg,push,room);if(epoch!==roomEpoch)return;
+  result.textContent = (res.stdout || res.stderr || (res.ok ? 'Berhasil ✓' : 'Gagal')).trim().slice(0, 400);
+  refreshGit();
+}
+$('commit-btn').addEventListener('click', () => doCommit(false));
+$('commit-push-btn').addEventListener('click', () => doCommit(true));
+
+// ---------- connect GitHub / Gitea sungguhan ----------
+// Token dimasukkan pemilik, divalidasi proses utama ke API layanan,
+// disimpan mode 600 di PC ini, dan tidak pernah tampil lagi di UI.
+let gitHostMeta = { permissions: {}, tokenGuide: {} };
+let gitHostStatus = {};
+let connectProvider = null;
+const PROVIDER_LABEL = { github: 'GitHub', gitea: 'Gitea' };
+
+function renderGitHostStatus() {
+  for (const p of ['github', 'gitea']) {
+    const st = gitHostStatus[p] || { connected: false };
+    $(p + '-state').textContent = st.connected
+      ? 'Terhubung sebagai ' + st.username + (st.baseUrl ? ' · ' + st.baseUrl : '')
+      : 'Belum terhubung';
+    document.querySelector(`[data-connect="${p}"]`).hidden = !!st.connected;
+    document.querySelector(`[data-disconnect="${p}"]`).hidden = !st.connected;
+  }
+}
+
+async function loadGitHost() {
+  if (!window.kantor || !window.kantor.gitHostStatus) return;
+  const res = await window.kantor.gitHostStatus();
+  if (!res.ok) return;
+  gitHostStatus = res.status || {};
+  gitHostMeta = { permissions: res.permissions || {}, tokenGuide: res.tokenGuide || {} };
+  renderGitHostStatus();
+  loadRepoList();
+}
+
+async function loadRepoList() {
+  const provider = $('repo-provider').value;
+  const list = $('repo-list');
+  if (!gitHostStatus[provider] || !gitHostStatus[provider].connected) {
+    list.innerHTML = `<li class="muted">${PROVIDER_LABEL[provider]} belum terhubung.</li>`;
+    return;
+  }
+  list.innerHTML = '<li class="muted">Memuat daftar repo…</li>';
+  const res = await window.kantor.gitHostListRepos(provider);
+  if (!res.ok) { list.innerHTML = `<li class="error">${esc(res.error)}</li>`; return; }
+  list.innerHTML = res.repos.length
+    ? res.repos.slice(0, 20).map((r) =>
+        `<li>${r.private ? '🔒' : '🌐'} <strong>${esc(r.fullName)}</strong></li>`).join('')
+    : '<li class="muted">Belum ada repo.</li>';
+}
+$('repo-provider').addEventListener('change', loadRepoList);
+
+document.querySelectorAll('#legacy-engine [data-connect]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    connectProvider = btn.dataset.connect;
+    $('connect-title').textContent = 'Connect ' + PROVIDER_LABEL[connectProvider];
+    $('connect-permissions').innerHTML =
+      (gitHostMeta.permissions[connectProvider] || []).map((x) => `<li>${esc(x)}</li>`).join('');
+    $('connect-guide').textContent = gitHostMeta.tokenGuide[connectProvider] || '';
+    $('gitea-url-row').hidden = connectProvider !== 'gitea';
+    $('connect-token').value = '';
+    $('connect-error').textContent = '';
+    $('connect-form').hidden = false;
+    $(connectProvider === 'gitea' ? 'gitea-base-url' : 'connect-token').focus();
+  });
+});
+$('connect-cancel').addEventListener('click', () => {
+  $('connect-token').value = '';
+  $('connect-form').hidden = true;
+});
+$('connect-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!connectProvider || !window.kantor) return;
+  const tokenInput = $('connect-token');
+  const token = tokenInput.value.trim();
+  tokenInput.value = ''; // kosongkan seketika; token tidak ditampilkan lagi
+  if (!token) { $('connect-error').textContent = 'Token wajib diisi.'; return; }
+  $('connect-submit').disabled = true;
+  $('connect-error').textContent = 'Memvalidasi token ke ' + PROVIDER_LABEL[connectProvider] + '…';
+  const res = await window.kantor.gitHostConnect(
+    connectProvider, token,
+    connectProvider === 'gitea' ? $('gitea-base-url').value.trim() : null);
+  $('connect-submit').disabled = false;
+  if (!res.ok) { $('connect-error').textContent = res.error; return; }
+  gitHostStatus = res.status;
+  $('connect-form').hidden = true;
+  $('repo-provider').value = connectProvider;
+  renderGitHostStatus();
+  loadRepoList();
+});
+document.querySelectorAll('#legacy-engine [data-disconnect]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const p = btn.dataset.disconnect;
+    if (!confirm('Putuskan ' + PROVIDER_LABEL[p] + '? Token tersimpan di PC ini akan dihapus.')) return;
+    const res = await window.kantor.gitHostDisconnect(p);
+    if (res.ok) { gitHostStatus = res.status; renderGitHostStatus(); loadRepoList(); }
+  });
+});
+
+$('create-repo-btn').addEventListener('click', async () => {
+  const provider = $('repo-provider').value;
+  const name = $('repo-name').value.trim();
+  const result = $('create-repo-result');
+  if (!name) { result.textContent = 'Isi nama repo dulu.'; return; }
+  if (!gitHostStatus[provider] || !gitHostStatus[provider].connected) {
+    result.textContent = PROVIDER_LABEL[provider] + ' belum terhubung. Connect dulu di atas.';
+    return;
+  }
+  result.textContent = 'Membuat repo private di ' + PROVIDER_LABEL[provider] +
+    ', git init folder proyek, lalu push pertama…';
+  const epoch=roomEpoch;const res = await window.kantor.gitHostCreateRepo(provider, name, $('repo-desc').value.trim(),workspaceRoom);if(epoch!==roomEpoch)return;
+  if (!res.ok) { result.textContent = res.error; return; }
+  result.textContent = `Repo private ${res.repo.fullName} jadi dan folder proyek sudah ter-push ke branch ${res.branch}. ${res.repo.htmlUrl}`;
+  $('repo-name').value = ''; $('repo-desc').value = '';
+  refreshGit();
+  loadRepoList();
+});
+
+$('create-pr-btn').addEventListener('click', async () => {
+  const title = $('pr-title').value.trim();
+  const result = $('pr-result');
+  if (!title) { result.textContent = 'Isi judul pull request dulu.'; return; }
+  result.textContent = 'Push branch saat ini lalu membuat PR…';
+  const epoch=roomEpoch;const res = await window.kantor.gitHostCreatePr(
+    title, $('pr-base').value.trim() || 'main', $('pr-body').value.trim(),workspaceRoom);if(epoch!==roomEpoch)return;
+  if (!res.ok) { result.textContent = res.error; return; }
+  result.textContent = `PR #${res.pr.number} dibuat: ${res.pr.htmlUrl}`;
+  $('merge-pr-number').value = res.pr.number;
+  $('pr-list').innerHTML =
+    `<li><strong>PR #${res.pr.number}</strong> ${esc(res.pr.title)} ` +
+    `<span class="muted">(${esc(res.pr.head)} → ${esc(res.pr.base)})</span></li>`;
+  $('pr-title').value = ''; $('pr-body').value = '';
+});
+
+$('merge-pr-btn').addEventListener('click', async () => {
+  const number = Number($('merge-pr-number').value);
+  const result = $('merge-result');
+  if (!Number.isInteger(number) || number <= 0) {
+    result.textContent = 'Isi nomor PR yang mau di-merge.';
+    return;
+  }
+  if (!confirm(`Merge PR #${number} sekarang? Pastikan sudah ditinjau manusia atau anggota peninjau.`)) return;
+  result.textContent = 'Me-merge PR #' + number + '…';
+  const epoch=roomEpoch;const res = await window.kantor.gitHostMergePr(number, $('merge-method').value,workspaceRoom);if(epoch!==roomEpoch)return;
+  result.textContent = res.ok
+    ? (res.result.message || ('PR #' + number + ' ter-merge ✓'))
+    : res.error;
+  if (res.ok) refreshGit();
+});
+
+// ---------- mulai ----------
+$('chat-search').addEventListener('input',renderThreadList);
+openThread(thread);
+renderMembers();
+loadGitHost();
+
+
+// ---- Cek update otomatis saat aplikasi dibuka (diam-diam bila gagal) ----
+(async () => {
+  try {
+    if (!window.kantor || !window.kantor.checkUpdate) return;
+    const r = await window.kantor.checkUpdate();
+    if (!r || !r.updateAvailable) return;
+    const banner = document.getElementById('update-banner');
+    document.getElementById('update-text').textContent =
+      'SYNERA ' + r.latestVersion + ' sudah rilis (versi Anda ' + r.currentVersion + '). Unduh installer-nya lalu pasang seperti biasa; data anggota dan proyek Anda tidak hilang.';
+    banner.hidden = false;
+    document.getElementById('update-download').onclick = () => window.kantor.openExternal(r.url);
+    document.getElementById('update-later').onclick = () => { banner.hidden = true; };
+  } catch (e) { /* offline / belum ada rilis: abaikan */ }
+})();
+
+// State and real operations of existing engine exposed to the new presentation.
+const getMember=id=>members.find(m=>m.accountId===id||m.dmRoom===id);
+void restoreHistory();
+window.syneraEngine={
+ syncDmContext:(id,room,claimToken)=>window.kantor.dmContext({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,claimToken}),
+ sendNativeProject:(id,room,text)=>window.kantor.dmSend({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,text}),
+ nativeDm:(id,room,rect,projectMode)=>id?window.kantor.dmView({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,rect,projectMode}):window.kantor.dmView(null), snapshot:()=>({members,groups,thread,threads,typingState,quotaCache,quotaPending:[...quotaPending],quotaAttempts:[...quotaAttempts],roomJobs:[...roomJobs.entries()],roomRoots:[...roomRoots.entries()],workspaceRoom,terminal:$('terminal-out').textContent,gitBranch:$('git-branch').textContent,gitRemote:$('git-remote').textContent,gitHostStatus,gitHostMeta,draftFiles:[...draftFiles.entries()],workDraft:draftSnapshot()}),
+ getMember,richText,mediaHtml,fileSize,
+ async openRoom(key){if(roomKeys().includes(key)){openThread(key);await switchWorkspace(key);}},
+ page(name){const map={dashboard:'chat',chat:'chat',team:'anggota',project:'proyek',terminal:'terminal',git:'git',settings:'chat'},screen=map[name]||'chat';document.querySelector('#legacy-engine [data-screen="'+screen+'"]')?.click();},
+ async send(text,key){if(thread!==key)openThread(key);let files=draftFor(key);if(!text.trim()&&!files.length)return;draftFiles.delete(key);renderAttachmentDraft();pushMessage(key,{me:true,text,files,at:nowTime()});await sendReal(text,key,files);},
+ attach:chooseFiles,removeFile(key,id){draftFiles.set(key,draftFor(key).filter(x=>x.id!==id));renderAttachmentDraft();},
+ forwardFile:(key,file)=>addDraftFiles(key,[file]),
+ async saveAgent(id,values){const m=getMember(id);openMemberModal(m||null);$('new-name').value=values.name;$('new-role').value='lainnya';$('new-role-custom').value=values.role;$('new-service').value=values.provider;pendingProfilePhoto=typeof values.photo==='string'&&values.photo.length<=120000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(values.photo)?values.photo:'';await $('member-save').onclick();return {ok:$('member-modal').hidden,error:$('member-error').textContent};},
+ async deleteAgent(id){openMemberModal(getMember(id));await $('member-delete').onclick();const error=$('member-error').textContent;const ok=$('member-modal').hidden;if(!ok&&!error)$('member-modal').hidden=true;return {ok,error,cancelled:!ok&&!error};},
+ async saveGroup(id,values){const g=groupOf(id);openGroupModal(g||null);$('group-name').value=values.name;for(const cb of $('group-member-list').querySelectorAll('input'))cb.checked=values.memberIds.includes(cb.value);await $('group-save').onclick();return {ok:$('group-modal').hidden,error:$('group-error').textContent,room:thread};},
+ async deleteGroup(id){openGroupModal(groupOf(id));await $('group-delete').onclick();return {ok:$('group-modal').hidden,error:$('group-error').textContent,room:thread};},
+ async account(id){const m=getMember(id);if(!m)throw Error('Anggota tidak ditemukan');const res=await window.kantor.openHp({...memberPayload(m),action:m.connected?'open':'login'});if(!res.ok)throw Error(res.error);if(res.loggedIn)markConnected(m,res.model,res.models);else if(!(m.service==='Muse'&&res.loginUnknown)){m.connected=false;saveMembers();renderMembers();renderThreadList();}},
+ async quota(id){return refreshMemberQuota(getMember(id),true);}, async allQuotas(){await Promise.all(members.filter(m=>m.connected).map(m=>refreshMemberQuota(m,true)));},
+ model(id,key,value){const m=getMember(id);if(m){m[key]=value;saveMembers()}},
+ project:async()=>{await $('pick-folder-btn').onclick();}, resetRoom:()=>roomHp(thread,false,true), openRoomBrowser:()=>roomHp(thread,false,false),
+ workDraftSet(d){applyDraft(d);if(workspaceRoom)workDrafts.set(workspaceRoom,d);},
+ async startWork(d){applyDraft(d);const room=workspaceRoom; const roster=membersFor(room).filter(m=>m.connected);if(!d.task.trim())throw Error('Isi tugas proyek.');if(!confirm('Mulai kerja otomatis di '+roomLabel(room)+'? Isi file yang dibaca dikirim ke layanan AI anggota. Script berjalan dengan hak pengguna PC. Gunakan proyek tepercaya.'))return;workDrafts.set(room,d);return workCall('workStart',{...d,members:roster.map(memberPayload)},room);},
+ workAction(method){return workCall(method);},
+ clearTerminal(){ $('terminal-out').textContent=''; },
+ async terminalRun(text){if(!workspaceRoom)throw Error('Pilih ruang dahulu');const r=await window.kantor.startTerminal(text,workspaceRoom);if(!r.ok)throw Error(r.error);},
+ stopTerminal:()=>window.kantor.stopTerminal(workspaceRoom),
+ terminalInput:text=>window.kantor.terminalInput(text,workspaceRoom),
+ async refreshRooms(){await Promise.all(roomKeys().map(async r=>{try{const s=await window.kantor.workStatus(r);if(s.ok){roomRoots.set(r,s.root);roomJobs.set(r,s.job);}}catch{}}));},
+ setDraft(key,d){textDrafts.set(key,d)},
+};
+
+})();

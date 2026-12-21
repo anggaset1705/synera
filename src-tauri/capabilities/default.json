@@ -1,0 +1,10 @@
+{
+  "identifier": "main-local",
+  "description": "Local SYNERA UI only; no remote webview privileges",
+  "webviews": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}
