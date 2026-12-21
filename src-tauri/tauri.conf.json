@@ -45,8 +45,7 @@
                                                 "sidebarImage":  "icons/installer-sidebar.bmp",
                                                 "installerIcon":  "icons/icon.ico",
                                                 "languages":  [
-                                                                  "Indonesian",
-                                                                  "English"
+                                                                  "Indonesian"
                                                               ],
                                                 "installMode":  "currentUser"
                                             }
