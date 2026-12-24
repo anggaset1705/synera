@@ -16,6 +16,10 @@ const AVATAR_COLORS = ['#2563EB', '#7C3AED', '#DB2777', '#D97706', '#059669', '#
 // pemakai menambah anggotanya sendiri. Anggota tersimpan di PC pemakai.
 const members = JSON.parse(localStorage.getItem('kantor-members') || '[]');
 members.forEach((m,i)=>{
+ // Status kerja tidak pernah dipulihkan dari penyimpanan: saat aplikasi
+ // baru dibuka belum ada tugas/chat aktif, jadi semua mulai Standby.
+ // Badge Bekerja hanya hidup dari peristiwa typing/tugas sesi ini.
+ m.status='Standby';
  m.color=m.color||AVATAR_COLORS[i%AVATAR_COLORS.length];
  m.accountId=m.accountId||m.name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
  m.dmRoom=m.dmRoom||m.name;
@@ -30,7 +34,7 @@ const roomKeys=()=>[...groups.map(g=>g.id),...members.map(m=>m.dmRoom)];
 const memberPayload=m=>({accountId:m.accountId,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service,
  status:m.status,connected:!!m.connected,model:m.model,models:m.models,reasoning:m.reasoning});
 saveGroups();
-function saveMembers() { localStorage.setItem('kantor-members', JSON.stringify(members)); }
+function saveMembers() { localStorage.setItem('kantor-members', JSON.stringify(members.map(m=>({...m,status:'Standby'})))); }
 saveMembers();
 
 const MODELS = {
@@ -377,7 +381,7 @@ if(window.kantor?.onChatTyping) {
 }
 // typing expiry: a status line only lives while work is really running;
  // stale entries (finished/blocked/error without a done event) disappear.
- setInterval(()=>{let changed=false;for(const t of Object.keys(typingState)){const before=typingState[t].length;typingState[t]=typingState[t].filter(x=>Date.now()-(x.at||0)<120000);if(typingState[t].length!==before)changed=true;}if(changed){for(const m of members)m.status=stillTyping(m.name)?'Bekerja':'Standby';renderMembers();renderThreadList();renderMessages();}},10000);
+ setInterval(()=>{let changed=false;for(const t of Object.keys(typingState)){const before=typingState[t].length;typingState[t]=typingState[t].filter(x=>Date.now()-(x.at||0)<120000);if(typingState[t].length!==before)changed=true;}for(const m of members){const want=stillTyping(m.name)?'Bekerja':'Standby';if(m.status!==want){m.status=want;changed=true;}}if(changed){renderMembers();renderThreadList();renderMessages();}},5000);
  if(window.kantor?.onChatReply) {
   window.kantor.onChatReply(({thread:t,reply})=>displayReply(t,reply));
 }

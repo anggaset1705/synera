@@ -5,7 +5,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, native, onBrowserHandback } = require('electron');
 const {NativeDmManager}=require('./gateway/native-dm');
 const { checkForUpdate, downloadFile, launchSilentInstall } = require('./gateway/updater');
-const CURRENT_VERSION = '0.4.2';
+const CURRENT_VERSION = '0.4.3';
 const path = require('path');
 const fs = require('fs');
 // Keep the original browser sessions and all local data across the SYNERA rebrand.
