@@ -6,7 +6,7 @@ Add as many members as you like, in any mix: all Muse, all Gemini, all ChatGPT, 
 
 [Download the Windows installer](https://github.com/anggaset1705/synera/releases/latest) · [Bahasa Indonesia](README.id.md) · [Contributing](CONTRIBUTING.en.md) · [Development](DEVELOPMENT.md)
 
-> **Release 0.4.1:** custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, English/Indonesian interface, and owner-confirmed member removal that discards drafts/unconfirmed messages and cleans the local session/profile. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
+> **Release 0.4.2:** custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, English/Indonesian interface, and owner-confirmed member removal that discards drafts/unconfirmed messages and cleans the local session/profile. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
 
 SYNERA is an independent community project. It is **not an official product** of Muse, OpenAI, Google, or Anthropic. Follow each provider's account terms and permissions.
 
@@ -76,7 +76,7 @@ Dark theme, English interface:
 
 ## Getting started
 
-1. Download `SYNERA_0.4.1_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
+1. Download `SYNERA_0.4.2_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
 2. Open SYNERA and add your first member: pick a provider (Muse, ChatGPT, Gemini, or Claude), give them a name and a role, and sign in manually in the window that opens.
 3. Add more members in any mix, then create your own group and choose who is in it.
 4. Select a project folder for the group or a DM, set each member's PC permission (start with one folder), and give the team a task — or just chat.
@@ -94,7 +94,7 @@ Dark theme, English interface:
 - You sign in to each provider yourself. SYNERA does not bypass logins, quotas, or provider limits — if an account runs out of quota, SYNERA reports it and that member's status line disappears instead of hanging.
 - Members drive the providers' web chats, so provider interface changes can break a flow until SYNERA is updated.
 - PC control is powerful. Keep permissions at one folder unless you trust a member with more, and review Activity for what was done.
-- Version 0.4.1 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, and the browser card with takeover on his PC. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
+- Version 0.4.2 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, and the browser card with takeover on his PC. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
 
 ## Build and contribute
 

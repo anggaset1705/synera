@@ -111,8 +111,12 @@ function launchSilentInstall(installerPath, installDir) {
   ].join('\r\n');
   const ps1 = path.join(os.tmpdir(), 'synera-update-' + Date.now() + '.ps1');
   fs.writeFileSync(ps1, script);
-  const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], { detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
+  // Lewat scheduled task sekali-jalan supaya penolong tidak ikut mati
+  // bersama aplikasi yang keluar untuk update.
+  const { execFileSync } = require('child_process');
+  const tr = 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ps1 + '"';
+  execFileSync('schtasks.exe', ['/create', '/tn', 'SYNERA-Update', '/tr', tr, '/sc', 'once', '/st', '23:59', '/it', '/f'], { windowsHide: true });
+  execFileSync('schtasks.exe', ['/run', '/tn', 'SYNERA-Update'], { windowsHide: true });
   return ps1;
 }
 
