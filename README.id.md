@@ -4,7 +4,7 @@
 
 [English](README.md) · [Unduh installer Windows](https://github.com/anggaset1705/synera/releases/latest) · [Panduan kontribusi](CONTRIBUTING.md) · [Panduan pengembangan](DEVELOPMENT.md)
 
-> **Status rilis 0.4.0:** source terbuka dan installer Windows tersedia. Pemilik telah menguji login dan balasan dari keempat layanan serta percakapan grup. Hapus akun terkonfirmasi pemilik membuang draf/pesan belum terkonfirmasi dan membersihkan sesi/profil lokal. Perilaku UI web, kuota, dan izin akun dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
+> **Status rilis 0.4.1:** source terbuka dan installer Windows tersedia. Pemilik telah menguji login dan balasan dari keempat layanan serta percakapan grup. Hapus akun terkonfirmasi pemilik membuang draf/pesan belum terkonfirmasi dan membersihkan sesi/profil lokal. Perilaku UI web, kuota, dan izin akun dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
 
 ## Isi halaman
 
@@ -73,7 +73,7 @@ Gambar diambil dari aplikasi yang diuji pemilik. Contoh akun, percakapan, dan ja
 
 ### 2. Instalasi
 
-1. Unduh `SYNERA_0.4.0_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
+1. Unduh `SYNERA_0.4.1_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
 2. Jalankan installer. Nama aplikasi, pintasan, dan jendela rilis adalah **SYNERA**.
 3. Buka menu **Anggota**, tambahkan layanan, lalu login sendiri pada tiap akun. Password dan profil akun tidak disertakan dalam source.
 4. Buka **Percakapan** untuk DM atau grup. Untuk tugas PC, pilih folder melalui **Kerjakan proyek** atau **Proyek tim**.
@@ -165,7 +165,7 @@ Review visual memerlukan URL aplikasi yang berjalan atau langkah preview yang di
 | Login melalui Google gagal di jendela tersemat | Coba metode login lain yang disediakan layanan atau buka alur akun sesuai pembatasan penyedia. Jangan menyalin cookie ke repo. |
 | PR atau merge otomatis tidak terjadi | Periksa remote, autentikasi Git, izin repo, status review, dan perlindungan branch. |
 | Preview kosong | Jalankan proyek lebih dahulu, isi URL preview yang benar, dan pastikan localhost dapat dibuka. |
-| Windows memberi peringatan saat instalasi | Binary 0.4.0 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
+| Windows memberi peringatan saat instalasi | Binary 0.4.1 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
 
 ## Arsitektur
 
@@ -186,7 +186,7 @@ Mesin proyek memakai komponen `muse-agent` dan `muse-store` yang diadaptasi dari
 - UI penyedia AI dapat berubah tanpa pemberitahuan. Chat, kuota, model, login, dan media bergantung pada layanan serta paket akun.
 - Tampilan chat asli layanan tidak dengan sendirinya memiliki akses ke file PC. Perubahan file harus dibuktikan oleh mesin lokal, validasi, dan diff.
 - Konsumsi RAM/CPU bergantung pada jumlah tab WebView2 dan pekerjaan aktif. Tauri mengurangi overhead host dibanding Electron, tetapi layanan web tetap memakai memori.
-- Rilis 0.4.0 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
+- Rilis 0.4.1 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
 
 ### Hal yang belum dijanjikan oleh rilis ini
 

@@ -100,23 +100,20 @@ function downloadFile(url, dest, redirects) {
 // installer NSIS /S (tanpa menu setup), lalu start aplikasi lagi.
 function launchSilentInstall(installerPath, installDir) {
   const exe = path.join(installDir, 'synera.exe');
+  const q = (v) => "'" + String(v).replace(/'/g, "''") + "'";
   const script = [
-    '@echo off',
-    'setlocal',
-    ':wait',
-    'tasklist /FI "IMAGENAME eq synera.exe" 2>nul | find /I "synera.exe" >nul',
-    'if not errorlevel 1 ( ping -n 2 127.0.0.1 >nul & goto wait )',
-    'ping -n 2 127.0.0.1 >nul',
-    '"' + installerPath + '" /S',
-    'ping -n 3 127.0.0.1 >nul',
-    'start "" "' + exe + '"',
-    'endlocal',
+    'Start-Sleep -Seconds 2',
+    'while (Get-Process synera -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }',
+    'Start-Sleep -Seconds 1',
+    'Start-Process ' + q(installerPath) + " -ArgumentList '/S' -Wait",
+    'Start-Sleep -Seconds 2',
+    'Start-Process ' + q(exe),
   ].join('\r\n');
-  const bat = path.join(os.tmpdir(), 'synera-update-' + Date.now() + '.bat');
-  fs.writeFileSync(bat, script);
-  const child = spawn('cmd.exe', ['/c', bat], { detached: true, stdio: 'ignore', windowsHide: true });
+  const ps1 = path.join(os.tmpdir(), 'synera-update-' + Date.now() + '.ps1');
+  fs.writeFileSync(ps1, script);
+  const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
-  return bat;
+  return ps1;
 }
 
 module.exports = { checkForUpdate, compareVersions, DEFAULT_REPO, downloadFile, launchSilentInstall };
