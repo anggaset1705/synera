@@ -576,10 +576,42 @@ $('member-save').onclick=async()=>{
   modal.hidden=true;officeRefresh();
  }catch(e){err.textContent=String(e.message||e);}finally{btn.disabled=false;}
 };
+function confirmDeleteMember(m){
+ return new Promise(resolve=>{
+  const en=localStorage.getItem('synera-lang')==='en';
+  const overlay=document.createElement('div');
+  overlay.id='delete-member-confirm';
+  overlay.setAttribute('role','alertdialog');
+  overlay.setAttribute('aria-modal','true');
+  overlay.style.cssText='position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(3,9,20,.58);backdrop-filter:blur(3px)';
+  const card=document.createElement('div');
+  card.style.cssText='width:min(480px,100%);border-radius:18px;padding:24px;background:var(--surface,#fff);color:var(--ink,#172033);box-shadow:0 24px 70px rgba(0,0,0,.35);border:1px solid var(--line,#dbe3ef)';
+  const title=document.createElement('h2');
+  title.textContent=en?('Remove '+m.name+'?'):('Hapus '+m.name+'?');
+  title.style.cssText='margin:0 0 12px;font-size:22px';
+  const body=document.createElement('p');
+  body.textContent=en?('Remove '+m.name+' from SYNERA and every group? Any draft or unconfirmed message will be discarded. The member session/profile, PC permission, and DM data in SYNERA will be cleaned. Project files will not be deleted.'):('Hapus '+m.name+' dari SYNERA dan semua grup? Draf atau pesan yang belum terkonfirmasi akan dibuang. Sesi/profil anggota, izin kendali PC, dan data DM di SYNERA akan dibersihkan. File proyek tidak ikut dihapus.');
+  body.style.cssText='margin:0 0 22px;line-height:1.55;color:var(--muted,#5b6b82)';
+  const row=document.createElement('div');
+  row.style.cssText='display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap';
+  const cancel=document.createElement('button');
+  cancel.type='button';cancel.className='btn-ghost';cancel.textContent=en?'Cancel':'Batal';cancel.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid var(--line,#dbe3ef);background:transparent;color:inherit;cursor:pointer;font-weight:600';
+  const accept=document.createElement('button');
+  accept.type='button';accept.className='btn-danger';accept.textContent=en?'Remove account':'Tetap hapus';accept.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid #dc2626;background:#dc2626;color:#fff;cursor:pointer;font-weight:700';
+  const done=value=>{document.removeEventListener('keydown',onKey);overlay.remove();resolve(value);};
+  const onKey=e=>{if(e.key==='Escape')done(false);};
+  cancel.onclick=()=>done(false);
+  accept.onclick=()=>done(true);
+  overlay.onclick=e=>{if(e.target===overlay)done(false);};
+  document.addEventListener('keydown',onKey);
+  row.append(cancel,accept);card.append(title,body,row);overlay.append(card);(document.querySelector('#dialog[open]')||document.body).append(overlay);
+  cancel.focus();
+ });
+}
 $('member-delete').onclick=async()=>{
- const m=editingMember;if(!m||!confirm('Hapus akun anggota '+m.name+' dari SYNERA dan semua grup? Folder proyek serta data login layanan tetap tersimpan.'))return;
+ const m=editingMember;if(!m||!await confirmDeleteMember(m))return;
  const btn=$('member-delete');btn.disabled=true;
- try{const res=await window.kantor.officeMemberChange({member:memberPayload(m),remove:true});if(!res.ok)throw Error(res.error);
+ try{const res=await window.kantor.officeMemberChange({member:memberPayload(m),remove:true,force:true});if(!res.ok)throw Error(res.error);
   delete quotaCache[m.accountId];quotaAttempts.delete(m.accountId);localStorage.setItem('kantor-usage-v1',JSON.stringify(quotaCache));
   members.splice(members.indexOf(m),1);for(const g of groups)g.memberIds=g.memberIds.filter(id=>id!==m.accountId);
   forgetRoom(m.dmRoom);modal.hidden=true;officeRefresh();

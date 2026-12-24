@@ -116,3 +116,5 @@
 .app[data-mode=dark] .browser-card{background:var(--surface);border-color:var(--line)}
 .app[data-mode=dark] .browser-card-status.done{color:#3ecf97;background:#123528}
 .app[data-mode=dark] .browser-card-status.help{color:#ffb460;background:#3a2c14}
+
+.bell-wrap{position:relative;display:inline-flex}.bell-badge{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#e5484d;color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center;pointer-events:none}.update-panel{margin-bottom:14px}

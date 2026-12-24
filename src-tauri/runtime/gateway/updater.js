@@ -5,7 +5,7 @@
 const https = require('https');
 
 // Repo rilis resmi. Bisa diganti lewat environment variable bila repo pindah.
-const DEFAULT_REPO = process.env.KANTOR_AI_UPDATE_REPO || 'anggaset1705/kantor-ai-desktop';
+const DEFAULT_REPO = process.env.SYNERA_UPDATE_REPO || process.env.KANTOR_AI_UPDATE_REPO || 'anggaset1705/synera';
 
 // Bandingkan versi semver sederhana: "1.2.3" vs "v1.2.10".
 // Hasil: -1 bila a<b, 0 bila sama, 1 bila a>b.
@@ -23,7 +23,7 @@ function compareVersions(a, b) {
 function fetchJson(url, timeoutMs) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
-      headers: { 'User-Agent': 'Kantor-AI-Updater', Accept: 'application/vnd.github+json' },
+      headers: { 'User-Agent': 'SYNERA-Updater', Accept: 'application/vnd.github+json' },
       timeout: timeoutMs || 10000,
     }, (res) => {
       let data = '';
@@ -58,6 +58,8 @@ async function checkForUpdate(currentVersion, repo) {
       currentVersion,
       latestVersion,
       url: exe ? exe.browser_download_url : rel.html_url,
+      assetName: exe ? exe.name : null,
+      assetSize: exe ? exe.size : null,
       notes: String(rel.body || '').slice(0, 2000),
       error: null,
     };
@@ -66,4 +68,55 @@ async function checkForUpdate(currentVersion, repo) {
   }
 }
 
-module.exports = { checkForUpdate, compareVersions, DEFAULT_REPO };
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { spawn } = require('child_process');
+
+// Unduh installer rilis ke folder temp, mengikuti redirect GitHub.
+function downloadFile(url, dest, redirects) {
+  return new Promise((resolve, reject) => {
+    if (!/^https:\/\//.test(url)) return reject(new Error('URL unduhan tidak aman'));
+    const req = https.get(url, { headers: { 'User-Agent': 'SYNERA-Updater' }, timeout: 120000 }, (res) => {
+      if ([301,302,303,307,308].includes(res.statusCode) && res.headers.location) {
+        res.resume();
+        if ((redirects||0) >= 5) return reject(new Error('Terlalu banyak redirect unduhan'));
+        return resolve(downloadFile(res.headers.location, dest, (redirects||0)+1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('Unduhan menjawab ' + res.statusCode)); }
+      const out = fs.createWriteStream(dest);
+      res.pipe(out);
+      out.on('finish', () => out.close(() => resolve(dest)));
+      out.on('error', reject);
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Unduhan kehabisan waktu')));
+    req.on('error', reject);
+  });
+}
+
+// Pasang installer diam-diam sesudah aplikasi keluar, lalu buka lagi.
+// Skrip penolong berjalan terpisah: tunggu synera.exe hilang, jalankan
+// installer NSIS /S (tanpa menu setup), lalu start aplikasi lagi.
+function launchSilentInstall(installerPath, installDir) {
+  const exe = path.join(installDir, 'synera.exe');
+  const script = [
+    '@echo off',
+    'setlocal',
+    ':wait',
+    'tasklist /FI "IMAGENAME eq synera.exe" 2>nul | find /I "synera.exe" >nul',
+    'if not errorlevel 1 ( ping -n 2 127.0.0.1 >nul & goto wait )',
+    'ping -n 2 127.0.0.1 >nul',
+    '"' + installerPath + '" /S',
+    'ping -n 3 127.0.0.1 >nul',
+    'start "" "' + exe + '"',
+    'endlocal',
+  ].join('\r\n');
+  const bat = path.join(os.tmpdir(), 'synera-update-' + Date.now() + '.bat');
+  fs.writeFileSync(bat, script);
+  const child = spawn('cmd.exe', ['/c', bat], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  return bat;
+}
+
+module.exports = { checkForUpdate, compareVersions, DEFAULT_REPO, downloadFile, launchSilentInstall };

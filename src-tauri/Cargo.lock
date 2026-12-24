@@ -2978,7 +2978,7 @@ dependencies = [
 
 [[package]]
 name = "synera"
-version = "0.2.0"
+version = "0.3.9"
 dependencies = [
  "base64 0.22.1",
  "image",

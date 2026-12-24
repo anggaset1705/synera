@@ -301,6 +301,20 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
  "show"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){let _=w.set_skip_taskbar(false);w.show().map_err(|e|e.to_string())?;let _=w.set_focus();layout_browser(&app,&id);}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.set_focus().map_err(|e|e.to_string())?;}Ok(json!(true))}
  "hide"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}else{let w=win(&app,&p)?;w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}Ok(json!(true))}
  "destroy"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.destroy().map_err(|e|e.to_string())?;}else if let Ok(w)=win(&app,&p){w.destroy().map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "delete-profile"=>{
+  let profile=text(&p,"profile")?;
+  if !valid_profile(profile)||!profile.starts_with("member-"){return Err("Invalid member profile".into())}
+  // Owner-confirmed member removal: close login popups that may hold the
+  // profile, then delete only this member's WebView2 profile directory.
+  for (label,w) in app.webview_windows(){if label.starts_with("oauth-"){let _=w.destroy();}}
+  let dir=b.root.join("profiles").join(profile);
+  let mut last_err=None;
+  for _ in 0..12{
+   match std::fs::remove_dir_all(&dir){Ok(())=>{last_err=None;break;}Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{last_err=None;break;}Err(e)=>{last_err=Some(e);tokio::time::sleep(Duration::from_millis(250)).await;}}
+  }
+  if let Some(e)=last_err{return Err(format!("Profil anggota belum bisa dibersihkan: {e}"));}
+  Ok(json!(true))
+ }
  "dialog"=>{let d=app.dialog().file().set_title(p["title"].as_str().unwrap_or("SYNERA"));
  let kind=p["kind"].as_str().unwrap_or("file");
  let paths=match kind{

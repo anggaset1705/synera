@@ -105,6 +105,22 @@ class ElectronBrowserManager {
     if(entries.some(([k])=>this.transportStates.get(k)?.uncertain||this.transportStates.get(k)?.draftPending))return false;
     for(const [k,r] of entries){if(!r.win.isDestroyed())r.win.destroy();this.windows.delete(k);}return true;
   }
+  async forceRemove(id) {
+    // Owner-confirmed account removal: drafts/unconfirmed transport are
+    // deliberately discarded, never a permanent deletion blocker.
+    this.busy.delete(id);
+    for (const [key,r] of [...this.windows.entries()]) if (r.id===id) {
+      if (!r.win.isDestroyed()) r.win.destroy();
+      this.windows.delete(key);
+    }
+    for (const key of [...this.transportStates.keys()]) if (key.startsWith(id+'|')) this.transportStates.delete(key);
+    for (const key of [...this.registry.records.keys()]) if (key.startsWith(id+'|')) this.registry.clear(key);
+    const ses=session.fromPartition('persist:member-'+id);
+    if (ses.clearStorageData) await ses.clearStorageData().catch(()=>{});
+    if (ses.clearCache) await ses.clearCache().catch(()=>{});
+    if (ses.clearProfile) await ses.clearProfile();
+    return true;
+  }
   reset(id,scope,service){
     if(this.busy.has(id))return false;const key=id+'|'+scope;const r=this.windows.get(key);
     if(r&&!r.win.isDestroyed())r.win.destroy();this.windows.delete(key);this.transportStates.delete(key);this.registry.clear(key);return true;

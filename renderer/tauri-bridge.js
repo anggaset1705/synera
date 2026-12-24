@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('kantor', {
   memberPermissions: () => ipcRenderer.invoke('pc:permissions'),
   setMemberPermission: p => ipcRenderer.invoke('pc:set-permission',p),
   checkUpdate: () => ipcRenderer.invoke('kantor:check-update'),
+  installUpdate: () => ipcRenderer.invoke('kantor:install-update'),
   openExternal: (url) => ipcRenderer.invoke('kantor:open-external', url),
 });
 

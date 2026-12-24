@@ -1,6 +1,6 @@
 # Development (Windows)
 
-This repository contains the SYNERA 0.3.0 Tauri source used in the Windows pilot.
+This repository contains the SYNERA 0.4.0 Tauri source used in the Windows pilot.
 
 ## Prerequisites
 

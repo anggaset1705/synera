@@ -9,13 +9,14 @@ function native(method,params={}){return new Promise((resolve,reject)=>{
  const id=crypto.randomUUID(),timer=setTimeout(()=>{pending.delete(id);reject(Error('Native operation timeout: '+method));},180000);
  pending.set(id,{resolve,reject,timer});send({type:'native',id,method,params});
 });}
-const app=new EventEmitter();app.commandLine={hasSwitch:()=>true};app.getPath=k=>({userData:root,sessionData:root,appData:root,home:os.homedir(),downloads:path.join(os.homedir(),'Downloads'),temp:os.tmpdir()}[k]||root);app.setPath=()=>{};app.getVersion=()=> '0.3.0';app.whenReady=()=>Promise.resolve();app.quit=()=>{};
+const app=new EventEmitter();app.commandLine={hasSwitch:()=>true};app.getPath=k=>({userData:root,sessionData:root,appData:root,home:os.homedir(),downloads:path.join(os.homedir(),'Downloads'),temp:os.tmpdir()}[k]||root);app.setPath=()=>{};app.getVersion=()=> '0.3.1';app.whenReady=()=>Promise.resolve();app.quit=()=>{};
 const ipcMain={handle:(name,fn)=>handlers.set(name,fn)};
 let mainSender=null;
 function error(code,message){return Object.assign(Error(message),{code});}
 class Session extends EventEmitter {
  constructor(partition){super();this.partition=partition;this.profile=partition.replace(/^persist:/,'').replace(/[^a-z0-9-]/gi,'-').toLowerCase();}
  setPermissionRequestHandler(){}setPermissionCheckHandler(){}
+ async clearProfile(){return native('delete-profile',{profile:this.profile});}
 }
 const session={fromPartition:p=>{if(!sessions.has(p))sessions.set(p,new Session(p));return sessions.get(p)}};
 class WC extends EventEmitter {

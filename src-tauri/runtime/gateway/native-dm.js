@@ -362,12 +362,17 @@ class NativeDmManager{
    }
   }).finally(()=>{this.ticking=false;});
  }
- remove(id){
+ remove(id,force=false){
   return this.enqueue(async()=>{
-   const rec=this.records.get(id);if(!rec)return;
-   if(rec.syncing||!await this.safe(rec))throw Error('DM asli masih memiliki draf, login, unduhan, atau respons aktif. Selesaikan dahulu.');
-   await this.remember(rec);await this.native('dm-close',{id});this.records.delete(id);if(this.current===id)this.current=null;
-   // Keep the previous provider history and local cache even on account removal.
+   const rec=this.records.get(id);
+   if(rec&&!force&&(rec.syncing||!await this.safe(rec)))throw Error('DM asli masih memiliki draf, login, unduhan, atau respons aktif. Selesaikan dahulu.');
+   if(rec&&!force)await this.remember(rec);
+   // Owner-confirmed removal discards the local DM pointer/draft state;
+   // provider-side history itself is not deleted by SYNERA.
+   await this.native('dm-close',{id}).catch(()=>{});
+   this.records.delete(id);this.contextState.delete(id);
+   if(Object.prototype.hasOwnProperty.call(this.saved,id)){delete this.saved[id];this.save();}
+   if(this.current===id)this.current=null;
   });
  }
 }

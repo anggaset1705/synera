@@ -4,7 +4,8 @@
 // dan git status. Renderer tidak punya akses Node langsung.
 const { app, BrowserWindow, ipcMain, dialog, shell, native, onBrowserHandback } = require('electron');
 const {NativeDmManager}=require('./gateway/native-dm');
-const { checkForUpdate } = require('./gateway/updater');
+const { checkForUpdate, downloadFile, launchSilentInstall } = require('./gateway/updater');
+const CURRENT_VERSION = '0.4.0';
 const path = require('path');
 const fs = require('fs');
 // Keep the original browser sessions and all local data across the SYNERA rebrand.
@@ -192,8 +193,36 @@ ipcMain.handle('kantor:git-commit',async(e,msg,push,room='global')=>{
  }catch(err){return {ok:false,stderr:err.message};}finally{if(locked)manualOps.delete(roomKey(room));}
 });
 
-// IPC: cek update dari rilis GitHub (hanya membaca, tidak memasang sendiri).
-ipcMain.handle('kantor:check-update', async () => ({available:false,current:'0.3.0'}));
+// IPC: cek update dari rilis GitHub SYNERA.
+ipcMain.handle('kantor:check-update', async () => {
+  const r = await checkForUpdate(CURRENT_VERSION);
+  return { ...r, available: !!r.updateAvailable, current: CURRENT_VERSION };
+});
+// IPC: unduh installer rilis terbaru dan pasang diam-diam sesudah aplikasi
+// keluar, lalu aplikasi dibuka lagi oleh skrip penolong. Data pengguna di
+// userData tidak disentuh installer.
+let updateInstalling = false;
+ipcMain.handle('kantor:install-update', async () => {
+  if (updateInstalling) return { ok: false, error: 'Update sedang berjalan.' };
+  updateInstalling = true;
+  try {
+    const r = await checkForUpdate(CURRENT_VERSION);
+    if (!r.ok) throw new Error(r.error || 'Cek update gagal.');
+    if (!r.updateAvailable || !r.url || !/\.exe($|\?)/i.test(r.url)) throw new Error('Tidak ada installer update yang tersedia.');
+    const os = require('os');
+    const dest = path.join(os.tmpdir(), 'SYNERA_' + r.latestVersion + '_x64-setup.exe');
+    await downloadFile(r.url, dest);
+    const size = fs.statSync(dest).size;
+    if (size < 1024 * 1024) throw new Error('Installer hasil unduhan tidak utuh.');
+    if (r.assetSize && size !== r.assetSize) throw new Error('Ukuran installer tidak cocok dengan rilis.');
+    const installDir = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'SYNERA');
+    launchSilentInstall(dest, installDir);
+    return { ok: true, restarting: true, latestVersion: r.latestVersion };
+  } catch (err) {
+    updateInstalling = false;
+    return { ok: false, error: String(err.message || err) };
+  }
+});
 // IPC: buka tautan unduhan update di browser bawaan (hanya https).
 ipcMain.handle('kantor:open-external', async (_event, url) => {
   const u = String(url || '');
@@ -735,12 +764,27 @@ ipcMain.handle('office:member-change',async(e,p)=>{
  try{const m=p.member,id=memberIdOf(m),room=memberRoomOf(m);if(!id||!room||isGroupRoom(room))throw Error('Anggota tidak valid.');
   await hydrateRooms();assertOfficeIdle();assertRoomIdle(room);
   for(const w of works.values()){const j=w.status();if(busyJob(j)&&j.members?.some(x=>memberIdOf(x)===id))throw Error('Anggota masih memiliki tugas proyek aktif. Selesaikan atau batalkan dahulu.');}
-  if(p.remove&&!getBrowserManager().sleepBrowser(id))throw Error('Anggota memiliki draf atau pesan yang belum terkonfirmasi. Periksa akun sebelum menghapus.');
   // No stale watcher may send to a deleted/renamed account.
   const sup=getSupervisor();
   for(const key of [...sup.tasks.keys()])if(key.startsWith(id+'|'))sup.clear(key);
   for(const [rid,roster] of lastRosters)if(roster.some(x=>memberIdOf(x)===id))lastRosters.delete(rid);
-  if(p.remove){if(nativeDms)await nativeDms.remove(id);quotaReader.cancel(id);loginAttempts.delete(id);clearInterval(loginTimers.get(id));loginTimers.delete(id);memberMeta.delete(id);archiveRoom(room);}
+  if(p.remove){
+   if(!p.force)throw Error('Konfirmasi penghapusan akun diperlukan.');
+   // The renderer confirmation names the member and consequences. Once
+   // confirmed, drafts/unconfirmed messages are discarded and the local
+   // session/profile is cleaned instead of blocking removal forever.
+   if(nativeDms)await nativeDms.remove(id,true);
+   await getBrowserManager().forceRemove(id);
+   for(const [key,browser] of [...syneraBrowsers.entries()])if(browser.memberName===m.name){
+    await require('electron').native('destroy',{id:browser.id}).catch(()=>{});
+    syneraBrowsers.delete(key);
+    const browserProfile=path.join(app.getPath('userData'),'synera-browser',browser.id);
+    await fs.promises.rm(browserProfile,{recursive:true,force:true,maxRetries:5,retryDelay:250}).catch(()=>{});
+   }
+   quotaReader.cancel(id);loginAttempts.delete(id);clearInterval(loginTimers.get(id));loginTimers.delete(id);memberMeta.delete(id);
+   try{getPermissions().remove(m.name);}catch{}
+   archiveRoom(room);
+  }
   return {ok:true};
  }catch(err){return {ok:false,error:String(err.message||err)};}
 });
@@ -803,7 +847,7 @@ app.on('before-quit',()=>{clearInterval(nativeDmTimer);clearInterval(nativeDmPol
 
 ipcMain.handle('dev:health',async e=>{
  if(!mainSender(e))return {ok:false};
- const result={ok:true,engine:'node-compat',version:'0.3.0',time:new Date().toISOString()};
+ const result={ok:true,engine:'node-compat',version:CURRENT_VERSION,time:new Date().toISOString()};
  fs.writeFileSync(path.join(app.getPath('userData'),'frontend-health.json'),JSON.stringify(result,null,2));
  return result;
 });

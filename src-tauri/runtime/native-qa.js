@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),path=require('path'),http=require('http'),{randomUUID}=require('crypto');
 module.exports=async(native,root)=>{
- const report={version:'0.3.0',started:new Date().toISOString(),tests:{}};
+ const report={version:'0.3.1',started:new Date().toISOString(),tests:{}};
  const save=()=>fs.writeFileSync(path.join(root,'native-qa.json'),JSON.stringify(report,null,2));
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const listen=(server)=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>resolve(server.address().port));});

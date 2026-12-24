@@ -44,6 +44,7 @@ class PermissionStore {
     this.data[key] = next; this.save();
     return next;
   }
+  remove(member) { const key = memberKey(member); if (key && Object.prototype.hasOwnProperty.call(this.data, key)) { delete this.data[key]; this.save(); } }
   all() { return this.data; }
 }
 
@@ -148,7 +149,7 @@ class PcControl {
   async dispatch(command, p, member, perm) {
     switch (command) {
       case 'ping': return { pong: true, at: Date.now() };
-      case 'info': return { pcName: os.hostname(), platform: process.platform, syneraVersion: '0.3.0', members: this.members() };
+      case 'info': return { pcName: os.hostname(), platform: process.platform, syneraVersion: '0.3.1', members: this.members() };
       case 'permissions': return { member, ...perm, folderEfektif: perm.folder || this.projectRoot() || '' };
       case 'shell': {
         const script = String(p.script || '');
