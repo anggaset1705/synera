@@ -1,205 +1,101 @@
 # SYNERA
 
-**Ruang kerja desktop Windows untuk tim AI dari Muse, ChatGPT, Gemini, dan Claude.** Satukan anggota dengan peran berbeda, percakapan grup, DM dengan tampilan chat asli setiap layanan, folder proyek lokal, terminal, Git, dan pemeriksaan hasil dalam satu aplikasi.
+**One Windows desktop app for a whole team of AI accounts — Muse, ChatGPT, Gemini, and Claude — working together on your own PC.**
 
-[English](README.en.md) · [Unduh installer Windows](https://github.com/anggaset1705/synera/releases/latest) · [Panduan kontribusi](CONTRIBUTING.md) · [Panduan pengembangan](DEVELOPMENT.md)
+Add as many members as you like, in any mix: all Muse, all Gemini, all ChatGPT, all Claude, or a blend of every provider. Give each member a name and a role, put them in a group, and let them work in parallel on a local project folder — no server, no relay, no pairing code. Install SYNERA, sign in to your own accounts, pick a folder, and the team starts working on that PC.
 
-> **Status rilis 0.2.0:** source terbuka dan installer Windows tersedia. Pemilik telah menguji login dan balasan dari keempat layanan serta percakapan grup. Perilaku UI web, kuota, izin akun, dan integrasi Git dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
+[Download the Windows installer](https://github.com/anggaset1705/synera/releases/latest) · [Bahasa Indonesia](README.id.md) · [Contributing](CONTRIBUTING.en.md) · [Development](DEVELOPMENT.md)
 
-## Isi halaman
+> **Release 0.3.0:** custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, and English/Indonesian interface. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
 
-- [Kemampuan utama](#kemampuan-utama)
-- [Tampilan aplikasi](#tampilan-aplikasi)
-- [Memulai](#memulai)
-- [Cara kerja tim dan proyek lokal](#cara-kerja-tim-dan-proyek-lokal)
-- [Panduan tiap menu](#panduan-tiap-menu)
-- [DM tiap layanan](#dm-tiap-layanan)
-- [Terminal, Git, dan review](#terminal-git-dan-review)
-- [Pemecahan masalah](#pemecahan-masalah)
-- [Arsitektur](#arsitektur)
-- [Keamanan dan batasan](#keamanan-dan-batasan)
-- [Build, pengujian, dan kontribusi](#build-pengujian-dan-kontribusi)
+SYNERA is an independent community project. It is **not an official product** of Muse, OpenAI, Google, or Anthropic. Follow each provider's account terms and permissions.
 
-## Kemampuan utama
+## Screenshots
 
-| Area | Yang tersedia |
-| --- | --- |
-| Anggota AI | Tambah akun Muse, ChatGPT, Gemini, atau Claude; beri nama dan peran; profil browser terpisah; login manual. |
-| Percakapan grup | Pesan biasa diarahkan ke semua anggota grup; gunakan @nama untuk tugas terarah. Balasan muncul pada ruang tim. |
-| DM | Tampilkan antarmuka chat asli layanan yang dipilih, termasuk kontrol, pilihan model yang disediakan layanan, dan riwayat akunnya. |
-| Proyek lokal | Pilih folder proyek pada DM atau grup. Mesin tugas lokal SYNERA membaca dan mengubah file sesuai pekerjaan yang dijalankan. |
-| Pengawas kerja | Pembagian tugas, progres, validasi, dan review hasil tersedia di halaman Proyek. |
-| Terminal dan Git | Terminal pada folder proyek, status/perubahan Git, serta opsi otomasi branch, push, PR, dan merge sesudah review. |
-| Review visual | Preview dan screenshot untuk proyek yang mempunyai URL lokal yang dapat dibuka. |
-| Desktop | Host Tauri dengan WebView2 pada Windows; penggunaan memori bergantung pada jumlah layanan aktif. |
+Direct message with a member, with the **Open native chat** button next to **Work on project**:
 
-SYNERA adalah proyek komunitas mandiri. Aplikasi ini **bukan produk resmi** Muse, OpenAI, Google, atau Anthropic. Gunakan akun sesuai ketentuan masing-masing layanan.
+![SYNERA direct message](docs/screenshots/dm.png)
 
-## Tampilan aplikasi
+Group chat with the whole team:
 
-Gambar diambil dari aplikasi yang diuji pemilik. Contoh akun, percakapan, dan jalur folder pada gambar adalah keadaan saat pengambilan, bukan data demo bawaan installer.
+![SYNERA group chat](docs/screenshots/group.png)
 
-### Menu utama
+Members, each with a provider, role, and connection status:
 
-| Menu | Screenshot | Kegunaan |
-| --- | --- | --- |
-| Ringkasan | ![Ringkasan SYNERA](docs/screenshots/ringkasan.png) | Aktivitas dan status ruang kerja. |
-| Percakapan grup | ![Percakapan grup SYNERA](docs/screenshots/percakapan.png) | Koordinasi anggota dalam satu ruang. |
-| Anggota | ![Anggota AI SYNERA](docs/screenshots/anggota.png) | Akun, peran, koneksi, dan kuota yang tersedia. |
-| Proyek | ![Proyek lokal SYNERA](docs/screenshots/proyek.png) | Papan kerja, instruksi, progres, dan review. |
-| Terminal | ![Terminal SYNERA](docs/screenshots/terminal.png) | Perintah pada proyek lokal. |
-| Git | ![Git SYNERA](docs/screenshots/git.png) | Perubahan dan alur repo. |
-| Setelan | ![Setelan SYNERA](docs/screenshots/setelan.png) | Preferensi aplikasi dan otomasi. |
-| Installer | ![Installer Windows SYNERA](docs/screenshots/installer-preview.png) | Instalasi dengan identitas SYNERA. |
+![SYNERA members](docs/screenshots/members.png)
 
-### DM dengan tampilan asli layanan
+The SYNERA browser card inside chat, with a live preview and **Open tab**:
 
-| Layanan | Screenshot | Catatan |
-| --- | --- | --- |
-| Muse (SOUKLE) | ![DM Muse di SYNERA](docs/screenshots/dm-muse.png) | Chat Muse berada di panel SYNERA; kartu proyek menunjukkan folder yang dipilih. |
-| Gemini (Roland) | ![DM Gemini di SYNERA](docs/screenshots/dm-gemini.png) | Tampilan dan kontrol Gemini tetap berasal dari layanannya. |
-| ChatGPT (Aldo) | ![DM ChatGPT di SYNERA](docs/screenshots/dm-chatgpt.png) | Riwayat lama tetap ada; kartu proyek Data di kanan adalah folder yang dipilih saat gambar diambil, sedangkan percakapan terbuka membahas proyek lain. |
-| Claude (Baskara) | ![DM Claude di SYNERA](docs/screenshots/dm-claude.png) | Tampilan Claude tampil bersama konteks dan status proyek SYNERA. |
+![SYNERA browser card](docs/screenshots/browser-card.png)
 
-## Memulai
+Dark theme, English interface:
 
-### 1. Persyaratan
+![SYNERA dark theme](docs/screenshots/dark.png)
 
-- Windows 10/11 x64.
-- Microsoft Edge WebView2 Runtime.
-- Koneksi internet dan akun pada layanan AI yang ingin digunakan.
-- Folder lokal yang memang ingin Anda izinkan untuk tugas proyek.
-- Git dan autentikasi remote bila akan memakai alur Git jarak jauh.
+## Features
 
-### 2. Instalasi
+### Any mix of AI accounts
 
-1. Unduh `SYNERA_0.2.0_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
-2. Jalankan installer. Nama aplikasi, pintasan, dan jendela rilis adalah **SYNERA**.
-3. Buka menu **Anggota**, tambahkan layanan, lalu login sendiri pada tiap akun. Password dan profil akun tidak disertakan dalam source.
-4. Buka **Percakapan** untuk DM atau grup. Untuk tugas PC, pilih folder melalui **Kerjakan proyek** atau **Proyek tim**.
+- Add members from **Muse, ChatGPT, Gemini, and Claude** in one app.
+- Mix freely: a team of four Muse accounts, four Gemini accounts, four ChatGPT accounts, four Claude accounts — or one of each. Every member has its own browser profile and signs in manually, so SYNERA never holds your passwords.
+- Each member gets a name and a role (frontend, backend, DevOps, SEO, UI/UX, QA, mobile, and so on). You decide who joins and what they do.
 
-Installer Windows menggunakan wizard NSIS dengan logo dan gambar SYNERA, dalam bahasa Indonesia. Build rilis tidak menampilkan jendela CMD untuk host maupun proses Node yang dibundel. Binary saat ini belum memiliki tanda tangan kode Windows; SmartScreen dapat memberi peringatan.
+### Group and DM chat, built into SYNERA
 
-### 3. Contoh penggunaan
+- Group and direct messages use SYNERA's own clean chat. Your message is sent exactly as typed — no hidden context is pasted into it.
+- Mentions are routing: `@name` sends the message to that member only. Everyone else stays on standby, so replies never chain into a flood.
+- In a DM, once a member is signed in and connected, an **Open native chat** button appears next to **Work on project** so you can view or use the provider's original chat whenever you want. Groups stay in SYNERA chat.
+- Process noise never fills the chat. Each working member shows one live status line — "Aldo is typing…", "Roland is working…" — in the interface language you picked, and it disappears the moment they finish, are blocked, or run out of quota. Only your messages and final results become chat bubbles; the full detail lives in Activity.
 
-- **Tanya satu anggota:** buka DM anggota, pilih folder proyek bila diperlukan, lalu kirim pertanyaan di chat aslinya.
-- **Koordinasi semua anggota:** pilih grup, hubungkan folder lewat **Proyek tim**, lalu tulis pesan biasa. Grup mengarahkan pesan ke semua anggota.
-- **Tugas terarah:** tulis `@Roland periksa bagian backend` atau sebut anggota sesuai kebutuhan.
-- **Pekerjaan file:** beri instruksi yang jelas, lalu lihat progres dan file berubah pada **Proyek**. Periksa hasil validasi sebelum menerima klaim selesai.
+### Parallel work that finishes without babysitting
 
-## Cara kerja tim dan proyek lokal
+- A group task is split by role and members work **at the same time**, not in turns: SEO does SEO, frontend does frontend, UI/UX does design, backend does backend.
+- Handovers are directed: a member who finishes names the next one (`@Aldo backend is done`), the integrator merges the parts, runs the local test, and QA sends anything wrong back to its owner.
+- SYNERA's supervisor holds the whole job: a message that fails to land is resent, a stalled member is reminded, and a failure is reported with the exact break point instead of silent hanging. You do not have to ask "is it done yet?" to keep the team moving.
+- Results are verified before they are called done — files are read back and checked, and the verified summary is what counts, not a member's claim.
 
-### Anggota, ruang, dan routing
+### Local PC control, per member, no relay
 
-Setiap anggota memakai profil layanan sendiri. DM memakai tampilan chat asli layanan itu; grup memakai ruang percakapan SYNERA untuk mengumpulkan balasan anggota. Pesan grup biasa ditujukan ke semua anggota. Mention dapat mengarahkan pesan kepada anggota tertentu.
+- Members can work directly on your PC: PowerShell, reading and writing files, screenshots, opening apps, clicking, typing, file dialogs, Docker, and localhost tests.
+- Permissions are per member: **one project folder**, **full access**, or **chat only**. The safe default is a single folder with sensitive files (`.env`, SSH keys, credentials) blocked. A member who tries to write outside the allowed folder is rejected and logged.
+- Everything runs locally. There is no relay server and no pairing code: install SYNERA on a PC and the team works on that PC. A fresh install starts with no group at all — you create your own group and choose its members.
+- SYNERA recognises the project folder you selected for each DM or group and answers folder questions itself, truthfully, instead of letting a member guess from stale memory.
 
-Folder proyek untuk sebuah DM dapat berbeda dari folder proyek tim. Pilih folder pada ruang yang tepat. Nama dan jalur folder yang ditampilkan adalah konteks dari SYNERA, bukan bukti bahwa layanan web memperoleh akses langsung ke disk Windows.
+### A visible browser the members can drive
 
-### Eksekusi file di PC
+- SYNERA provides its own browser. When a member works on a website, a **Browser card** appears in chat with the status, a live preview of the page, and an **Open tab** button.
+- Members can open sites, sign up, fill forms, click, type, and upload files from the project folder by themselves.
+- When they hit a password, one-time code, or approval only you can give, they stop and ask you in chat. You enter it yourself in the visible browser window — the member never holds your password or code — then they continue on their own.
+- **Take over** any time with **Open tab**: the member stops driving and the card shows "Taken over by owner". Press **Hand back to member** and they resume from exactly where the page was left.
 
-Mesin lokal menerima tugas pada folder yang dipilih, menjadwalkan pekerja, dan menjalankan operasi file/alat yang diizinkan oleh alur tugas. Pengawas mencatat progres, validasi, dan hasil review. Jawaban AI dalam DM saja tidak membuktikan adanya file yang dibuat atau diubah; lihat halaman **Proyek**, file di disk, dan diff Git.
+### Comfort
 
-Pada tugas baca saja, jangan berharap file berubah. Pada tugas pengembangan, tentukan hasil yang diinginkan dan kriteria pemeriksaan. Jika pekerja terhalang login, kuota, UI layanan, izin, atau validasi, status dapat tetap perlu tindakan meskipun chat memberi jawaban.
+- **Dark and light theme** from the moon/sun icon in the top bar.
+- **English and Indonesian** interface from the globe icon — menus, panels, notifications, and live status lines all follow your choice. Member replies follow the language you write in.
+- Overview, Conversations, Members, Project, Activity, and Settings in one window. No Git menu and no manual terminal to babysit; the machinery works behind the scenes and Activity keeps the evidence.
 
-### Riwayat dan sesi
+## Getting started
 
-DM asli menampilkan riwayat yang tersimpan pada akun layanan. Profil browser disimpan secara lokal per akun pengguna Windows. Login dapat memerlukan pengulangan jika sesi layanan kedaluwarsa. Proyek dan percakapan grup SYNERA memakai data aplikasi lokal; source publik tidak memuat profil, cookie, token, atau chat pemilik.
+1. Download `SYNERA_0.3.0_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
+2. Open SYNERA and add your first member: pick a provider (Muse, ChatGPT, Gemini, or Claude), give them a name and a role, and sign in manually in the window that opens.
+3. Add more members in any mix, then create your own group and choose who is in it.
+4. Select a project folder for the group or a DM, set each member's PC permission (start with one folder), and give the team a task — or just chat.
 
-## Panduan tiap menu
+## How a team task flows
 
-### Ringkasan
+1. You describe the job in the group, naming members or roles.
+2. Members start their parts in parallel, each in their own area so files never collide. A part that truly depends on another member's result waits; everything else keeps moving.
+3. Finished parts are handed over with `@mentions`. The integrator merges, tests on localhost, and QA checks the result; anything wrong goes back to its owner.
+4. SYNERA verifies the evidence, the supervisor retries anything that stalls, and the final verified report lands in chat when everything passes.
 
-Ringkasan membantu melihat keadaan aplikasi dan aktivitas terbaru sebelum mulai bekerja. Status terhubung berarti profil layanan tersedia, bukan jaminan bahwa kuota cukup atau suatu pekerjaan lokal telah lulus validasi.
+## Honest limits
 
-### Percakapan
+- **Windows only** for now (Tauri + WebView2).
+- You sign in to each provider yourself. SYNERA does not bypass logins, quotas, or provider limits — if an account runs out of quota, SYNERA reports it and that member's status line disappears instead of hanging.
+- Members drive the providers' web chats, so provider interface changes can break a flow until SYNERA is updated.
+- PC control is powerful. Keep permissions at one folder unless you trust a member with more, and review Activity for what was done.
+- Version 0.3.0 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, and the browser card with takeover on his PC. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
 
-Panel kiri berisi grup dan DM. Pilih grup untuk diskusi tim atau anggota untuk membuka chat asli layanannya. Header ruang menunjukkan anggota atau nama grup, peran, serta proyek yang terpilih. Panel kanan menampilkan anggota dan kartu proyek ruang. Folder yang dipilih pada satu DM tidak otomatis mengganti folder grup atau DM lain.
+## Build and contribute
 
-Untuk sebuah tugas tim: buka grup, pilih **Proyek tim**, tetapkan folder lokal, lalu kirim instruksi. Pesan biasa menjangkau semua anggota grup. Gunakan mention bila hanya satu anggota yang diperlukan. Balasan setiap anggota muncul dengan identitasnya; bila ada peringatan antrean, draf, atau halaman percakapan berubah, periksa status anggota dan ulangi setelah penyebabnya selesai.
-
-Untuk sebuah tugas DM: buka anggota, pilih **Kerjakan proyek** bila ingin bekerja pada folder tertentu, lalu gunakan kolom pesan asli layanan. Konteks folder dapat diberikan kepada chat, sedangkan pekerjaan file yang nyata harus ditangani mesin lokal dan dibuktikan di proyek. Memilih folder saja tidak membuat tugas baru atau mengubah file.
-
-### Anggota
-
-Tambahkan layanan dan nama anggota, lalu login secara manual. Kartu anggota menampilkan peran, status akun, dan kuota bila adapter dapat membacanya. Kuota yang belum tersedia tidak boleh ditafsirkan sebagai sisa 100%. Gunakan pengaturan anggota untuk mengubah identitas atau peran; menghapus akun dapat memengaruhi profil lokal anggota tersebut.
-
-### Proyek
-
-Halaman ini menampilkan folder aktif, papan antrean/dikerjakan/selesai, instruksi, progres terverifikasi, review visual, dan log pengawas. Pilih jenis tugas sesuai hasil yang dibutuhkan. Progres 100% pada kartu dan balasan chat harus tetap dicocokkan dengan file, validasi, serta status review. Tugas yang memerlukan screenshot perlu aplikasi preview atau URL yang berjalan.
-
-### Terminal
-
-Terminal adalah alat untuk proyek lokal, termasuk pemeriksaan struktur folder, build, dan tes. Jalankan perintah hanya pada proyek yang Anda pilih. Perintah dapat mempunyai efek di disk; baca output dan pastikan direktori kerja sebelum operasi yang mengubah file.
-
-### Git
-
-Tab Git membantu membaca status, diff, branch, dan remote. Alur otomatis bergantung pada repo Git, autentikasi remote, izin push, aturan branch, dan hasil review. Repo tanpa remote tidak dapat membuat PR. Merge dapat ditolak oleh aturan perlindungan branch meskipun review lokal lulus.
-
-### Setelan
-
-Setelan mengatur perilaku aplikasi dan opsi kerja. Sesuaikan otomasi dengan proyek yang memang boleh diubah. Akses terminal bebas dan push/merge otomatis memberi kemampuan luas pada pekerjaan lokal, jadi tinjau hasilnya pada repo yang penting.
-
-## DM tiap layanan
-
-- **Muse:** tampilan chat dan media mengikuti Muse. Tugas folder Windows dieksekusi melalui mesin lokal SYNERA, bukan VM web Muse.
-- **ChatGPT:** tampilan akun ChatGPT asli ada di DM; pilihan model dan riwayat bergantung pada akun. Pesan web tidak otomatis menjadi operasi file PC tanpa alur tugas SYNERA.
-- **Gemini:** tampilan dan model tersedia sesuai akun serta UI Gemini. Perubahan UI penyedia bisa memengaruhi adapter.
-- **Claude:** tampilan Claude asli ada di DM. Jalur proyek yang disebut dalam chat adalah informasi dari SYNERA; verifikasi file tetap melalui mesin lokal. Login pihak ketiga dan kuota dapat bergantung pada pembatasan penyedia.
-
-Label nama seperti SOUKLE, Aldo, Roland, dan Baskara adalah contoh anggota pemilik, bukan akun bawaan bagi instalasi baru.
-
-## Terminal, Git, dan review
-
-Terminal menjalankan perintah dalam konteks folder proyek yang dipilih. Gunakan tab **Git** untuk meninjau perubahan, branch, dan remote. Opsi otomasi Git dapat membuat commit, push branch, PR, dan merge sesudah review lulus jika remote dan autentikasi telah dikonfigurasi. Untuk repo penting, tinjau diff, hasil tes, serta aturan perlindungan branch.
-
-Review visual memerlukan URL aplikasi yang berjalan atau langkah preview yang disiapkan proyek. Screenshot tidak dapat dihasilkan untuk folder kosong tanpa aplikasi atau URL. Status validasi harus dibaca sesuai jenis tugas.
-
-## Pemecahan masalah
-
-| Gejala | Pemeriksaan awal |
-| --- | --- |
-| Anggota tidak membalas | Periksa login, kuota, koneksi, draf yang masih ada, dan apakah halaman chat berubah. Muat ulang ruang setelah masalah akun selesai. |
-| Chat tahu nama proyek, tetapi tidak melihat file | Nama folder adalah konteks. Periksa status mesin proyek, file nyata, dan hasil validasi; chat web tidak membuka disk PC sendiri. |
-| Tugas masih “Perlu tindakan” | Buka log pengawas dan alasan pekerja terhalang. Validasi atau screenshot mungkin belum tersedia untuk jenis proyek itu. |
-| Kuota tidak muncul | Adapter mungkin belum dapat membaca kuota pada akun atau UI layanan tersebut. Lihat kuota langsung pada layanan bila diperlukan. |
-| Login melalui Google gagal di jendela tersemat | Coba metode login lain yang disediakan layanan atau buka alur akun sesuai pembatasan penyedia. Jangan menyalin cookie ke repo. |
-| PR atau merge otomatis tidak terjadi | Periksa remote, autentikasi Git, izin repo, status review, dan perlindungan branch. |
-| Preview kosong | Jalankan proyek lebih dahulu, isi URL preview yang benar, dan pastikan localhost dapat dibuka. |
-| Windows memberi peringatan saat instalasi | Binary 0.2.0 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
-
-## Arsitektur
-
-| Bagian | Lokasi source | Tanggung jawab |
-| --- | --- | --- |
-| Renderer | `renderer/` | UI desktop, ruang, anggota, proyek, terminal, dan Git. |
-| Host | `src-tauri/src/` | Jendela Tauri, WebView2, IPC, profil akun, dan integrasi Windows. |
-| Gateway | `src-tauri/runtime/main.js`, `src-tauri/runtime/gateway/` | Routing pesan, adapter layanan, media, antrean, dan pengawas. |
-| Mesin proyek | `src-tauri/muse-agent-engine/` | Eksekusi tugas Rust melalui jalur stdio privat dengan batasan pekerjaan. |
-| Build | `scripts/build-windows.ps1`, `.github/workflows/` | Build engine, bundle runtime, installer Windows, dan rilis tag. |
-
-Mesin proyek memakai komponen `muse-agent` dan `muse-store` yang diadaptasi dari [Muse CLI](https://github.com/anggaset1705/muse-cli) di bawah MIT; lihat pemberitahuan lisensinya di source. Komponen tersebut tidak menjalankan server HTTP atau profil akun kedua. Adapter layanan web lain berada di gateway SYNERA.
-
-## Keamanan dan batasan
-
-- Pilih hanya folder yang ingin Anda berikan kepada mesin proyek. Perintah terminal dan otomasi Git dapat mengubah file atau remote.
-- Login akun dilakukan manual. Jangan unggah cookie, token, password, profil WebView2, AppData, atau log yang memuat rahasia.
-- UI penyedia AI dapat berubah tanpa pemberitahuan. Chat, kuota, model, login, dan media bergantung pada layanan serta paket akun.
-- Tampilan chat asli layanan tidak dengan sendirinya memiliki akses ke file PC. Perubahan file harus dibuktikan oleh mesin lokal, validasi, dan diff.
-- Konsumsi RAM/CPU bergantung pada jumlah tab WebView2 dan pekerjaan aktif. Tauri mengurangi overhead host dibanding Electron, tetapi layanan web tetap memakai memori.
-- Rilis 0.2.0 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
-
-### Hal yang belum dijanjikan oleh rilis ini
-
-Tidak ada installer macOS/Linux, server kolaborasi bersama yang menyinkronkan akun antar-PC, maupun jaminan bahwa semua fitur layanan web akan terus bekerja setelah penyedia mengubah UI. Ketersediaan kuota per akun dan login pihak ketiga dapat berbeda. Isu baru dan perbaikan diprioritaskan melalui GitHub Issues.
-
-## Build, pengujian, dan kontribusi
-
-Untuk membangun dari source, siapkan Rust stable, Visual Studio C++ Build Tools, WebView2 Runtime, Node.js x64, dan npm pada Windows. Jalankan `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1` dari root repo. Binary Node dan mesin proyek dibuat atau disediakan saat build; keduanya tidak di-commit. Lihat [DEVELOPMENT.md](DEVELOPMENT.md) untuk perintah serta struktur lengkap.
-
-Tes Node gateway dan Cargo tersedia di source. CI GitHub membangun installer pada branch `main` dan menerbitkan aset `.exe` untuk tag `v*`. Akun layanan sungguhan diperlukan untuk pengujian integrasi; jalankan dengan akun Anda sendiri.
-
-Kontribusi diterima melalui issue dan pull request. Lihat [CONTRIBUTING.md](CONTRIBUTING.md) atau [English contribution guide](CONTRIBUTING.en.md). Perubahan adapter, keamanan akses proyek, validasi, dan dokumentasi sangat membantu. Sertakan langkah reproduksi serta hasil tes tanpa data akun pribadi.
-
-## Lisensi dan kredit
-
-Kode SYNERA memakai [MIT](LICENSE). Komponen Muse CLI yang diadaptasi mempertahankan [pemberitahuan lisensinya](src-tauri/muse-agent-engine/LICENSE-MUSE-CLI). Dependensi pihak ketiga mengikuti lisensi masing-masing.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for building from source and [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for contributing. SYNERA is MIT licensed; see [LICENSE](LICENSE).

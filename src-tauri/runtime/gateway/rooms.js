@@ -11,7 +11,7 @@ const overlaps=(a,b)=>inside(a,b)||inside(b,a);
 const busyJob=j=>!!j&&(j.running||['running','paused','blocked'].includes(j.status));
 const portOf=u=>{if(!u)return '';const x=new URL(u);return x.port||(x.protocol==='https:'?'443':'80');};
 class RoomFolders{
- constructor(file){this.file=file;this.rooms=new Map();try{for(const [k,v] of Object.entries(JSON.parse(fs.readFileSync(file,'utf8')))){if(v&&typeof v.room==='string'&&typeof v.root==='string'&&roomKey(v.room)===k)this.rooms.set(k,v);}}catch{}}
+ constructor(file){this.file=file;this.rooms=new Map();try{for(const [k,v] of Object.entries(JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')))){if(v&&typeof v.room==='string'&&typeof v.root==='string'&&roomKey(v.room)===k)this.rooms.set(k,v);}}catch{}}
  save(){fs.mkdirSync(path.dirname(this.file),{recursive:true});const tmp=this.file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(Object.fromEntries(this.rooms),null,2));fs.renameSync(tmp,this.file);}
  remove(r){this.rooms.delete(roomKey(r));this.save();}
  get(r){return this.rooms.get(roomKey(r))?.root||null;}

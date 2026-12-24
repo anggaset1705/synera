@@ -11,12 +11,16 @@ function classify(text){
  const read=/\b(?:baca|periksa|cek(?:kan)?|check|audit|inspect|list|lihat|teliti|analisis|review|read|sebutkan|tampilkan|struktur|inventaris)\b/i.test(task);
  const write=/\b(?:buat(?:kan)?|bikin(?:kan)?|tambah(?:kan)?|ubah|edit|perbaiki|ganti|tulis(?:kan)?|implement(?:asikan)?|create|modify|write|fix|update|build|kerjakan|bangun|refactor|hapus)\b/i.test(task);
  const question=/^(?:apa(?:kah)?|siapa|kenapa|mengapa|bagaimana|gimana|how|what|where|can|could)\b/i.test(task);
- const location=/(?:lokasi|path|folder|proyek|project)/i.test(task)&&/(?:sekarang|sedang|nama|lokasi|di mana|dimana|where|yang dipilih|which)/i.test(task)&&!write&&!/\b(?:periksa|cek(?:kan)?|audit|inspect|baca|read|list|struktur|inventaris|jumlah file)\b/i.test(task);
+ const location=/(?:lokasi|path|folder|proyek|project)/i.test(task)&&/(?:sekarang|sedang|nama|lokasi|di mana|dimana|where|yang dipilih|which|aktif|status)/i.test(task)&&!write&&!/\b(?:periksa|cek(?:kan)?|audit|inspect|baca|read|list|struktur|inventaris|jumlah file)\b/i.test(task);
  if(location&&!explicit)return {kind:'context',task};
  if(/^(?:lanjutkan|lanjut|resume)\s+(?:tugas|proyek|project|pekerjaan)(?:\s+(?:ini|sebelumnya|yang tadi))?[.!]?$/i.test(task))return {kind:'resume',task};
  if(!explicit&&question&&/\b(?:apa isi|isi dari|what(?:'s| is) (?:the )?content(?:s)? of)\b/i.test(task)&&scope)return {kind:'work',task,mode:'read-only'};
  if(!explicit&&(!scope||question||(!write&&!read)))return null;
- if(/\b(?:read[- ]?only|tanpa\s+(?:mengubah|menulis|mengedit|modifikasi)|jangan\s+(?:mengubah|menulis|mengedit|ubah))\b/i.test(task)||read&&!write)return {kind:'work',task,mode:'read-only'};
+ // "Tambahkan baris, jangan ubah baris lama" is a write task with a partial
+ // constraint, not read-only. Only a negation with no write verb outside it
+ // (or an explicit read-only request) makes the task read-only.
+ const writeOutsideNegation=/\b(?:buat(?:kan)?|bikin(?:kan)?|tambah(?:kan)?|edit|perbaiki|ganti|tulis(?:kan)?|implement(?:asikan)?|create|modify|write|fix|update|build|kerjakan|bangun|refactor|hapus)\b/i.test(task.replace(/\b(?:jangan|tanpa)\s+(?:mengubah|menulis|mengedit|ubah|modifikasi)\b[^,.]*/gi,''));
+ if(/\bread[- ]?only\b/i.test(task)||(!writeOutsideNegation&&/\b(?:tanpa\s+(?:mengubah|menulis|mengedit|modifikasi)|jangan\s+(?:mengubah|menulis|mengedit|ubah))\b/i.test(task))||read&&!write)return {kind:'work',task,mode:'read-only'};
  const unfile=task.replace(/\b[\w.-]+\.(?:txt|md|json|js|ts|jsx|tsx|html|css|py|rs|toml|yaml|yml|sql)\b/gi,'');const script=/\b(?:react|vite|npm|build|test|lint|uji|localhost|server|jalankan|run|compile|backend|frontend|aplikasi|app|apk|database|api|halaman|tampilan|ui|ux|layout|komponen|login)\b/i.test(unfile);
  const localUrl=task.match(/https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d{2,5}(?:\/[\w./?=&%#-]*)?/i)?.[0];
  if(localUrl&&/\b(?:jalankan|run|preview|review|screenshot|tinjau|uji|cek|periksa)\b/i.test(task)){

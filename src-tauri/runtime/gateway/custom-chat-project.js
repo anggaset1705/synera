@@ -30,12 +30,19 @@ function localIntent({text,root,roster,thread,group,files=0,media=false}){
   const named=explicitUserTargets(raw,online);
   if(/@\w+/.test(raw)&&!forced&&!/@semuanya\b/i.test(raw)&&!named.length)throw Error('Tidak ada anggota terhubung yang cocok dengan mention.');
   selected=named.length?named:online;
-  if(selected.length===1){
-   const reviewer=online.find(m=>m.id!==selected[0].id&&/devops|qa|review|tester/i.test(m.role||''))||online.find(m=>m.id!==selected[0].id);
-   if(reviewer)selected=[...selected,reviewer];
+  // Directed members are the workers, whoever they are (also a DevOps/QA
+  // member). The reviewer is added explicitly from the members who were
+  // NOT directed, so the supervisor never reassigns the directed member
+  // as coordinator/reviewer of their own task.
+  let reviewerId=null;
+  if(named.length&&named.length<online.length){
+   const rest=online.filter(m=>!named.some(n=>n.id===m.id));
+   const reviewer=rest.find(m=>/devops|qa|review|tester/i.test(m.role||''))||rest[0];
+   if(reviewer){selected=[...named,reviewer];reviewerId=reviewer.id||reviewer.accountId;}
   }
   if(selected.length<2)throw Error('Pekerjaan grup membutuhkan minimal dua anggota terhubung untuk kerja dan review.');
+  return {kind:'work',intent,root,selected,solo:false,reviewerId};
  }
- return {kind:'work',intent,root,selected,solo:!group};
+ return {kind:'work',intent,root,selected,solo:!group,reviewerId:null};
 }
 module.exports={localIntent};

@@ -115,6 +115,26 @@ ok('standby menghentikan pengawasan', () => {
   clock += 30 * 60 * 1000;
   assert.deepStrictEqual(sup.check(), []);
 });
+ok('pesan tes balas singkat tidak dicatat sebagai tugas rantai', () => {
+  // Regresi 2026-12-23: "@SOUKLE tes chat bersih Tahap 4. Balas singkat
+  // saja: TAHAP4 GRUP OK" dibalas, lalu 10 menit kemudian pengawas
+  // mengingatkan dan peringatan palsu muncul di grup.
+  assert.strictEqual(sup.noteTaskSent('soukle', '@SOUKLE tes chat bersih Tahap 4. Balas singkat saja: TAHAP4 GRUP OK'), false);
+  assert.strictEqual(sup.tasks.has('soukle'), false);
+  clock += 30 * 60 * 1000;
+  assert.deepStrictEqual(sup.check(), []);
+});
+ok('balasan biasa mengakhiri pengawasan, laporan proses tetap diawasi', () => {
+  sup.noteTaskSent('rani', 'Rani buat laporan pengujian checkout');
+  assert.strictEqual(sup.noteReply('rani', 'LAPORAN OK'), true);
+  assert.strictEqual(sup.tasks.has('rani'), false);
+  sup.noteTaskSent('rani', 'Rani kerjakan implementasi laporan checkout');
+  assert.strictEqual(sup.noteReply('rani', 'Sedang saya kerjakan, lanjut sesudah build selesai'), false);
+  assert.strictEqual(sup.tasks.has('rani'), true);
+  clock += 11 * 60 * 1000;
+  assert.deepStrictEqual(sup.check(), ['rani']);
+  assert.strictEqual(sup.noteReply('rani', '✅ SELESAI — laporan tuntas'), true);
+});
 ok('maks 6x pengingat lalu berhenti', () => {
   sup.noteTaskSent('bima', 'Bima deploy dan review hasil build');
   let total = 0;

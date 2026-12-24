@@ -104,6 +104,7 @@ class BaseAdapter {
   async waitForReady(session,opts={}) { return transport.waitForReady(this,session,opts); }
   async sendMessage(session, text, opts) { return transport.sendMessage(this, session, text, opts); }
   async clearAutomationDraft(session,saved){return transport.clearAutomationDraft(this,session,saved);}
+  async clearContextDraft(session,saved){return transport.clearContextDraft(this,session,saved);}
   async clearArchivedGroupDraft(session,saved){return transport.clearArchivedGroupDraft(this,session,saved);}
   async isGenerating(session) { return !!(await transport.readReply(this, session)).generating; }
   async readReply(session) { return transport.readReply(this, session); }

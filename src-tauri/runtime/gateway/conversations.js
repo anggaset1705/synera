@@ -40,6 +40,13 @@ class ConversationRegistry{
   fs.writeFileSync(audit,JSON.stringify({at:new Date().toISOString(),key,service,mapping:this.get(key,service),page:state.pageKey,draft:String(state.composerText||'')},null,2),{flag:'wx'});
   return audit;
  }
+ archiveContext(key,service,state){
+  if(!this.file)return null;
+  const audit=this.file+'.context-recovery-'+crypto.randomUUID()+'.json';
+  fs.mkdirSync(path.dirname(this.file),{recursive:true});
+  fs.writeFileSync(audit,JSON.stringify({at:new Date().toISOString(),key,service,mapping:this.get(key,service),page:state?.pageKey||null,draft:String(state?.composerText||'')},null,2),{flag:'wx'});
+  return audit;
+ }
  clear(key){const previous=this.records.get(key);this.records.delete(key);try{this.save();}catch(e){if(previous)this.records.set(key,previous);throw e;}}
 }
 async function ensureContext(session,adapter,ready,opts={}){
@@ -47,25 +54,63 @@ async function ensureContext(session,adapter,ready,opts={}){
  const c=session.roomContext,read=()=>adapter.waitForReady(session,{timeoutMs:60000});
  const pause=opts.wait||((ms)=>new Promise(r=>setTimeout(r,ms)));
  const check=async s=>{
-  if(c.registry.foreign(c.service,s.pageKey,c.key))throw contextError('Percakapan ini terhubung ke ruang lain. Buka HP ruang atau reset konteks.');
+  if(c.registry.foreign(c.service,s.pageKey,c.key))throw contextError('Percakapan ini terhubung ke ruang lain.');
   return s;
  };
+ const draft=s=>String(s?.composerText||'').trim();
+ const safeToMove=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!s.pendingAttachment&&!draft(s)&&!session.transportState?.uncertain&&!session.transportState?.draftPending;
+ const bindFresh=s=>{c.registry.clear(c.key);c.started=true;c.restored=false;c.lastMark=null;c.lastPage=s.pageKey;return s;};
+ const resetFresh=async current=>{
+  // Riwayat berbeda ditangani SYNERA sendiri: arsipkan penunjuk lama,
+  // buka chat baru yang terverifikasi kosong, lalu lanjutkan tugas.
+  // Riwayat layanan tidak dihapus dan pemilik tidak disuruh reset manual.
+  if(!safeToMove(current))throw contextError('Konteks chat belum aman disinkronkan otomatis.');
+  c.registry.archiveContext?.(c.key,c.service,current);
+  const oldUrl=conversationUrl(c.service,current.pageKey);
+  await adapter.openNewChat(session);
+  let next=await read();
+  if(c.service==='muse'){
+   let consecutive=0;
+   for(let i=0;i<14;i++){
+    await pause(750);next=await read();
+    const safe=blank(next)&&museFresh(next)&&!c.registry.foreign(c.service,next.pageKey,c.key)&&!(oldUrl&&oldUrl===conversationUrl(c.service,next.pageKey));
+    consecutive=safe?consecutive+1:0;if(consecutive>=2)break;
+    if(draft(next)||next.pendingAttachment)throw contextError('Ada draf di browser Muse. Tidak ada pesan yang dikirim.');
+   }
+   if(consecutive<2)throw contextError('Chat baru Muse belum dapat diverifikasi. Tidak ada pesan yang dikirim.');
+  }else{
+   await pause(700);next=await read();
+   if(c.registry.foreign(c.service,next.pageKey,c.key)||!blank(next)||(oldUrl&&oldUrl===conversationUrl(c.service,next.pageKey)))throw contextError('Chat baru belum dapat diverifikasi. Tidak ada pesan yang dikirim.');
+  }
+  global.__kantorLog?.('context recovery '+c.service+' fresh=true');
+  return bindFresh(next);
+ };
  if(c.started||c.restored){
+  if(session.transportState?.uncertain)throw Object.assign(Error('Pesan sebelumnya belum terkonfirmasi. Tidak dikirim ulang.'),{code:'SEND_UNCONFIRMED'});
   const mapped=c.registry.get(c.key,c.service);let url=conversationUrl(c.service,ready.pageKey);
-  if(mapped&&mapped.url!==url&&opts.recoverMapped&&session.page?.navigate&&!session.transportState?.uncertain&&!session.transportState?.draftPending&&!ready.authRequired&&!ready.generating&&!ready.mediaPending&&!ready.pendingAttachment&&!String(ready.composerText||'').trim()&&!c.registry.foreign(c.service,mapped.url,c.key)){
-   // Recover exactly the already-bound conversation. Never adopt an
-   // unrelated page and never throw away a draft or unconfirmed send.
+  if(mapped&&mapped.url!==url&&opts.recoverMapped&&session.page?.navigate&&safeToMove(ready)&&!c.registry.foreign(c.service,mapped.url,c.key)){
+   // Pulihkan percakapan yang sudah terikat bila halamannya bergeser.
    await session.page.navigate(mapped.url);await pause(700);ready=await read();url=conversationUrl(c.service,ready.pageKey);
    global.__kantorLog?.('scope recovery '+c.service+' restored='+String(url===mapped.url));
   }
-  await check(ready);
-  if((mapped&&mapped.url!==url)||(!mapped&&c.lastPage&&c.lastPage!==ready.pageKey&&!session.transportState?.uncertain))throw contextError('Halaman percakapan berubah. Pesan diblokir agar tidak bercampur.');
-  const expected=c.lastMark||mapped?.mark;let actual=fingerprint(ready);if(expected&&actual!==expected&&!session.transportState?.uncertain){await pause(900);ready=await read();await check(ready);actual=fingerprint(ready);if(mapped&&mapped.url!==conversationUrl(c.service,ready.pageKey))throw contextError('Halaman percakapan berubah.');}
-  if(expected&&actual!==expected&&!session.transportState?.uncertain)throw contextError('Riwayat chat berbeda. Buka HP ruang atau reset konteks.');
-  if(!expected&&c.restored)throw contextError('Riwayat tersimpan tidak dapat diverifikasi.');
-  c.started=true;return ready;
+  const expected=c.lastMark||mapped?.mark;let actual=fingerprint(ready);
+  if(expected&&actual!==expected){await pause(900);ready=await read();url=conversationUrl(c.service,ready.pageKey);actual=fingerprint(ready);}
+  if(c.registry.foreign(c.service,ready.pageKey,c.key))return resetFresh(ready);
+  if(url&&actual){
+   // Halaman percakapan ruang ini yang riwayatnya berubah (mis. pemilik
+   // chat manual di chat asli): sinkronkan penanda diam-diam dan lanjut.
+   // Percakapan milik ruang lain sudah ditangani resetFresh di atas.
+   if(!mapped||mapped.url!==url||expected!==actual){
+    c.registry.archiveContext?.(c.key,c.service,ready);
+    c.registry.set(c.key,c.service,url,actual);
+    global.__kantorLog?.('context recovery '+c.service+' synced=true');
+   }
+   c.started=true;c.restored=true;c.lastMark=actual;c.lastPage=ready.pageKey;return ready;
+  }
+  if(blank(ready)&&!c.registry.foreign(c.service,ready.pageKey,c.key))return bindFresh(ready);
+  return resetFresh(ready);
  }
- if(String(ready.composerText||'').trim()||ready.pendingAttachment||session.transportState?.uncertain)throw contextError('Ada draf di browser ruang. Periksa HP ruang terlebih dahulu.');
+ if(String(ready.composerText||'').trim()||ready.pendingAttachment||session.transportState?.uncertain)throw contextError('Ada draf di browser ruang yang belum terkirim.');
  // Always request a fresh conversation if the service shows a conversation or non-empty thread.
  const oldUrl=conversationUrl(c.service,ready.pageKey);
  if(!blank(ready)||oldUrl||(c.service==='muse'&&!museFresh(ready))||c.registry.foreign(c.service,ready.pageKey,c.key)){

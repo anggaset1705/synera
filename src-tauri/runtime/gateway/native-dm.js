@@ -10,8 +10,8 @@ function dmIntent(text){const raw=String(text||'');if(mediaRequested(raw)&&!/^@(
 const START={muse:'https://muse.ai/thread/new',gemini:'https://gemini.google.com/app',chatgpt:'https://chatgpt.com/',claude:'https://claude.ai/new'};
 function isStart(service,value){try{const u=new URL(value),t=new URL(START[service]);return u.protocol===t.protocol&&u.hostname===t.hostname&&!u.username&&!u.password&&u.port===t.port&&u.pathname.replace(/\/$/,'')===t.pathname.replace(/\/$/,'');}catch{return false;}}
 class NativeDmManager{
- constructor({native,file,registry,now=Date.now,adapter=createAdapter,idleMs=120000,contextFor=()=>null,onContext=()=>{},onTask=async()=>null,onClaim=()=>false,controlled=false,unified=false}){
-  Object.assign(this,{native,file,registry,now,adapter,idleMs,contextFor,onContext,onTask,onClaim,controlled,unified});this.contextFile=file?file+'.context.json':null;this.receipts={};this.contextState=new Map();try{const v=JSON.parse(fs.readFileSync(this.contextFile,'utf8'));if(v&&typeof v==='object')this.receipts=v;}catch{}
+ constructor({native,file,registry,now=Date.now,adapter=createAdapter,idleMs=120000,contextFor=()=>null,onContext=()=>{},onTask=async()=>null,onClaim=()=>false,onAnswer=()=>{},controlled=false,unified=false}){
+  Object.assign(this,{native,file,registry,now,adapter,idleMs,contextFor,onContext,onTask,onClaim,onAnswer,controlled,unified});this.contextFile=file?file+'.context.json':null;this.receipts={};this.contextState=new Map();try{const v=JSON.parse(fs.readFileSync(this.contextFile,'utf8'));if(v&&typeof v==='object')this.receipts=v;}catch{}
   this.records=new Map();this.current=null;this.serial=Promise.resolve();this.saved={};
   try{const raw=JSON.parse(fs.readFileSync(file,'utf8'));for(const [id,v] of Object.entries(raw))if(/^[a-z0-9-]{1,100}$/.test(id)&&START[v?.service]&&conversationUrl(v.service,v.url))this.saved[id]={service:v.service,url:conversationUrl(v.service,v.url)};}catch{}
  }
@@ -35,6 +35,24 @@ class NativeDmManager{
   const v={id:rec.id,room:rec.room,state,message,...details};const old=this.contextState.get(rec.id);
   if(old?.state===state&&old?.message===message&&old?.claimToken===v.claimToken)return;
   this.contextState.set(rec.id,v);this.onContext(v);
+ }
+ contextAnswer(rec){
+  const ctx=this.contextFor(rec);
+  if(!ctx?.info?.root)return 'Belum ada folder proyek yang terhubung ke ruang ini. Pilih folder melalui Kerjakan proyek atau menu Proyek.';
+  const i=ctx.info,lines=['Proyek terpilih: '+i.name,'Folder PC: '+i.root,'Status: '+i.status+(i.jobId?' (tugas '+i.jobId+', mode '+i.mode+')':'')];
+  if(i.total)lines.push('Pekerja siap: '+i.ready+'/'+i.total);
+  if(i.checks)lines.push('Validasi: '+i.passed+'/'+i.checks);
+  if(i.changed)lines.push('File diubah: '+i.changedPaths.join(', '));
+  lines.push('Info ini dari data internal SYNERA; pesan bos tidak diteruskan ke anggota.');
+  return lines.join('\n');
+ }
+ async answerContext(rec,request,adapter,session){
+  const text=this.contextAnswer(rec);
+  if(request&&adapter.clearContextDraft)await adapter.clearContextDraft(session,{pageKey:request.pageKey,text:request.text}).catch(()=>false);
+  this.contextStatus(rec,'context-answer','SYNERA Sistem: '+text);
+  try{this.onAnswer(rec,text,request?.text||'');}catch{}
+  global.__kantorLog?.('native-dm '+rec.service+' context question answered by SYNERA, not forwarded');
+  return text;
  }
  foreignStatus(rec,route){
   const root=this.contextFor(rec)?.info?.root;
@@ -72,7 +90,7 @@ class NativeDmManager{
  queueConfig(rec){
   const ctx=this.contextFor(rec),root=ctx?.info?.root||null;
   if(!rec.queueToken||rec.queueRoot!==root){rec.queueRoot=root;rec.queueToken=crypto.randomBytes(16).toString('hex');rec.queueConfigured=false;}
-  return {root,source:this.adapter(rec.service).nativeQueueScript(rec.queueToken,!!root)};
+  return {root,source:this.adapter(rec.service).nativeQueueScript(rec.queueToken,root?true:'context')};
  }
  async ensureQueue(rec){
   const cfg=this.queueConfig(rec);
@@ -85,14 +103,13 @@ class NativeDmManager{
   if(this.unified){
    const {root}=await this.ensureQueue(rec);if(this.current!==rec.id)return;
    if(rec.statusRoot!==root){rec.statusRoot=root;this.contextStatus(rec,root?'waiting':'none',root?'Menyiapkan penghubung proyek...':'Belum ada folder proyek.');}
-   if(!root){const adapter=this.adapter(rec.service);await this.clearGroupDraft(rec,adapter,{evaluate:expression=>this.native('dm-evaluate',{id:rec.id,expression})});this.contextStatus(rec,'none','Belum ada folder proyek.');return;}
    const adapter=this.adapter(rec.service),session={evaluate:expression=>this.native('dm-evaluate',{id:rec.id,expression})};
-   await this.clearGroupDraft(rec,adapter,session);
+   if(root)await this.clearGroupDraft(rec,adapter,session);
    let observed=await adapter.pollNativeQueue(session,rec.queueToken);
    if(!observed?.installed){
     // Re-arm on the present document as well as the document-start script.
     // No send and no local work during navigation or authentication.
-    await session.evaluate(adapter.nativeQueueScript(rec.queueToken,true)).catch(()=>null);
+    await session.evaluate(adapter.nativeQueueScript(rec.queueToken,root?true:'context')).catch(()=>null);
     observed=await adapter.pollNativeQueue(session,rec.queueToken).catch(()=>null);
     if(!observed?.installed){this.contextStatus(rec,'waiting','Menunggu halaman AI siap.');return;}
    }
@@ -100,8 +117,10 @@ class NativeDmManager{
    if(request?.id){
     try{
      if(request.token!==rec.queueToken||typeof request.text!=='string'||!Number.isFinite(request.at)||Math.abs(this.now()-request.at)>90000)throw dmFailure('REQUEST_EXPIRED','Permintaan kedaluwarsa. Kirim ulang bila belum terkirim.');
-     if(this.current!==rec.id||request.pageKey!==observed.pageKey||this.contextFor(rec)?.info?.root!==root)throw dmFailure('ROOM_CHANGED','Percakapan atau folder berubah. Tidak ada pekerjaan lokal dimulai.');
-     await this.sendProjectInput(rec.id,rec.room,request.text,request);
+     if(this.current!==rec.id||request.pageKey!==observed.pageKey)throw dmFailure('ROOM_CHANGED','Percakapan berubah. Tidak ada pekerjaan lokal dimulai.');
+     if(dmIntent(request.text)?.kind==='context'){await this.answerContext(rec,request,adapter,session);}
+     else if(!root||this.contextFor(rec)?.info?.root!==root)throw dmFailure('ROOM_CHANGED','Folder berubah. Tidak ada pekerjaan lokal dimulai.');
+     else await this.sendProjectInput(rec.id,rec.room,request.text,request);
     }catch(err){
      const msg=String(err.message||err).slice(0,300);
      if(err.code==='FOREIGN_ROOM'&&conversationUrl(rec.service,observed.pageKey))this.foreignStatus(rec,conversationUrl(rec.service,observed.pageKey));
@@ -110,12 +129,14 @@ class NativeDmManager{
     }finally{try{await adapter.ackNativeQueue(session,request);}catch{}}
     return;
    }
+   if(!root){if(this.contextState.get(rec.id)?.state!=='context-answer')this.contextStatus(rec,'none','Belum ada folder proyek.');return;}
    if(!observed.ready){this.contextStatus(rec,'waiting','Menunggu kolom chat AI siap.');return;}
    const observedRoute=conversationUrl(rec.service,observed.pageKey);
    if(observedRoute&&this.registry.foreign(rec.service,observedRoute,rec.id+'|'+chatScope(rec.room))){this.foreignStatus(rec,observedRoute);return;}
    if(rec.claim){rec.claim=null;if(this.contextState.get(rec.id)?.state==='foreign')this.contextStatus(rec,'ready','Percakapan DM siap.');}
    if(!rec.lastResultPoll||this.now()-rec.lastResultPoll>=5000){rec.lastResultPoll=this.now();if(await this.syncContext(rec))return;}
    const old=this.contextState.get(rec.id),current=this.contextFor(rec);
+   if(old?.state==='context-answer')return;
    if(current?.info?.jobStatus==='running'){this.contextStatus(rec,'work','Pekerjaan lokal sedang berjalan.');return;}
    if(!old||['none','waiting','error'].includes(old.state))this.contextStatus(rec,'ready','Folder terhubung. Kirim melalui kolom chat asli.');
    return;
@@ -147,7 +168,7 @@ class NativeDmManager{
   const needsBinding=previous?.bindingRevision!==ctx.revision||rec.pendingRefresh||force;
   // No send here. Binding is appended only if the user actually clicks Send/Enter.
   let observed=null;
-  try{observed=await adapter.watchNativeInput({evaluate:expression=>this.native('dm-evaluate',{id:rec.id,expression})},rec.watchToken,needsBinding?{marker:ctx.marker,footer:ctx.footer}:null);}catch{}
+  try{observed=await adapter.watchNativeInput({evaluate:expression=>this.native('dm-evaluate',{id:rec.id,expression})},rec.watchToken,null);}catch{}
   if(this.current!==rec.id)return;
   if(observed&&rec.watchReady!==observed.ready){rec.watchReady=observed.ready;global.__kantorLog?.('native-local '+rec.service+' watcher ready='+Boolean(observed.ready));}
   if(!observed?.ready){this.contextStatus(rec,'waiting','Menunggu halaman AI siap.');return;}
@@ -163,7 +184,7 @@ class NativeDmManager{
    const receiptKey=this.receiptKey(rec.id,route);
    if(event.marker===ctx.marker){
     this.receipts[receiptKey]={...(this.receipts[receiptKey]||{}),bindingRevision:ctx.revision,revision:ctx.revision,state:'sent',verified:true,at:this.now()};this.saveReceipts();rec.pendingRefresh=false;
-    this.contextStatus(rec,'sent','Konteks proyek tersinkron bersama pesan bos.');global.__kantorLog?.('native-local '+rec.service+' combined context verified');
+    this.contextStatus(rec,'sent','Pesan bos terverifikasi di chat AI.');global.__kantorLog?.('native-local '+rec.service+' combined context verified');
    }
    const intent=dmIntent(event.text);if(!intent)continue;
    global.__kantorLog?.('native-local '+rec.service+' confirmed user instruction '+intent.kind+(intent.mode?' '+intent.mode:''));
@@ -174,7 +195,7 @@ class NativeDmManager{
     rec.taskNotice=result?.message||'Instruksi diteruskan ke mesin proyek lokal.';
     const j=this.contextFor(rec);
     const jobId=result?.jobId||j?.info?.jobId;
-    if(jobId){this.receipts[receiptKey]={...(this.receipts[receiptKey]||{}),pendingJobId:jobId,resultState:'pending',at:this.now()};this.saveReceipts();}
+    if(jobId){this.receipts[receiptKey]={...(this.receipts[receiptKey]||{}),pendingJobId:jobId,resultState:'pending',verified:true,at:this.now()};this.saveReceipts();} // event user terkonfirmasi watcher; marker tidak lagi ditempel
     global.__kantorLog?.('native-local '+rec.service+' work accepted');this.contextStatus(rec,'work',rec.taskNotice);
    }catch(e){
     global.__kantorLog?.('native-local '+rec.service+' work rejected');rec.taskNotice='Instruksi lokal belum dijalankan: '+String(e.message||e).slice(0,220);this.contextStatus(rec,'work-error',rec.taskNotice);
@@ -187,8 +208,8 @@ class NativeDmManager{
    const route=this.valid(rec.id,rec.service,rec.room,observed.pageKey),r=route&&this.receipts[this.receiptKey(rec.id,route)];
    if(current?.info?.jobStatus==='running'&&r?.pendingJobId===current.info.jobId){this.contextStatus(rec,'work','Pekerjaan lokal sedang berjalan.');}
    else if(r?.resultState==='uncertain'){this.contextStatus(rec,'uncertain','Hasil tugas belum terverifikasi di chat. Lihat menu Proyek.');}
-   else if(r?.bindingRevision===ctx.revision&&!rec.pendingRefresh)this.contextStatus(rec,'sent','Konteks proyek tersinkron. Kerja lokal siap.');
-   else this.contextStatus(rec,'ready','Proyek siap. Konteks dibawa saat bos mengirim pesan.');
+   else if(r?.bindingRevision===ctx.revision&&!rec.pendingRefresh)this.contextStatus(rec,'sent','Pesan bos terverifikasi. Kerja lokal siap.');
+   else this.contextStatus(rec,'ready','Proyek siap. Pesan terkirim apa adanya; tugas lokal dikenali internal.');
   }
  }
  async syncContext(rec){
@@ -241,13 +262,17 @@ class NativeDmManager{
    if(request){
     if(rec.queueRoot!==root||request.pageKey!==before.pageKey||(typeof request.attachment==='boolean'&&request.attachment!==!!before.pendingAttachment)||String(before.composerText||'').trim().replace(/\s+/g,' ')!==raw.replace(/\s+/g,' '))throw dmFailure('DRAFT_CHANGED','Draf chat berubah. Ketik atau kirim kembali pesan yang diinginkan.');
    }else if(String(before.composerText||'').trim())throw Error('Ada draf di chat asli. Selesaikan terlebih dahulu.');
+   if(intent?.kind==='context'){
+    await this.answerContext(rec,request?{...request,text:raw}:null,adapter,session);
+    return {ok:true,sent:false,context:true,state:this.contextState.get(id)};
+   }
    if(foreign){
     // Only a verified real user submit can consume an explicit one-shot migration grant.
     if(!request||!applicable()||!await this.onClaim(rec,before,{automatic:true,request}))throw dmFailure('FOREIGN_ROOM','Percakapan ini tersimpan pada ruang lain. Gunakan sebagai DM terlebih dahulu.');
     route=this.valid(id,rec.service,room,before.pageKey);if(!route||!applicable())throw dmFailure('CLAIM_DENIED','Percakapan DM belum terverifikasi.');
     rec.claim=null;this.saved[id]={service:rec.service,url:route};this.save();
    }
-   const current=this.contextFor(rec),prompt=raw+'\n\n'+current.footer+(intent&&intent.kind!=='context'?'\nTugas lokal ditangani oleh mesin agent SYNERA. Jangan menjalankan tugas ini dalam VM web; cukup konfirmasi penerimaan.':'\nIni folder proyek yang dipilih di PC. Akses file PC dikelola oleh mesin lokal SYNERA. Gunakan informasi ini jika ditanya tentang lokasi proyek.');
+   const current=this.contextFor(rec),prompt=raw; // Tahap 4: terkirim apa adanya, tanpa footer konteks.
    const guarded={...session,evaluate:expression=>{
     if(/,"(?:fill|send)",/.test(expression)){
      if(!applicable())throw Error('Ruang atau folder berubah.');
@@ -272,13 +297,14 @@ class NativeDmManager{
      return {ok:true,sent:true,state:this.contextState.get(id)};
     }catch(e){this.contextStatus(rec,'work-error','Pesan terkirim, tugas lokal belum berjalan: '+String(e.message||e));return {ok:true,sent:true,state:this.contextState.get(id)};}
    }
-   this.contextStatus(rec,'sent','Pesan dan konteks folder terverifikasi di chat AI.');
+   this.contextStatus(rec,'sent','Pesan terverifikasi di chat AI, terkirim apa adanya.');
    return {ok:true,sent:true,state:this.contextState.get(id)};
   }finally{rec.sending=false;}
  }
+ stateFor(id,room){const rec=this.records.get(id);if(!rec||this.current!==id||rec.room!==room)return null;return this.contextState.get(id)||null;}
  requestContext(id,room){
   const rec=this.records.get(id);if(!rec||this.current!==id||rec.room!==room)throw Error('Buka DM asli anggota terlebih dahulu.');
-  rec.pendingRefresh=true;this.contextStatus(rec,'ready','Konteks akan dibawa pada pesan bos berikutnya.');this.scheduleContext(rec,true);return {ok:true};
+  rec.pendingRefresh=true;this.contextStatus(rec,'ready','Penghubung proyek diperiksa ulang; pesan tetap terkirim apa adanya.');this.scheduleContext(rec,true);return {ok:true};
  }
  async hideCurrent(){
   const rec=this.records.get(this.current);if(!rec){this.current=null;return;}

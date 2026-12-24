@@ -51,5 +51,15 @@ function clock(){let t=0;return {now:()=>t,delay:async ms=>{t+=ms;},timeoutMs:10
   assert.equal(r.ok,true);assert.equal(r.media[0].kind,'video');assert.equal(r.mediaMissing,false);
   r=await muse.waitForReply(fake([ack]),{baseline:state('lama'),prompt:videoPrompt,...clock()});
   assert.equal(r.ok,true);assert.equal(r.timeout,true);assert.equal(r.mediaMissing,true);assert.equal(r.media.length,0);
-  console.log('PASS — 17 transport scenarios including delayed Muse video');
+  // Automation sends retry transient composer states (Claude rejected
+  // follow-up prompt, ChatGPT composer not ready) but never a manual draft.
+  const retried=await adapter.sendMessage(fake([state(''),{ok:false,code:'COMPOSER_REJECTED'},state(''),{ok:true},{ok:true},state('',{generating:true})]),'KANTOR AI TOOL BRIDGE prompt',{delay:async()=>{},automation:true});
+  assert.equal(retried.prompt,'KANTOR AI TOOL BRIDGE prompt');
+  const notReady=await adapter.sendMessage(fake([state('',{composer:false}),state(''),{ok:true},{ok:true},state('',{generating:true})]),'KANTOR AI TOOL BRIDGE prompt',{delay:async()=>{},automation:true});
+  assert.equal(notReady.prompt,'KANTOR AI TOOL BRIDGE prompt');
+  const manualDraft=await adapter.sendMessage(fake([state('',{composerText:'draf manual bos'}),{ok:false,code:'UNSENT_DRAFT'}]),'KANTOR AI TOOL BRIDGE prompt',{delay:async()=>{},automation:true}).then(()=>null,e=>e);
+  assert.equal(manualDraft.code,'UNSENT_DRAFT');
+  const ordinaryNoRetry=await adapter.sendMessage(fake([state(''),{ok:false,code:'COMPOSER_REJECTED'}]),'halo',{delay:async()=>{}}).then(()=>null,e=>e);
+  assert.equal(ordinaryNoRetry.code,'COMPOSER_REJECTED');
+  console.log('PASS — 17 transport scenarios including delayed Muse video + automation composer retry');
 })().catch(err=>{console.error(err);process.exitCode=1;});

@@ -29,33 +29,15 @@ contextBridge.exposeInMainWorld('kantor', {
   workResume:room=>ipcRenderer.invoke('work:resume',{room}),
   workCancel:room=>ipcRenderer.invoke('work:cancel',{room}),
   onWorkStatus:cb=>ipcRenderer.on('work:status',(_e,data)=>cb(data)),
-  startTerminal:(cmd,room)=>ipcRenderer.invoke('terminal:start',cmd,room),
   stopTerminal:room=>ipcRenderer.invoke('terminal:stop',room),
-  terminalInput:(input,room)=>ipcRenderer.invoke('terminal:stdin',input,room),
   terminalStatus:room=>ipcRenderer.invoke('terminal:status',room),
   onTerminalOutput:cb=>ipcRenderer.on('terminal:output',(_e,data)=>cb(data)),
   pickFolder: room => ipcRenderer.invoke('kantor:pick-folder',room),
   listFiles: (dir,room) => ipcRenderer.invoke('kantor:list-files', dir,room),
   readFile: (filePath,room) => ipcRenderer.invoke('kantor:read-file', filePath,room),
   writeFile: (filePath, content,room) => ipcRenderer.invoke('kantor:write-file', filePath, content,room),
-  runCommand: (command,room) => ipcRenderer.invoke('kantor:run-command', command,room),
   gitStatus: room => ipcRenderer.invoke('kantor:git-status',room),
-  gitDetails:(room,file=null)=>ipcRenderer.invoke('synera:git-details',room,file),
-  gitSwitch:(branch,room)=>ipcRenderer.invoke('synera:git-switch',branch,room),
-  gitCommitSelected:(msg,push,files,room)=>ipcRenderer.invoke('synera:git-selected',msg,push,files,room),
   gitCommit:(msg,push,room)=>ipcRenderer.invoke('kantor:git-commit',msg,push,room),
-  // GitHub/Gitea: token hanya lewat sekali saat connect, tidak pernah kembali.
-  gitHostStatus: () => ipcRenderer.invoke('githost:status'),
-  gitHostConnect: (provider, token, baseUrl) =>
-    ipcRenderer.invoke('githost:connect', provider, token, baseUrl),
-  gitHostDisconnect: (provider) => ipcRenderer.invoke('githost:disconnect', provider),
-  gitHostListRepos: (provider) => ipcRenderer.invoke('githost:list-repos', provider),
-  gitHostCreateRepo: (provider, name, description,room) =>
-    ipcRenderer.invoke('githost:create-repo', provider, name, description,room),
-  gitHostCreatePr: (title, base, body,room) =>
-    ipcRenderer.invoke('githost:create-pr', title, base, body,room),
-  gitHostMergePr: (number, method,room) =>
-    ipcRenderer.invoke('githost:merge-pr', number, method,room),
   // Browser akun anggota + chat sungguhan lewat gateway.
   onChatTyping: (cb) => ipcRenderer.on('chat:typing', (_e, data) => cb(data)),
   onChatReply: (cb) => ipcRenderer.on('chat:reply', (_e, data) => cb(data)),
@@ -73,6 +55,10 @@ contextBridge.exposeInMainWorld('kantor', {
   saveAttachment: (id) => ipcRenderer.invoke('attachment:save',id),
   openArtifact: id=>ipcRenderer.invoke('artifact:open',id),
   chatSend: (payload) => ipcRenderer.invoke('chat:send', payload),
+  openSyneraBrowser: p => ipcRenderer.invoke('browser:open-tab',p),
+  handBackSyneraBrowser: p => ipcRenderer.invoke('browser:hand-back',p),
+  memberPermissions: () => ipcRenderer.invoke('pc:permissions'),
+  setMemberPermission: p => ipcRenderer.invoke('pc:set-permission',p),
   checkUpdate: () => ipcRenderer.invoke('kantor:check-update'),
   openExternal: (url) => ipcRenderer.invoke('kantor:open-external', url),
 });

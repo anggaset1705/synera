@@ -20,7 +20,7 @@ function browserProbe(cfg, action, prompt) {
     if(window.__syneraLocalWatch?.detach){window.__syneraLocalWatch.detach();window.__syneraLocalWatch=null;}
     if(old?.token===prompt.token&&old.enabled===prompt.enabled)return {ready:true};
     if(old?.detach)old.detach();
-    const q={token:prompt.token,enabled:prompt.enabled===true,pending:null,sequence:0,notice:null};
+    const q={token:prompt.token,enabled:prompt.enabled===true?'all':(prompt.enabled==='context'?'context':false),pending:null,sequence:0,notice:null};
     const listener=event=>{
       if(!q.enabled||!event.isTrusted||q.bypass)return;
       const chain=event.composedPath?.()||[event.target];
@@ -30,6 +30,13 @@ function browserProbe(cfg, action, prompt) {
       }else if(event.type==='keydown'){
         if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||!chain.some(x=>x?.nodeType===1&&(x.isContentEditable||x.tagName==='TEXTAREA')))return;
       }else if(event.type!=='submit')return;
+      if(q.enabled==='context'){
+        const els=cfg.composer.flatMap(sel=>{try{return Array.from(document.querySelectorAll(sel));}catch{return[];}});
+        const comp=els.find(x=>x.getBoundingClientRect().width>0&&(x.tagName==='TEXTAREA'||x.isContentEditable));
+        const text=String(comp?(typeof comp.value==='string'?comp.value:(comp.innerText||comp.textContent||'')):'').trim();
+        const ctx=/(?:lokasi|path|folder|proyek|project)/i.test(text)&&/(?:sekarang|sedang|nama|lokasi|di mana|dimana|where|yang dipilih|which|aktif|status)/i.test(text)&&!/\b(?:buat(?:kan)?|bikin|tambah(?:kan)?|ubah|edit|perbaiki|ganti|tulis(?:kan)?|create|modify|write|fix|update|build|kerjakan|bangun|refactor|hapus|periksa|cek(?:kan)?|audit|inspect|baca|read|list|struktur|inventaris|jumlah file)\b/i.test(text);
+        if(!ctx)return;
+      }
       browserProbe(cfg,'native-queue-capture',{event,q});
     };
     window.addEventListener('keydown',listener,true);window.addEventListener('click',listener,true);window.addEventListener('submit',listener,true);
@@ -170,7 +177,8 @@ function browserProbe(cfg, action, prompt) {
   // prevents default, or sends messages; the provider keeps its native UI.
   if(action==='local-watch'){
     const token=String(typeof prompt==='string'?prompt:prompt?.token||'');if(!/^[a-f0-9]{32}$/.test(token))return {ready:false,events:[]};
-    const bnd=prompt?.binding;const binding=bnd&&/^SYNERA-KONTEKS-[a-f0-9]{12}$/.test(bnd.marker)&&typeof bnd.footer==='string'&&bnd.footer.length<900&&bnd.footer.startsWith('[Proyek SYNERA: ')?bnd:null;
+    // Tahap 4 chat bersih: tidak ada binding/footer yang ditempel ke kiriman user.
+    // Parser tetap melewati teks bermarker lama agar riwayat lama tidak salah baca.
     let watch=window.__syneraLocalWatch;
     if(!watch||watch.token!==token){
       if(watch?.detach)watch.detach();
@@ -193,36 +201,7 @@ function browserProbe(cfg, action, prompt) {
       // Baseline comes from before submission. No action unless provider
       // subsequently displays the exact newly submitted user message.
       const now=Date.now();if(watch.events.some(x=>x.text===text&&now-x.at<700))return;
-      let transmitted=text,marker=null;
-      if(binding&&!attachmentStatus().pending&&text.length+binding.footer.length<8000){
-        const enriched=text+'\n\n'+binding.footer;
-        // Amend only a user-initiated submission. A selected folder never
-        // causes a new standalone send. Keep the provider's original composer.
-        function replaceInput(next){
-          if(typeof composer.value==='string'){
-            const proto=composer.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
-            Object.getOwnPropertyDescriptor(proto,'value').set.call(composer,next);
-            composer.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:next}));
-          }else{
-            composer.focus();const range=document.createRange();range.selectNodeContents(composer);
-            const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);document.execCommand('insertText',false,next);
-          }
-        }
-        try{
-          replaceInput(enriched);
-          if(clean(value(composer))===clean(enriched)){
-            transmitted=enriched;marker=binding.marker;
-            // Let controlled editors commit the input event before a single click.
-            // If controls changed, retain the draft for the user; never retry blindly.
-            e.preventDefault();e.stopImmediatePropagation();
-            setTimeout(()=>{
-              if((location.origin+location.pathname)!==pageKey||!composer.isConnected||clean(value(composer))!==clean(enriched))return;
-              const target=firstGroup(cfg.send,el=>visible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&(el.tagName==='BUTTON'||el.getAttribute('role')==='button')&&(inComposer(el)||knownControl(el))&&!/feedback|share|email|invite|report/i.test((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('title')||''))).nodes[0];
-              if(target)target.click();
-            },100);
-          }else if(clean(value(composer))!==clean(text)){try{replaceInput(text);}catch{}}
-        }catch{if(clean(value(composer))!==clean(text)){try{replaceInput(text);}catch{}}}
-      }
+      const transmitted=text,marker=null;
       watch.events.push({text,transmitted,marker,at:now,from:pageKey,beforeCount:users.nodes.length,beforeText:textOf(lastUser)});
       watch.events=watch.events.filter(x=>now-x.at<90000).slice(-8);
     };
@@ -327,6 +306,16 @@ function browserProbe(cfg, action, prompt) {
     return {pending,confirmed:!!(names.length&&(namesFound||count>=names.length)),loading,error};
   }
   if(action==='attachment-status')return attachmentStatus(Array.isArray(prompt)?prompt:[]);
+  if (action === 'clear-context-draft') {
+    if(!composer||authRequired||stopGroup.nodes.length||attachmentStatus().pending||pageKey!==prompt.pageKey||value(composer).trim()!==String(prompt.text||'').trim())return false;
+    composer.focus();
+    if(typeof composer.value==='string'){
+      const proto=composer.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto,'value').set.call(composer,'');
+      composer.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward',data:null}));
+    }else{const range=document.createRange();range.selectNodeContents(composer);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);document.execCommand('delete',false);}
+    return !clean(value(composer));
+  }
   if (action === 'clear-automation-draft') {
     if(!composer||authRequired||stopGroup.nodes.length||attachmentStatus().pending||pageKey!==prompt.pageKey||value(composer)!==prompt.text||!/^\[(?:Grup SYNERA: kamu |Hasil proyek SYNERA \| SYNERA-HASIL-[a-f0-9]+\])/.test(String(prompt.text)))return false;
     composer.focus();
@@ -355,16 +344,20 @@ function browserProbe(cfg, action, prompt) {
     if (!composer) return { ok: false, code: 'COMPOSER_NOT_FOUND' };
     if (stopGroup.nodes.length) return { ok: false, code: 'GENERATING' };
     const existing = clean(value(composer));
-    if(prompt?.groupGuard===true){if(prompt.pageKey!==pageKey)return {ok:false,code:'CONTEXT_MISMATCH'};prompt=prompt.text;}
     const request=typeof prompt==='object'&&prompt!==null?prompt:null;
-    const queued=request&&window.__syneraNativeQueue?.pending;
+    if(request?.groupGuard===true&&request.pageKey!==pageKey)return {ok:false,code:'CONTEXT_MISMATCH'};
+    const queued=request?.id&&window.__syneraNativeQueue?.pending;
     const trusted=!!(queued&&queued.id===request.id&&queued.token===request.token&&queued.pageKey===pageKey&&clean(queued.text)===existing&&clean(request.original)===existing&&!attachmentStatus().loading&&queued.attachment===attachmentStatus().pending);
-    if(request&&!trusted)return {ok:false,code:'COMPOSER_CHANGED'};
+    if(request?.id&&!trusted)return {ok:false,code:'COMPOSER_CHANGED'};
     if(request)prompt=request.text;
     const owned=ownedDraft() && !attachmentStatus().pending;
-    if (existing && existing !== clean(prompt) && !owned && !trusted) return { ok: false, code: 'UNSENT_DRAFT' };
-    if(existing && window.__kantorDraft?.el===composer && window.__kantorDraft.phase==='clicked' && window.__kantorDraft.value===existing) return {ok:false,code:'SEND_UNCONFIRMED'};
-    const canOwn=!existing||owned||trusted;
+    // A leftover draft that is recognizably SYNERA's own automation prompt
+    // (bridge header) may be overwritten by the next automation send; a
+    // manual owner draft never matches and is never cleared here.
+    const automationDraft=!!(request?.automation&&existing&&(/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER|\[Grup SYNERA:|\[Hasil proyek SYNERA)/.test(existing)||(existing.includes('LOCAL EXECUTOR')&&existing.includes('tool_calls'))));
+    if (existing && existing !== clean(prompt) && !owned && !trusted && !automationDraft) return { ok: false, code: 'UNSENT_DRAFT' };
+    if(existing && window.__kantorDraft?.el===composer && window.__kantorDraft.phase==='clicked' && window.__kantorDraft.value===existing && !automationDraft) return {ok:false,code:'SEND_UNCONFIRMED'};
+    const canOwn=!existing||owned||trusted||automationDraft;
     composer.focus();
     if (typeof composer.value === 'string') {
       const proto = composer.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -372,9 +365,21 @@ function browserProbe(cfg, action, prompt) {
       setter.call(composer,prompt);
       composer.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:prompt}));
     } else if (existing !== clean(prompt)) {
-      const range = document.createRange(); range.selectNodeContents(composer);
-      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      const selectAll=()=>{const range=document.createRange();range.selectNodeContents(composer);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);};
+      composer.focus();selectAll();
       document.execCommand('insertText', false, prompt);
+      if(clean(value(composer))!==clean(prompt)){
+        // ProseMirror-style editors (Claude) can reject a long insertText
+        // when focus/selection was lost. Clear, refocus, insert in chunks.
+        composer.focus();selectAll();document.execCommand('delete',false);
+        composer.focus();
+        const chunks=String(prompt).match(/[\s\S]{1,4000}/g)||[];
+        for(const chunk of chunks)document.execCommand('insertText',false,chunk);
+      }
+      if(clean(value(composer))!==clean(prompt)){
+        composer.focus();selectAll();
+        document.execCommand('insertText', false, prompt);
+      }
     }
     const ok=clean(value(composer))===clean(prompt);
     if(ok&&canOwn){
@@ -520,7 +525,7 @@ function browserProbe(cfg, action, prompt) {
   return {
     text: stopped ? '' : replyText, count: replies.nodes.length,
     userCount: users.nodes.length, userText: textOf(users.nodes.at(-1)), userTextFull: (()=>{const bubble=lastUser?.querySelector?.('.query-text,.user-query-text,[data-testid="user-message-content"]')||lastUser;const copy=bubble?.cloneNode(true);copy?.querySelectorAll('button,[role="button"],time,.sr-only,[aria-hidden="true"],script,style').forEach(n=>n.remove());return copy?.textContent||textOf(bubble);})(), composerText: value(composer),
-    composer: !!composer, generating: !!stopGroup.nodes.length, stopped, images, media, mediaPending, unsupportedMedia, pendingAttachment:attachmentStatus().pending, ownedDraft:ownedDraft(),pageKey,authRequired, diagnostic,
+    composer: !!composer, quotaLimited: /you(?:'|’)ve reached[^.]{0,60}limit|usage limit reached|out of (free )?messages|message limit reached|limit will reset|kuota[^.]{0,30}(habis|tercapai)|batas penggunaan tercapai/i.test(document.body?.innerText||''), generating: !!stopGroup.nodes.length, stopped, images, media, mediaPending, unsupportedMedia, pendingAttachment:attachmentStatus().pending, ownedDraft:ownedDraft(),pageKey,authRequired, diagnostic,
     messageId: (last||mediaTurn) ? ((last||mediaTurn).getAttribute('data-message-id') || (last||mediaTurn).getAttribute('data-turn-id') || (cfg.id === 'chatgpt' ? (last||mediaTurn).closest('[data-turn-key]')?.getAttribute('data-turn-key') : '') || '') : ''
   };
 }
@@ -557,6 +562,33 @@ async function isLoggedIn(adapter, session) {
         const profile=controls.some(e=>/google account|akun google|manage your google account/i.test(label(e)));
         const composer=[...document.querySelectorAll('rich-textarea [contenteditable=true], [role=textbox][contenteditable=true]')].some(visible);
         return !signIn&&(profile||composer);
+      }).toString()+')()'));
+    }
+    if(adapter.service.id==='chatgpt'){
+      // ChatGPT guest mode also shows a composer, so composer presence
+      // alone falsely reports logged-in and the login window auto-hides
+      // before the owner can sign in. Ask the session endpoint instead.
+      return !!(await session.evaluate('('+(async()=>{
+        if(location.hostname!=='chatgpt.com')return false;
+        try{
+          const r=await fetch('/api/auth/session',{credentials:'include'});
+          if(r.ok){const j=await r.json().catch(()=>null);if(j&&j.user&&(j.user.email||j.user.id||j.user.name))return true;}
+        }catch(_){}
+        const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+        const controls=[...document.querySelectorAll('button,a')].filter(visible);
+        const loginBtn=controls.some(e=>/^(?:log in|sign up|masuk|daftar)$/i.test((e.innerText||'').trim()));
+        const profile=!!document.querySelector('[data-testid="profile-button"],[data-testid="accounts-profile-button"]');
+        return profile&&!loginBtn;
+      }).toString()+')()'));
+    }
+    if(adapter.service.id==='claude'){
+      return !!(await session.evaluate('('+(()=>{
+        if(location.hostname!=='claude.ai'||/\/(?:login|oauth|auth)(?:\/|$)/i.test(location.pathname))return false;
+        const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+        const controls=[...document.querySelectorAll('button,a')].filter(visible);
+        const loginBtn=controls.some(e=>/continue with google|continue with apple|continue with email/i.test(e.innerText||''));
+        const composer=[...document.querySelectorAll('[contenteditable=true],textarea')].some(visible);
+        return composer&&!loginBtn;
       }).toString()+')()'));
     }
     return !!(await readReply(adapter, session)).composer;
@@ -598,13 +630,37 @@ function confirmedAfterClick(cur,before,prompt){
   return false;
 }
 async function clearAutomationDraft(adapter,session,saved){return evaluate(adapter,session,'clear-automation-draft',saved);}
+async function clearContextDraft(adapter,session,saved){return evaluate(adapter,session,'clear-context-draft',saved);}
 async function clearArchivedGroupDraft(adapter,session,saved){return evaluate(adapter,session,'clear-archived-group-draft',saved);}
 async function sendMessage(adapter, session, text, opts = {}) {
+  // Automation (project bridge) sends retry transient composer states:
+  // Claude rejecting a follow-up prompt or ChatGPT's composer not being
+  // ready yet must not kill a job whose file work already succeeded.
+  // Never retry after a click (SEND_UNCONFIRMED), a context mismatch, a
+  // login wall, or a manual owner draft.
+  const attempts=opts.automation?(opts.automationAttempts||3):1;
+  const shared={uploaded:false};
+  let lastErr=null;
+  for(let attempt=1;attempt<=attempts;attempt++){
+   try{return await sendMessageOnce(adapter,session,text,opts,shared);}
+   catch(e){
+    lastErr=e;
+    const transient=['COMPOSER_NOT_FOUND','COMPOSER_REJECTED','GENERATING','SEND_BUTTON_NOT_FOUND'].includes(e.code)
+      ||(e.code==='UNSENT_DRAFT'&&(/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER)/.test(String(e.draftText||'').trim())||(String(e.draftText||'').includes('LOCAL EXECUTOR')&&String(e.draftText||'').includes('tool_calls'))));
+    if(!transient||attempt===attempts)throw e;
+    if(global.__kantorLog)global.__kantorLog('send retry '+adapter.service.id+' attempt='+attempt+' code='+e.code);
+    await (opts.delay||delay)(2000*attempt);
+   }
+  }
+  throw lastErr;
+}
+async function sendMessageOnce(adapter, session, text, opts = {}, shared={}) {
   const wait=opts.delay||delay,prompt=String(text||'').trim();
   if(!prompt)throw err('EMPTY_MESSAGE','Pesan kosong.');
   const before=opts.readyTimeoutMs!=null
     ?await waitForReady(adapter,session,{delay:wait,timeoutMs:opts.readyTimeoutMs})
     :await readReply(adapter,session);
+  if(before.quotaLimited)throw err('QUOTA_LIMIT','Kuota layanan habis/terbatas untuk anggota ini. Anggota lain tetap jalan; tidak diulang tanpa henti.');
   if(before.generating)throw err('GENERATING','Anggota masih menghasilkan balasan. Tunggu sampai selesai.');
   if(!before.composer)throw err('COMPOSER_NOT_FOUND','Kolom chat tidak ditemukan. Buka HP dan periksa halaman/login anggota.');
   if(opts.verifyBeforeFill)await opts.verifyBeforeFill(before);
@@ -620,17 +676,18 @@ async function sendMessage(adapter, session, text, opts = {}) {
     else throw err('SEND_UNCONFIRMED','Pengiriman sebelumnya masih belum terverifikasi. Periksa HP dan selesaikan atau pindah percakapan sebelum mengirim lagi.');
   }
   const attachments=opts.attachments||[];
-  if(before.pendingAttachment&&!opts.nativeAttachment)throw err('UNSENT_ATTACHMENT','Ada lampiran belum terkirim di HP. Periksa sebelum mengirim lagi.');
-  if(attachments.length){
-    if(norm(before.composerText))throw err('UNSENT_DRAFT','Ada draf belum terkirim di HP. Periksa sebelum mengirim lagi.');
+  if(before.pendingAttachment&&!opts.nativeAttachment&&!shared.uploaded)throw err('UNSENT_ATTACHMENT','Ada lampiran belum terkirim di HP. Periksa sebelum mengirim lagi.');
+  if(attachments.length&&!shared.uploaded){
+    if(norm(before.composerText)&&!/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER)/.test(norm(before.composerText))&&!(norm(before.composerText).includes('LOCAL EXECUTOR')&&norm(before.composerText).includes('tool_calls')))throw Object.assign(err('UNSENT_DRAFT','Ada draf belum terkirim di HP. Periksa sebelum mengirim lagi.'),{draftText:before.composerText});
     if(!session.uploadAttachments)throw err('UPLOAD_NOT_SUPPORTED','Browser belum mendukung upload lampiran.');
     const expression='('+browserProbe.toString()+')('+JSON.stringify(config(adapter))+',"file-input","")';
     await session.uploadAttachments(attachments,()=>expression,
       names=>evaluate(adapter,session,'attachment-status',names||[]),
       ()=>evaluate(adapter,session,'open-attachment-menu'));
+    shared.uploaded=true;
   }
-  const filled=await evaluate(adapter,session,'fill',opts.nativeRequest?{text:prompt,original:opts.nativeRequest.text,id:opts.nativeRequest.id,token:opts.nativeRequest.token}:opts.verifyBeforeFill?{groupGuard:true,pageKey:before.pageKey,text:prompt}:prompt);
-  if(!filled.ok)throw err(filled.code,filled.code==='UNSENT_DRAFT'?'Ada draf lama di HP yang bukan milik pengiriman ini. Kosongkan hanya jika tidak diperlukan.':filled.code==='SEND_UNCONFIRMED'?'Draf ini berkaitan dengan pengiriman yang belum terverifikasi. Periksa HP dahulu.':'Kolom chat tidak menerima pesan. Buka HP untuk memeriksa.');
+  const filled=await evaluate(adapter,session,'fill',opts.nativeRequest?{text:prompt,original:opts.nativeRequest.text,id:opts.nativeRequest.id,token:opts.nativeRequest.token}:{text:prompt,automation:!!opts.automation,...(opts.verifyBeforeFill?{groupGuard:true,pageKey:before.pageKey}:{})});
+  if(!filled.ok)throw Object.assign(err(filled.code,filled.code==='UNSENT_DRAFT'?'Ada draf lama di HP yang bukan milik pengiriman ini. Kosongkan hanya jika tidak diperlukan.':filled.code==='SEND_UNCONFIRMED'?'Draf ini berkaitan dengan pengiriman yang belum terverifikasi. Periksa HP dahulu.':'Kolom chat tidak menerima pesan. Buka HP untuk memeriksa.'),{draftText:before.composerText});
   if(state&&filled.owned)state.draftPending=true;
   let clicked=false,possiblyClicked=false;
   const sendPoll=opts.sendPollMs||500,sendTimeout=opts.sendButtonTimeoutMs??(opts.readyTimeoutMs!=null?30000:4500);
@@ -718,4 +775,4 @@ async function waitForReply(adapter, session, opts = {}) {
   if(museVideo&&candidate?.text&&!(candidate.media||[]).some(m=>m.kind==='video'))return {...candidate,ok:true,timeout:true,mediaMissing:true,media:[],images:[]};
   return {ok:false, timeout:true, text:'', images:[], partial:!!candidate, diagnostic};
 }
-module.exports = {clearAutomationDraft,clearArchivedGroupDraft, nativeQueueScript, pollNativeQueue, ackNativeQueue, setProjectInputMode, watchNativeInput, readReply, isLoggedIn, waitForReady, sendMessage, waitForReply, isNewReply, config, mediaRequested, confirmedAfterClick, userTurnConfirmed };
+module.exports = {clearAutomationDraft,clearContextDraft,clearArchivedGroupDraft, nativeQueueScript, pollNativeQueue, ackNativeQueue, setProjectInputMode, watchNativeInput, readReply, isLoggedIn, waitForReady, sendMessage, waitForReply, isNewReply, config, mediaRequested, confirmedAfterClick, userTurnConfirmed };

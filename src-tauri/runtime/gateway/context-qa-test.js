@@ -27,10 +27,10 @@ const until=async fn=>{for(let i=0;i<500;i++){if(fn())return;await new Promise(r
  registry.set(id+'|'+chatScope(room),service,url,'mark');const foreign=url.replace('current','group');registry.set(id+'|'+chatScope('global'),service,foreign,'mark');
  const adapter=()=>({watchNativeInput:async(_,tok,b)=>{binding=b;return {ready:true,pageKey:page,events:events.splice(0)};},readReply:async()=>({composer:true,pageKey:page,composerText:draft,userText:lastUser}),sendMessage:async(_,msg)=>{count++;lastUser=msg;}});
  const manager=new NativeDmManager({file:path.join(dir,service+'.json'),native:async(op)=>op==='dm-url'?page:true,registry,adapter,contextFor:()=>context,onContext:v=>status=v,now:()=>now});
- await manager.setView({id,room,service,rect});await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);assert.equal(status.state,'ready');assert(binding.footer.includes(root));
- events=[{text:'Sekarang kamu di proyek apa?',marker:binding.marker,from:url,route:url,at:++now}];await manager.tick();await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);assert.equal(status.state,'sent');
+ await manager.setView({id,room,service,rect});await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);assert.equal(status.state,'ready');assert.equal(binding,null); // Tahap 4: tidak ada footer konteks ditempel
+ events=[{text:'Sekarang kamu di proyek apa?',marker:context.marker,from:url,route:url,at:++now}]; // marker lama tetap dikenali parserawait manager.tick();await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);assert.equal(status.state,'sent');
  events=[{text:'Sekarang kamu di proyek apa?',from:url,route:url,at:++now}];await manager.tick();await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);assert.equal(binding,null);
- context=buildContext(path.join(dir,'other-project'),null);await manager.tick();await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);assert(binding.footer.includes('other-project'));assert.equal(status.state,'ready');
+ context=buildContext(path.join(dir,'other-project'),null);await manager.tick();await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);assert.equal(binding,null);assert.equal(status.state,'ready');
  page=foreign;await manager.tick();await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);
  page=url;await manager.tick();await until(()=>!manager.records.get(id).syncing);manager.requestContext(id,room);await until(()=>!manager.records.get(id).syncing);assert.equal(count,0);
  }

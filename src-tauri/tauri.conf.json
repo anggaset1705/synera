@@ -1,6 +1,6 @@
 {
     "productName":  "SYNERA",
-    "version":  "0.2.0",
+    "version":  "0.3.0",
     "identifier":  "id.synera.desktop",
     "build":  {
                   "frontendDist":  "../renderer"
@@ -45,7 +45,7 @@
                                                 "sidebarImage":  "icons/installer-sidebar.bmp",
                                                 "installerIcon":  "icons/icon.ico",
                                                 "languages":  [
-                                                                  "Indonesian"
+                                                                  "English", "Indonesian"
                                                               ],
                                                 "installMode":  "currentUser"
                                             }

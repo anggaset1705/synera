@@ -9,8 +9,8 @@ function planPrompt(job,nonce){
  return ['SYNERA TEAM COMMANDER. Plan only; do NOT modify files or run commands.',
   'Owner task: '+job.task,'Workspace: '+job.root,'Allowed mode: '+job.mode,
   'Workers (assign each exactly once): '+JSON.stringify(workers),
-  'Divide the original task into separate concrete role-specific assignments. For simple work, assign one implementer and other workers meaningful read-only inspection/integration checks. Do not invent extra requirements or expand the selected folder. Workers execute sequentially and receive previous verified reports. Reviewer '+job.reviewer+' independently reviews the result.',
-  'Return only one JSON object: {"nonce":"'+nonce+'","assignments":[{"member":"EXACT NAME","task":"specific role task","acceptance":"concrete evidence","mode":"'+(job.mode==='read-only'?'read-only':job.mode+' or read-only')+'"}]}. Use read-only for inspection, otherwise the original allowed mode. No tools, code, or prose outside JSON.'].join('\n');
+  'Divide the original task into separate concrete role-specific assignments that run IN PARALLEL: each worker owns distinct files/areas so they never collide, and only a part that truly needs another member result waits for it. Implementers by role work at the same time (for example frontend and backend together), then the integrator/DevOps role merges and tests on localhost when a preview is approved, then QA roles check functionally and visually and return concrete defects to the owning worker by @name. Address each handover only to the named next member; everyone else stays standby and does not reply. For simple work, assign one implementer and other workers meaningful read-only inspection/integration checks. Do not invent extra requirements or expand the selected folder. Reviewer '+job.reviewer+' independently reviews the merged result after all parts finish.',
+  'Return only one JSON object: {"nonce":"'+nonce+'","assignments":[{"member":"EXACT NAME","task":"specific role task naming the distinct files this member owns","acceptance":"concrete evidence","dependsOn":[],"mode":"'+(job.mode==='read-only'?'read-only':job.mode+' or read-only')+'"}]}. dependsOn lists exact member names whose finished result this part truly needs; leave it empty for independent parallel work. Use read-only for inspection, otherwise the original allowed mode. No tools, code, or prose outside JSON.'].join('\n');
 }
 function parsePlan(text,job,nonce){
  const cleaned=String(text||'').trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'');
@@ -20,14 +20,14 @@ function parsePlan(text,job,nonce){
  for(const item of obj.assignments){
   const name=item?.member,task=cap(item?.task,1600),acceptance=cap(item?.acceptance,700),mode=item?.mode;
   if(!names.has(name)||seen.has(name)||!task||!acceptance||!['read-only',job.mode].includes(mode))throw Error('Penugasan, anggota, atau izin tidak valid.');
-  seen.add(name);result.push({name,task,acceptance,mode});
+  const dependsOn=Array.isArray(item?.dependsOn)?[...new Set(item.dependsOn.filter(x=>names.has(x)&&x!==name))]:[];seen.add(name);result.push({name,task,acceptance,mode,dependsOn});
  }
  return result.sort((a,b)=>Number(a.mode==='read-only')-Number(b.mode==='read-only'));
 }
 function fallbackPlan(job){
  return job.workers.map(w=>{
   const m=job.members.find(x=>x.name===w.name),role=cap(m?.role||'Developer',160);
-  return {name:w.name,mode:job.mode,task:'Ambil bagian yang sesuai peran '+role+' dari tugas pemilik. Baca struktur dan laporan anggota sebelumnya; jangan mengulangi atau menimpa hasil yang sudah benar. Jika tidak ada perubahan yang relevan untuk peranmu, lakukan pemeriksaan nyata dan laporkan tanpa mengubah file.',acceptance:'Bukti alat lokal dan laporan bagian '+role+' yang relevan dengan tujuan pemilik.'};
+  return {name:w.name,mode:job.mode,dependsOn:[],task:'Kerja barengan dengan anggota lain (paralel, bukan giliran). Ambil bagian yang sesuai peran '+role+' dari tugas pemilik. Baca struktur dan laporan anggota sebelumnya; kerjakan file/bagian milikmu sendiri agar tidak tabrakan dengan rekan yang bekerja bersamaan; jangan mengulangi atau menimpa hasil rekan. Jika tidak ada perubahan yang relevan untuk peranmu, lakukan pemeriksaan nyata dan laporkan tanpa mengubah file.',acceptance:'Bukti alat lokal dan laporan bagian '+role+' yang relevan dengan tujuan pemilik.'};
  });
 }
 async function makePlan(job,send){

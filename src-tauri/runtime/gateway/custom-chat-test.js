@@ -26,21 +26,21 @@ const src=fs.readFileSync(path.join(__dirname,'../../../renderer/app.js'),'utf8'
 const page=src.slice(src.indexOf('function nativeDmMarkup(cr){'),src.indexOf('function renderPage()'))+'\n'+src.slice(src.indexOf('function chatPage(){'),src.indexOf('function teamPage()'));
 for(const m of [null,...roster]){
  const groups=[{id:'global',name:'Grup Kantor',project:'QA',memberIds:roster.map(m=>m.id)}],room=m?.dmRoom||'global';
- const context={dmContextStates:new Map(),dmProjectDrafts:new Map(),dmProjectSending:new Set(),dmProjectErrors:new Map(),dmInlineStatus:()=>'',dmContextMarkup:()=>'',room,groups,team:roster,contextOpen:true,projectPath:root,projectName:'QA',projectStatus:'Siap',projectPct:0,settingState:{supervisor:true},messages:new Map([[room,[{text:'Pesan asli pemilik'}]]]),sessionFiles:new Map(),drafts:new Map(),typingByRoom:new Map(),mentionOpen:false,e:String,icon:()=>'',button:(label,action)=>'<button data-act="'+action+'">'+label+'</button>',ib:(icon,action)=>'<button data-act="'+action+'"></button>',avatar:()=>'',profileAvatar:()=>'',groupAvatar:()=>'',progress:()=>'',badge:()=>'',messageMarkup:m=>m.text,mentionMarkup:()=>'',chatRow:()=>'',currentRoom:()=>m||groups[0],roster:()=>m?[m]:roster};
+ const context={dmContextStates:new Map(),dmProjectDrafts:new Map(),dmProjectSending:new Set(),dmProjectErrors:new Map(),dmInlineStatus:()=>'',dmContextMarkup:()=>'',room,groups,team:roster,contextOpen:true,projectPath:root,projectName:'QA',projectStatus:'Siap',projectPct:0,settingState:{supervisor:true},messages:new Map([[room,[{text:'Pesan asli pemilik'}]]]),sessionFiles:new Map(),drafts:new Map(),typingByRoom:new Map(),mentionOpen:false,nativeOpenRoom:null,e:String,icon:()=>'',button:(label,action)=>'<button data-act="'+action+'">'+label+'</button>',ib:(icon,action)=>'<button data-act="'+action+'"></button>',avatar:()=>'',profileAvatar:()=>'',groupAvatar:()=>'',progress:()=>'',badge:()=>'',messageMarkup:m=>m.text,mentionMarkup:()=>'',chatRow:()=>'',currentRoom:()=>m||groups[0],roster:()=>m?[m]:roster};
  const html=vm.runInNewContext(page+'\nchatPage()',context);
  if(m){
-  assert.equal((html.match(/id="native-dm-host"/g)||[]).length,1);
-  assert.equal((html.match(/id="dm-project-input"/g)||[]).length,0);
-  assert(!html.includes('id="compose-form"'));
-  context.projectPath='';const noProject=vm.runInNewContext(page+'\nchatPage()',context);
-  assert(noProject.includes('id="native-dm-host"'));assert(!noProject.includes('id="dm-project-input"'));
+  assert.equal((html.match(/id="compose-form"/g)||[]).length,1);
+  assert(html.includes('data-act="open-native"'));
+  assert(!html.includes('id="native-dm-host"'));
+  context.nativeOpenRoom=room;const native=vm.runInNewContext(page+'\nchatPage()',context);
+  assert(native.includes('id="native-dm-host"'));assert(native.includes('data-act="close-native"'));
  }else{
   assert.equal((html.match(/id="compose-form"/g)||[]).length,1);
   assert.equal((html.match(/<textarea id="message"/g)||[]).length,1);
-  assert(!/native-dm-host|dm-project-input/.test(html));
+  assert(!/native-dm-host|open-native/.test(html));
   assert(html.includes('Pesan asli pemilik'));assert(html.includes('data-act="mention"'));assert(html.includes('data-act="attach"'));assert(html.includes('data-act="jump-bottom"'));
  }
- console.log('PASS rendered hybrid '+room+' original native DM or custom group, no extra SYNERA composer in DM');
+ console.log('PASS rendered custom chat '+room+' DM custom + native button only in DM, group without native button');
 }
 (async()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'synera-custom-rw-'));

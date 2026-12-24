@@ -24,8 +24,18 @@ async function until(fn){for(let i=0;i<400;i++){if(fn())return;await delay(10);}
  curr={...old,userText:'private dm',pageKey:'https://chatgpt.com/c/private-id'};await recordContext(session,adapter);
  const reg2=new ConversationRegistry(path.join(d,'conv.json'));assert.equal(reg2.get(scopeB,'chatgpt').url,curr.pageKey);assert.equal(reg2.get(scopeA,'chatgpt').url,old.pageKey);
  const reopened={roomContext:{registry:reg2,key:scopeB,service:'chatgpt',restored:true},transportState:{}};
- await ensureContext(reopened,adapter,curr,{wait:async()=>{}});curr=old;await assert.rejects(ensureContext(reopened,adapter,curr,{wait:async()=>{}}),/ruang lain|berubah/);
- const broken={roomContext:{registry,key:'aldo|task-other',service:'chatgpt'},transportState:{}};
+ await ensureContext(reopened,adapter,curr,{wait:async()=>{}});
+ // Riwayat berubah pada percakapan yang sama: sinkron diam-diam, lanjut.
+ curr={...curr,userText:'pesan manual pemilik berikutnya'};
+ await ensureContext(reopened,adapter,curr,{wait:async()=>{}});
+ assert.equal(reg2.get(scopeB,'chatgpt').mark,fingerprint(curr));
+ // Halaman milik ruang lain: reset konteks internal ke chat baru kosong,
+ // tanpa menyuruh pemilik membuka HP/reset manual.
+ curr=old;const callsBefore=calls;
+ const recovered=await ensureContext(reopened,adapter,curr,{wait:async()=>{}});
+ assert.equal(calls,callsBefore+1);assert.equal(recovered.pageKey,fresh.pageKey);
+ assert.equal(reg2.get(scopeB,'chatgpt'),null);assert.equal(reopened.roomContext.lastMark,null);
+ curr=old;const broken={roomContext:{registry,key:'aldo|task-other',service:'chatgpt'},transportState:{}};
  await assert.rejects(ensureContext(broken,{...adapter,openNewChat:async()=>{}},old,{wait:async()=>{}}),/ruang lain|belum dapat diverifikasi/);
  assert.equal(conversationUrl('chatgpt','https://example.org/c/x'),null);assert.equal(conversationUrl('gemini','https://gemini.google.com/app/id-123'),'https://gemini.google.com/app/id-123');
  const supervisor=new Supervisor({file:path.join(d,'watch.json')});supervisor.noteTaskSent(lane('aldo','global'),'kerjakan grup',false,{thread:'global'});supervisor.noteTaskSent(lane('aldo','Aldo'),'kerjakan dm',false,{thread:'Aldo'});supervisor.clear(lane('aldo','global'));assert.equal(supervisor.tasks.get(lane('aldo','Aldo')).context.thread,'Aldo');

@@ -9,7 +9,7 @@ function native(method,params={}){return new Promise((resolve,reject)=>{
  const id=crypto.randomUUID(),timer=setTimeout(()=>{pending.delete(id);reject(Error('Native operation timeout: '+method));},180000);
  pending.set(id,{resolve,reject,timer});send({type:'native',id,method,params});
 });}
-const app=new EventEmitter();app.commandLine={hasSwitch:()=>true};app.getPath=k=>({userData:root,sessionData:root,appData:root,home:os.homedir(),downloads:path.join(os.homedir(),'Downloads'),temp:os.tmpdir()}[k]||root);app.setPath=()=>{};app.getVersion=()=> '0.2.0';app.whenReady=()=>Promise.resolve();app.quit=()=>{};
+const app=new EventEmitter();app.commandLine={hasSwitch:()=>true};app.getPath=k=>({userData:root,sessionData:root,appData:root,home:os.homedir(),downloads:path.join(os.homedir(),'Downloads'),temp:os.tmpdir()}[k]||root);app.setPath=()=>{};app.getVersion=()=> '0.3.0';app.whenReady=()=>Promise.resolve();app.quit=()=>{};
 const ipcMain={handle:(name,fn)=>handlers.set(name,fn)};
 let mainSender=null;
 function error(code,message){return Object.assign(Error(message),{code});}
@@ -99,6 +99,8 @@ const dialog={
 };
 const shell={openExternal:url=>native('external',{url})};
 const rl=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
+const handbackHandlers=new Set();
+function onBrowserHandback(fn){handbackHandlers.add(fn);}
 let shutdown=false;
 function stop(){if(shutdown)return;shutdown=true;app.emit('before-quit');setTimeout(()=>process.exit(0),350).unref();}
 rl.on('close',stop);
@@ -106,6 +108,7 @@ rl.on('line',async line=>{
  let v;try{v=JSON.parse(line)}catch{return}
  if(v.type==='native-reply'){const p=pending.get(v.id);if(!p)return;pending.delete(v.id);clearTimeout(p.timer);v.ok?p.resolve(v.value):p.reject(Error(v.error));return;}
  if(v.type==='browser-event'){for(const w of windows)if(w.id===v.id){w.webContents.debugger.emit('message',null,v.method,v.params);break;}return;}
+ if(v.type==='browser-handback'){for(const fn of handbackHandlers)try{fn(v.id)}catch{}return;}
  if(v.type==='window-hidden'){for(const w of windows)if(w.id===v.id){w.visible=false;break;}return;}
  if(v.type==='download-event'){const d=downloadPending.get(v.token);if(d){v.ok?d.resolve(v):d.reject(error('DOWNLOAD_FAILED','Unduhan tidak selesai atau melebihi batas.'));}return;}
  if(v.type==='shutdown'){stop();return;}
@@ -113,4 +116,4 @@ rl.on('line',async line=>{
  try{const fn=handlers.get(v.channel);if(!fn||!mainSender)throw Error('Unknown or unavailable engine operation');const value=await fn({sender:mainSender},...(Array.isArray(v.args)?v.args:[]));send({type:'reply',id:v.id,ok:true,value:value??null});}
  catch(e){send({type:'reply',id:v.id,ok:false,error:String(e.message||e)});}
 });
-module.exports={app,BrowserWindow,ipcMain,dialog,shell,session,native};
+module.exports={app,BrowserWindow,ipcMain,dialog,shell,session,native,onBrowserHandback};

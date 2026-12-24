@@ -21,7 +21,8 @@ members.forEach((m,i)=>{
  m.dmRoom=m.dmRoom||m.name;
 });
 const oldGroups=localStorage.getItem('kantor-groups');
-const groups=oldGroups?JSON.parse(oldGroups):[{id:'global',name:'Grup Kantor',all:true,memberIds:[]}];
+// Install baru: grup kosong, pengguna membuat grup dan memilih anggota sendiri.
+const groups=oldGroups?JSON.parse(oldGroups):[];
 const saveGroups=()=>localStorage.setItem('kantor-groups',JSON.stringify(groups));
 const groupOf=key=>groups.find(g=>g.id===key);
 const membersFor=key=>{const g=groupOf(key);return g?members.filter(m=>g.all||g.memberIds.includes(m.accountId)):members.filter(m=>m.dmRoom===key);};
@@ -77,9 +78,24 @@ function historyError(err,key=thread){
  if(thread===key)renderMessages();
 }
 function persistMessage(key,msg){
+ // Upsert by historyId: kartu Browser diperbarui di tempat (status akhir
+ // Selesai/Diambil alih pemilik tetap tersimpan), bukan menumpuk duplikat
+ // dan bukan hilang saat aplikasi ditutup-dibuka.
+ const snapshot=JSON.parse(JSON.stringify(msg));
  historyOpen().then(db=>new Promise((resolve,reject)=>{
-  const tx=db.transaction('messages','readwrite');tx.objectStore('messages').add({room:key,message:msg});
+  const tx=db.transaction('messages','readwrite'),store=tx.objectStore('messages');
   tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Penyimpanan dibatalkan.'));
+  if(!snapshot.historyId){store.add({room:key,message:snapshot});return;}
+  const req=store.index('room').openCursor(IDBKeyRange.only(key));
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const cursor=req.result;
+   if(cursor){
+    if(cursor.value?.message?.historyId===snapshot.historyId){cursor.update({room:key,message:snapshot});return;}
+    cursor.continue();return;
+   }
+   store.add({room:key,message:snapshot});
+  };
  })).catch(err=>historyError(err,key));
 }
 async function restoreHistory(){
@@ -252,7 +268,7 @@ function renderMessages() {
   const box = $('msgs');
 box.innerHTML = (threads[thread] || []).map(bubbleHtml).join('')
     + (typingState[thread] || []).filter((m,i,list)=>list.findIndex(x=>x.name===m.name&&x.stage!=='queued')>=0?i===list.findIndex(x=>x.name===m.name&&x.stage!=='queued'):i===list.findIndex(x=>x.name===m.name)).map((m) =>
-      `<div class="msg typing">${avatarHtml(m, 34)}<div class="bub"><span class="dots"><i></i><i></i><i></i></span> ${esc(m.name)} ${esc(({queued:'menunggu giliran…',ready:'sedang mengetik…',generating:'sedang mengetik…',media:'sedang membuat media…',verifying:'sedang mengetik…',downloading:'sedang membuat media…'})[m.stage]||'sedang mengetik…')}</div></div>`).join('');
+      `<div class="msg typing">${avatarHtml(m, 34)}<div class="bub"><span class="dots"><i></i><i></i><i></i></span> ${esc(m.name)} ${esc(m.statusText||({queued:'menunggu giliran…',ready:'sedang mengetik…',generating:'sedang mengetik…',media:'sedang membuat media…',verifying:'sedang mengetik…',downloading:'sedang membuat media…'})[m.stage]||'sedang mengetik…')}</div></div>`).join('');
   box.scrollTop = box.scrollHeight;
   box.querySelectorAll('.code-copy').forEach((b) => {
     b.addEventListener('click', () => { navigator.clipboard.writeText(b.dataset.code); b.textContent = '✓ Tersalin'; });
@@ -302,7 +318,17 @@ const endedTyping=new Set();
 function endTyping(room,name,jobId){if(jobId){endedTyping.add(jobId);if(endedTyping.size>5000)endedTyping.delete(endedTyping.values().next().value);}typingState[room]=(typingState[room]||[]).filter(m=>jobId?m.jobId!==jobId:m.name!==name);}
 const stillTyping=name=>Object.values(typingState).some(list=>list.some(x=>x.name===name));
 function displayReply(key, reply) {
-  if (!reply || (reply.id && seenReplies.has(reply.id))) return;
+  if (!reply) return;
+  if(reply.kind==='browser-card'&&reply.browser){
+    const list=threads[key]=threads[key]||[];
+    let existing=list.find(m=>m.historyId===reply.id);
+    if(existing){existing.browser=reply.browser;existing.name=reply.name;}
+    else{existing={name:reply.name,text:'',at:nowTime(),historyId:reply.id,browser:reply.browser};list.push(existing);}
+    persistMessage(key,existing);
+    if(thread===key)renderMessages();
+    return;
+  }
+  if (reply.id && seenReplies.has(reply.id)) return;
   if(reply.jobId)endTyping(key,reply.name,reply.jobId);
   if (reply.id) {
     seenReplies.add(reply.id);
@@ -317,6 +343,17 @@ function displayReply(key, reply) {
       else {member.task='Perlu diperiksa: '+(reply.error||'Komunikasi gagal');if(reply.needsLogin){member.connected=false;saveMembers();}}
     }
   }
+  if(!reply.ok&&reply.code==='CONTEXT_MISMATCH'){
+    // Pemulihan riwayat adalah urusan internal SYNERA: tampil sebagai
+    // status proses anggota, bukan gelembung SYNERA Sistem.
+    if(member){
+      const jobId='context-sync-'+member.name;
+      typingState[key]=[...(typingState[key]||[]).filter(x=>x.jobId!==jobId),{...member,stage:'work',jobId,statusText:member.name+' menyinkronkan riwayat chat…',at:Date.now()}];
+      setTimeout(()=>{endTyping(key,member.name,jobId);member.status=stillTyping(member.name)?'Bekerja':'Standby';renderMembers();renderThreadList();if(thread===key)renderMessages();},4000);
+    }
+    renderMembers();renderThreadList();if(thread===key)renderMessages();
+    return;
+  }
   if(reply.ok && (reply.text || (reply.images||[]).length || (reply.files||[]).length || (reply.warnings||[]).length)) {
     pushMessage(key,{name:reply.name,text:reply.text||'',at:nowTime(),image:reply.images?.[0],files:reply.files||[],warnings:reply.warnings||[]});
   } else {
@@ -326,19 +363,22 @@ function displayReply(key, reply) {
   if(thread===key) renderMessages();
 }
 if(window.kantor?.onChatTyping) {
-  window.kantor.onChatTyping(({thread:t,name,stage='ready',jobId})=>{
+  window.kantor.onChatTyping(({thread:t,name,stage='ready',jobId,statusText})=>{
     const m=members.find(x=>x.name===name);
     if(!m||!roomKeys().includes(t))return;
     if(stage==='done'){endTyping(t,name,jobId);m.status=stillTyping(name)?'Bekerja':'Standby';renderMembers();renderThreadList();if(thread===t)renderMessages();return;}
     if(jobId&&(seenReplies.has(jobId)||endedTyping.has(jobId)))return;
     const current=(typingState[t]||[]).find(x=>jobId?x.jobId===jobId:x.name===name);
     if(stage==='queued'&&current&&current.stage!=='queued')return;
-    typingState[t]=[...(typingState[t]||[]).filter(x=>jobId?x.jobId!==jobId:x.name!==name),{...m,stage,jobId}];
+    typingState[t]=[...(typingState[t]||[]).filter(x=>jobId?x.jobId!==jobId:x.name!==name),{...m,stage,jobId,statusText:statusText||null,at:Date.now()}];
     m.status='Bekerja';renderMembers();renderThreadList();
     if(thread===t) renderMessages();
   });
 }
-if(window.kantor?.onChatReply) {
+// typing expiry: a status line only lives while work is really running;
+ // stale entries (finished/blocked/error without a done event) disappear.
+ setInterval(()=>{let changed=false;for(const t of Object.keys(typingState)){const before=typingState[t].length;typingState[t]=typingState[t].filter(x=>Date.now()-(x.at||0)<120000);if(typingState[t].length!==before)changed=true;}if(changed){for(const m of members)m.status=stillTyping(m.name)?'Bekerja':'Standby';renderMembers();renderThreadList();renderMessages();}},10000);
+ if(window.kantor?.onChatReply) {
   window.kantor.onChatReply(({thread:t,reply})=>displayReply(t,reply));
 }
 async function sendReal(text,key,files=[]) {
@@ -351,7 +391,10 @@ async function sendReal(text,key,files=[]) {
       text,thread:key,fileIds:files.map(f=>f.id),members:membersFor(key).map(memberPayload),
     });
     for(const r of res.replies||[]) displayReply(key,r);
-    if(!(res.replies||[]).length) {
+    if(!(res.replies||[]).length&&res.ok&&(res.targets||[]).length) {
+      // Pekerjaan proyek berjalan: proses tampil sebagai status hidup
+      // per anggota, bukan gelembung SYNERA Sistem.
+    }else if(!(res.replies||[]).length) {
       hint.hidden=false; hint.textContent=res.error||'Tidak ada anggota penerima.';
       displayReply(key,{ok:false,error:hint.textContent});
     }
@@ -547,7 +590,7 @@ function openGroupModal(g=null){
  editingGroup=g;const box=$('group-member-list');box.replaceChildren();
  $('group-modal-title').textContent=g?'Pengaturan Grup':'Buat Grup';
  $('group-name').value=g?.name||'';$('group-delete').hidden=!g;$('group-error').textContent='';
- for(const m of members){const label=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.value=m.accountId;cb.checked=!g||g.all||g.memberIds.includes(m.accountId);
+ for(const m of members){const label=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.value=m.accountId;cb.checked=!!g&&(g.all||g.memberIds.includes(m.accountId));
   label.append(cb,document.createTextNode(m.name+' · '+m.role));box.append(label);}
  $('group-modal').hidden=false;$('group-name').focus();
 }
@@ -660,15 +703,10 @@ $('save-file-btn').onclick=async()=>{
  const r=await window.kantor.writeFile(f.path,$('editor').value,f.room);if(epoch===roomEpoch&&currentFile===f)$('editor-file').textContent=f.path+(r.ok?' — tersimpan ✓':' — gagal: '+r.error);
 };
 
-$('terminal-form').addEventListener('submit',async e=>{
- e.preventDefault();const room=workspaceRoom,epoch=roomEpoch,input=$('terminal-input'),cmd=input.value.trim();if(!room||!cmd)return;input.value='';
- const res=await window.kantor.startTerminal(cmd,room);if(!res.ok&&epoch===roomEpoch)$('terminal-out').textContent+='\n'+res.error+'\n';
-});
 if(window.kantor?.onTerminalOutput)window.kantor.onTerminalOutput(({room,text})=>{
  if(room!==workspaceRoom)return;const out=$('terminal-out');out.textContent=(out.textContent+text).slice(-150000);out.scrollTop=out.scrollHeight;
 });
 $('terminal-stop').onclick=()=>window.kantor?.stopTerminal(workspaceRoom);
-$('terminal-stdin').onclick=async()=>{const room=workspaceRoom,epoch=roomEpoch,inp=$('terminal-input');if(await window.kantor?.terminalInput(inp.value,room)&&epoch===roomEpoch)inp.value='';};
 function renderWork(j){
  const labels={running:'Bekerja',paused:'Dijeda',blocked:'Perlu tindakan',completed:'Terverifikasi',cancelled:'Dibatalkan'};
  $('work-badge').textContent=j?labels[j.status]||j.status:'Siap';
@@ -901,7 +939,7 @@ loadGitHost();
 const getMember=id=>members.find(m=>m.accountId===id||m.dmRoom===id);
 void restoreHistory();
 window.syneraEngine={
- syncDmContext:(id,room,claimToken)=>window.kantor.dmContext({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,claimToken}),
+ syncDmContext:(id,room,claimToken,poll)=>window.kantor.dmContext({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,claimToken,poll}),
  sendNativeProject:(id,room,text)=>window.kantor.dmSend({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,text}),
  nativeDm:(id,room,rect,projectMode)=>id?window.kantor.dmView({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,rect,projectMode}):window.kantor.dmView(null), snapshot:()=>({members,groups,thread,threads,typingState,quotaCache,quotaPending:[...quotaPending],quotaAttempts:[...quotaAttempts],roomJobs:[...roomJobs.entries()],roomRoots:[...roomRoots.entries()],workspaceRoom,terminal:$('terminal-out').textContent,gitBranch:$('git-branch').textContent,gitRemote:$('git-remote').textContent,gitHostStatus,gitHostMeta,draftFiles:[...draftFiles.entries()],workDraft:draftSnapshot()}),
  getMember,richText,mediaHtml,fileSize,
@@ -922,9 +960,7 @@ window.syneraEngine={
  async startWork(d){applyDraft(d);const room=workspaceRoom; const roster=membersFor(room).filter(m=>m.connected);if(!d.task.trim())throw Error('Isi tugas proyek.');if(!confirm('Mulai kerja otomatis di '+roomLabel(room)+'? Isi file yang dibaca dikirim ke layanan AI anggota. Script berjalan dengan hak pengguna PC. Gunakan proyek tepercaya.'))return;workDrafts.set(room,d);return workCall('workStart',{...d,members:roster.map(memberPayload)},room);},
  workAction(method){return workCall(method);},
  clearTerminal(){ $('terminal-out').textContent=''; },
- async terminalRun(text){if(!workspaceRoom)throw Error('Pilih ruang dahulu');const r=await window.kantor.startTerminal(text,workspaceRoom);if(!r.ok)throw Error(r.error);},
  stopTerminal:()=>window.kantor.stopTerminal(workspaceRoom),
- terminalInput:text=>window.kantor.terminalInput(text,workspaceRoom),
  async refreshRooms(){await Promise.all(roomKeys().map(async r=>{try{const s=await window.kantor.workStatus(r);if(s.ok){roomRoots.set(r,s.root);roomJobs.set(r,s.job);}}catch{}}));},
  setDraft(key,d){textDrafts.set(key,d)},
 };

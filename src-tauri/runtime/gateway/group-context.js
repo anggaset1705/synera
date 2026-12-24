@@ -6,13 +6,14 @@ const draft=s=>String(s?.composerText||'').trim();
 const safe=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!s.pendingAttachment;
 function startRoute(service,value){try{const u=new URL(value),v=new URL(START[service]);return u.origin===v.origin&&u.pathname.replace(/\/$/,'')===v.pathname.replace(/\/$/,'');}catch{return false;}}
 function protectedRoute(c,s,dm){const url=conversationUrl(c.service,s?.pageKey);return c.registry.foreign(c.service,s?.pageKey,c.key)||!!(url&&url===dm());}
-async function prepareGroupContext(session,adapter,ready,{dm=()=>null,wait=delay,log=()=>{},polls=16}={}){
+async function prepareGroupContext(session,adapter,ready,{dm=()=>null,wait=delay,log=()=>{},polls=16,allowAutomationDraft=false}={}){
  const c=session.roomContext;if(!c)throw contextError('Sesi grup belum tersedia.');
  if(!/^[^|]+\|(?:chat-(?:global|grp-[a-f0-9]{32})|task-(?:global|grp-[a-f0-9]{32})-[a-z0-9-]+)$/.test(c.key))throw contextError('Identitas ruang grup tidak valid.');
  if(session.transportState?.uncertain)throw Object.assign(Error('Pesan sebelumnya belum terkonfirmasi. Tidak dikirim ulang.'),{code:'SEND_UNCONFIRMED'});
  // A mapped route is usable only when both the URL and stored fingerprint match.
  const mapped=c.registry.get(c.key,c.service),expected=c.lastMark||mapped?.mark;
- const matched=s=>safe(s)&&!draft(s)&&!!mapped&&!!expected&&conversationUrl(c.service,s.pageKey)===mapped.url&&fingerprint(s)===expected&&!protectedRoute(c,s,dm);
+ const automationDraft=s=>!!(allowAutomationDraft&&(s?.ownedDraft||/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER)/.test(draft(s))||(draft(s).includes('LOCAL EXECUTOR')&&draft(s).includes('tool_calls'))));
+ const matched=s=>safe(s)&&(!draft(s)||automationDraft(s))&&!!mapped&&!!expected&&conversationUrl(c.service,s.pageKey)===mapped.url&&fingerprint(s)===expected&&!protectedRoute(c,s,dm);
  const fresh=s=>blank(s)&&startRoute(c.service,s.pageKey)&&!protectedRoute(c,s,dm);
  async function stable(test,first,limit=polls){
   let s=first,n=0;
@@ -24,8 +25,21 @@ async function prepareGroupContext(session,adapter,ready,{dm=()=>null,wait=delay
   return null;
  }
  const bind=(s,newThread=false)=>{c.started=true;c.restored=!newThread&&!!mapped;c.lastPage=s.pageKey;c.lastMark=newThread?null:expected;return s;};
+ const settleFresh=async result=>{
+  // Claude restores a global unsent draft asynchronously, seconds after a
+  // fresh page first reads blank. Wait, archive that exact draft, clear it,
+  // and re-verify blank before the baseline check rejects the send.
+  await wait(1400);
+  let after=await adapter.readReply(session);
+  if(safe(after)&&startRoute(c.service,after.pageKey)&&!protectedRoute(c,after,dm)&&draft(after)&&!automationDraft(after)&&blank({...after,composerText:''})&&adapter.clearArchivedGroupDraft){
+   c.registry.archiveGroup(c.key,c.service,after);
+   const removed=await adapter.clearArchivedGroupDraft(session,{pageKey:after.pageKey,text:after.composerText});
+   if(removed){const clean=await stable(fresh,await adapter.readReply(session),8);if(clean)return clean;}
+  }
+  return blank(after)&&startRoute(c.service,after.pageKey)?after:result;
+ };
  if(matched(ready)){const result=await stable(matched,ready,4);if(result)return bind(result);}
- if(!mapped&&fresh(ready)){const result=await stable(fresh,ready,4);if(result)return bind(result,true);}
+ if(!mapped&&fresh(ready)){const result=await stable(fresh,ready,4);if(result)return bind(await settleFresh(result),true);}
  // Re-read immediately before navigation. Never move an in-flight turn or attachment.
  ready=await adapter.readReply(session);
  if(!safe(ready))throw contextError('Halaman grup masih aktif atau ada lampiran belum dikirim. Tidak ada pesan baru yang dikirim.');
@@ -66,10 +80,18 @@ async function prepareGroupContext(session,adapter,ready,{dm=()=>null,wait=delay
  if(mapped)c.registry.clear(c.key);
  if(session.transportState)session.transportState.draftPending=false;
  log('group context '+c.service+' fresh=true archived='+String(!!saved));
- return bind(result,true);
+ return bind(await settleFresh(result),true);
 }
-function assertGroupBaseline(session,before,dm=()=>null){
+function assertGroupBaseline(session,before,dm=()=>null,opts={}){
  const c=session.roomContext;
- if(!safe(before)||draft(before)||protectedRoute(c,before,dm)||before.pageKey!==c.lastPage||(c.lastMark&&fingerprint(before)!==c.lastMark)||(!c.lastMark&&!blank(before)))throw contextError('Halaman grup berubah sebelum pengiriman. Pesan belum dikirim.');
+ // A leftover SYNERA automation prompt in the composer (a rejected fill
+ // being retried) is not a manual draft or a page change; page, history
+ // fingerprint, and foreign-route checks below still apply in full.
+ const automationDraft=!!(opts.allowAutomationDraft&&(before?.ownedDraft||/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER)/.test(draft(before))||(draft(before).includes('LOCAL EXECUTOR')&&draft(before).includes('tool_calls'))));
+ const checks={safe:safe(before),draft:!!draft(before),automationDraft,protected:protectedRoute(c,before,dm),page:before.pageKey===c.lastPage,mark:!c.lastMark||fingerprint(before)===c.lastMark,blank:!!c.lastMark||blank(automationDraft?{...before,composerText:''}:before)};
+ if(!checks.safe||(checks.draft&&!automationDraft)||checks.protected||!checks.page||!checks.mark||!checks.blank){
+  global.__kantorLog?.('group baseline mismatch '+c.service+' '+JSON.stringify(checks));
+  throw contextError('Halaman grup berubah sebelum pengiriman. Pesan belum dikirim.');
+ }
 }
 module.exports={prepareGroupContext,assertGroupBaseline,startRoute,protectedRoute};

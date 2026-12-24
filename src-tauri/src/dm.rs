@@ -66,7 +66,7 @@ pub async fn native_dm(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
    let(position,size)=rectangle(&app,&p["rect"])?;
    let profile=b.root.join("profiles").join(format!("member-{id}"));std::fs::create_dir_all(&profile).map_err(|e|e.to_string())?;
    let progress=Arc::new(AtomicU64::new(0));let dl=progress.clone();
-   let nav_service=service.clone();let popup_service=service.clone();let popup_app=app.clone();let popup_parent=label.clone();
+   let nav_service=service.clone();let popup_service=service.clone();let popup_profile=profile.clone();let popup_app=app.clone();let popup_parent=label.clone();
    let builder=WebviewBuilder::new(&label,WebviewUrl::External("about:blank".parse().unwrap()))
       .data_directory(profile).focused(false)
       .on_navigation(move|u|nav_allowed(&nav_service,u))
@@ -75,7 +75,7 @@ pub async fn native_dm(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
         let provider=popup_service.clone();let pop_label=format!("native-dm-popup-{}",POPUP.fetch_add(1,Ordering::Relaxed));
         let title=match provider.as_str(){"muse"=>"Muse","gemini"=>"Gemini","chatgpt"=>"ChatGPT","claude"=>"Claude",_=>"AI"};
         match WebviewWindowBuilder::new(&popup_app,pop_label,WebviewUrl::External("about:blank".parse().unwrap()))
-          .window_features(features).title(title).inner_size(780.,760.)
+          .window_features(features).title(title).inner_size(780.,760.).data_directory(popup_profile.clone())
           .on_navigation(move|u|nav_allowed(&provider,u))
           .on_new_window(|_,_|NewWindowResponse::Deny)
           .on_download(|_,e|match e{DownloadEvent::Requested{url,..}=>download_allowed(&url),_=>true}).build(){

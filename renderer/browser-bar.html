@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Browser SYNERA</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden}
+  body{display:flex;align-items:center;gap:8px;padding:6px 10px;
+    font:13px/1.35 system-ui,"Segoe UI",sans-serif;
+    background:#eef3fa;color:#17324f;border-bottom:1px solid #c9d8ec}
+  .brand{font-weight:700;white-space:nowrap;color:#123a63}
+  .addr{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    background:#fff;border:1px solid #c9d8ec;border-radius:999px;padding:6px 14px;color:#33506f}
+  a.btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;
+    border-radius:50%;background:#fff;border:1px solid #c9d8ec;color:#123a63;
+    text-decoration:none;font-size:16px;line-height:1}
+  a.btn:hover{background:#dce9f8}
+  a.btn.wide{width:auto;padding:0 14px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap;background:#123a63;color:#fff;border-color:#123a63}
+  a.btn.wide:hover{background:#1b4f84}
+  @media (prefers-color-scheme:dark){
+    body{background:#101c2b;color:#dbe7f5;border-bottom-color:#26415f}
+    .brand{color:#9fc4ee}
+    .addr{background:#182a40;border-color:#26415f;color:#c4d8ee}
+    a.btn{background:#182a40;border-color:#26415f;color:#c4d8ee}
+    a.btn:hover{background:#213954}
+  }
+</style>
+</head>
+<body>
+  <span class="brand">Browser SYNERA</span>
+  <a class="btn" href="synera-bar:back" title="Kembali" aria-label="Kembali">&#8592;</a>
+  <a class="btn" href="synera-bar:forward" title="Maju" aria-label="Maju">&#8594;</a>
+  <a class="btn" href="synera-bar:reload" title="Muat ulang" aria-label="Muat ulang">&#8635;</a>
+  <div class="addr" id="addr">Memuat…</div>
+  <a class="btn wide" href="synera-bar:handback" title="Kembalikan ke anggota / Hand back to member">Kembalikan ke anggota</a>
+</body>
+</html>

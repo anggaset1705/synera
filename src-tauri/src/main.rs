@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::{collections::HashMap, io::{BufRead, BufReader, Write}, path::{Path,PathBuf}, process::{Child,ChildStdin,Command,Stdio}, sync::{Arc,Mutex}, time::Duration};
 use serde_json::{json,Value};
-use tauri::{AppHandle,Emitter,Manager,WebviewWindow,WebviewWindowBuilder,WebviewUrl,WindowEvent};
+use tauri::{AppHandle,Emitter,LogicalPosition,LogicalSize,Manager,Position,Rect,Size,WebviewBuilder,WebviewWindow,WebviewWindowBuilder,WebviewUrl,WindowBuilder,WindowEvent};
 use tokio::sync::oneshot;
 use base64::{Engine,engine::general_purpose::STANDARD};
 use tauri_plugin_dialog::DialogExt;
@@ -26,6 +26,21 @@ fn num(v:&Value,k:&str,d:u64)->u64{v[k].as_u64().unwrap_or(d)}
 fn valid_label(s:&str)->bool{ s.starts_with("agent-")&&s.len()<100&&s.chars().all(|c|c.is_ascii_alphanumeric()||c=='-') }
 fn valid_profile(s:&str)->bool{ !s.is_empty()&&s.len()<160&&s.chars().all(|c|c.is_ascii_alphanumeric()||c=='-') }
 fn win(app:&AppHandle,v:&Value)->Result<WebviewWindow,String>{let id=text(v,"id")?;if !valid_label(id){return Err("Invalid account window".into())}app.get_webview_window(id).ok_or("Browser window closed".into())}
+// Browser SYNERA: satu Window berisi dua webview anak — bilah alamat
+// (label <id>-bar) sebagai baris tetap di atas, halaman (label <id>) di
+// bawahnya. Bilah tidak pernah menimpa konten halaman.
+const BROWSER_BAR_H:f64=46.0;
+fn browser_window(app:&AppHandle,id:&str)->Option<tauri::Window>{app.get_window(&format!("{id}-win"))}
+fn layout_browser(app:&AppHandle,id:&str){
+ if let Some(w)=browser_window(app,id){
+  if let Ok(size)=w.inner_size(){
+   let scale=w.scale_factor().unwrap_or(1.0);
+   let width=size.width as f64/scale;let height=size.height as f64/scale;
+   if let Some(bar)=app.get_webview(&format!("{id}-bar")){let _=bar.set_bounds(Rect{position:Position::Logical(LogicalPosition::new(0.0,0.0)),size:Size::Logical(LogicalSize::new(width,BROWSER_BAR_H))});}
+   if let Some(page)=app.get_webview(id){let _=page.set_bounds(Rect{position:Position::Logical(LogicalPosition::new(0.0,BROWSER_BAR_H)),size:Size::Logical(LogicalSize::new(width,(height-BROWSER_BAR_H).max(50.0)))});}
+  }
+ }
+}
 async fn cdp(w:WebviewWindow,method:String,params:Value)->Reply{cdp_webview(w.as_ref().clone(),method,params).await} async fn cdp_webview(w:tauri::Webview,method:String,params:Value)->Reply{
  let (tx,rx)=oneshot::channel(); let slot=Arc::new(Mutex::new(Some(tx)));
  let p=params.to_string(); let s=slot.clone();
@@ -162,7 +177,7 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
   let dir=b.root.join("profiles").join(profile);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
   let u=tauri::Url::parse(url).map_err(|e|e.to_string())?;
   let download_bridge=b.clone();let download_id=id.clone();
-  let auth_popup=p["authPopup"].as_bool().unwrap_or(false);let popup_app=app.clone();let parent_id=id.clone();let popup_seq=Arc::new(std::sync::atomic::AtomicU64::new(0));
+  let auth_popup=p["authPopup"].as_bool().unwrap_or(false);let popup_app=app.clone();let popup_dir=dir.clone();let parent_id=id.clone();let popup_seq=Arc::new(std::sync::atomic::AtomicU64::new(0));
   let w=WebviewWindowBuilder::new(&app,&id,WebviewUrl::External(tauri::Url::parse("about:blank").unwrap()))
    .on_download(move |_view,event|{
     use tauri::webview::DownloadEvent;
@@ -190,12 +205,12 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
    .on_new_window(move |url,features|{
       use tauri::webview::NewWindowResponse;
       if !auth_popup{return NewWindowResponse::Allow}
-      let allowed=|u:&tauri::Url| u.as_str()=="about:blank" || (u.scheme()=="https"&&u.port().is_none()&&u.username().is_empty()&&u.password().is_none()&&matches!(u.host_str(),Some("claude.ai"|"accounts.google.com"|"appleid.apple.com")));
+      let allowed=|u:&tauri::Url| u.as_str()=="about:blank" || (u.scheme()=="https"&&u.port().is_none()&&u.username().is_empty()&&u.password().is_none()&&u.host_str().map(|h|h=="claude.ai"||h.ends_with(".claude.ai")||h=="anthropic.com"||h.ends_with(".anthropic.com")||h=="google.com"||h.ends_with(".google.com")||h=="appleid.apple.com").unwrap_or(false));
       if !allowed(&url)||!popup_app.get_webview_window(&parent_id).and_then(|w|w.is_visible().ok()).unwrap_or(false){return NewWindowResponse::Deny}
       let n=popup_seq.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
       let label=format!("oauth-{}-{}",parent_id,n);
       match WebviewWindowBuilder::new(&popup_app,label,WebviewUrl::External("about:blank".parse().unwrap()))
-        .window_features(features).title("Login Claude").inner_size(520.0,740.0)
+        .window_features(features).title("Login Claude").inner_size(520.0,740.0).data_directory(popup_dir.clone())
         .on_navigation(allowed).on_new_window(|_,_|NewWindowResponse::Deny)
         .on_download(|_,_|false).build(){
         Ok(window)=>NewWindowResponse::Create{window},
@@ -222,14 +237,70 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
  let id=text(&p,"id")?;let mut map=b.downloads.lock().unwrap();if let Some(d)=map.get_mut(id){if d.token==p["token"].as_str().unwrap_or(""){if d.claimed{d.cancelled=true;}else{map.remove(id);}}}
  Ok(json!(true))
  }
+ "browser-create"=>{
+  // Browser SYNERA: jendela terlihat pemilik, profil sendiri (bukan sesi
+  // layanan AI anggota). Bilah alamat adalah webview baris tetap di atas
+  // webview halaman, jadi halaman utuh tidak tertutup bilah.
+  let id=text(&p,"id")?.to_owned();
+  if !id.starts_with("agent-synera-browser-")||!valid_label(&id){return Err("Invalid SYNERA browser window".into())}
+  if browser_window(&app,&id).is_some(){return Ok(json!({"id":id}))}
+  let url=text(&p,"url")?;
+  let parsed=tauri::Url::parse(url).map_err(|e|e.to_string())?;
+  if !(url=="about:blank"||(matches!(parsed.scheme(),"http"|"https")&&parsed.host_str().is_some()&&parsed.username().is_empty()&&parsed.password().is_none())){return Err("Browser SYNERA hanya membuka http/https tanpa kredensial di URL".into())}
+  let dir=b.root.join("synera-browser").join(&id);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+  let window=WindowBuilder::new(&app,format!("{id}-win"))
+   .title(p["title"].as_str().unwrap_or("Browser SYNERA")).inner_size(1180.0,820.0)
+   .visible(true).skip_taskbar(false)
+   .build().map_err(|e|e.to_string())?;
+  let bar_app=app.clone();let bar_page=id.clone();let bar_bridge=b.clone();let bar_id=id.clone();
+  let bar=window.add_child(
+   WebviewBuilder::new(format!("{id}-bar"),WebviewUrl::App("browser-bar.html".into()))
+    .on_navigation(move|u|{
+     if u.scheme()=="synera-bar"{
+      if let Some(page)=bar_app.get_webview(&bar_page){
+       if u.path()=="handback"{let _=bar_bridge.send(json!({"type":"browser-handback","id":bar_id}));return false;}
+       let js=match u.path(){"back"=>"history.back()","forward"=>"history.forward()","reload"=>"location.reload()",_=>""};
+       if !js.is_empty(){let _=page.eval(js);}
+      }
+      return false;
+     }
+     true
+    }),
+   LogicalPosition::new(0.0,0.0),LogicalSize::new(1180.0,BROWSER_BAR_H)).map_err(|e|e.to_string())?;
+  let _=bar;
+  let page=window.add_child(
+   WebviewBuilder::new(&id,WebviewUrl::External(tauri::Url::parse("about:blank").unwrap()))
+    .data_directory(dir)
+    .on_navigation(|u|matches!(u.scheme(),"http"|"https")||u.as_str()=="about:blank")
+    .on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny)
+    .on_download(|_,_|false),
+   LogicalPosition::new(0.0,BROWSER_BAR_H),LogicalSize::new(1180.0,820.0-BROWSER_BAR_H)).map_err(|e|e.to_string())?;
+  if let Err(e)=set_webview_guards(&page,None).await{let _=window.destroy();return Err(e)}
+  layout_browser(&app,&id);
+  if url!="about:blank"{page.navigate(parsed).map_err(|e|e.to_string())?;}
+  let ww=window.clone();let resize_app=app.clone();let resize_id=id.clone();let close_id=id.clone();let close_bridge=b.clone();
+  window.on_window_event(move |event|match event{
+   WindowEvent::CloseRequested{api,..}=>{api.prevent_close();let _=ww.hide();let _=ww.set_skip_taskbar(true);let _=close_bridge.send(json!({"type":"window-hidden","id":close_id}));}
+   WindowEvent::Resized(_)=>layout_browser(&resize_app,&resize_id),
+   _=>{}
+  });
+  Ok(json!({"id":id}))
+ }
+ "browser-bar"=>{
+  let id=text(&p,"id")?;if !id.starts_with("agent-synera-browser-")||!valid_label(id){return Err("Invalid SYNERA browser window".into())}
+  let label=serde_json::to_string(text(&p,"text")?).unwrap_or_else(|_|"\"\"".into());
+  if let Some(bar)=app.get_webview(&format!("{id}-bar")){let _=bar.eval(format!("document.getElementById('addr').textContent={label}"));}
+  Ok(json!(true))
+ }
+ "browser-navigate"=>{let u=text(&p,"url")?;let parsed=tauri::Url::parse(u).map_err(|e|e.to_string())?;if !(matches!(parsed.scheme(),"http"|"https")&&parsed.host_str().is_some()&&parsed.username().is_empty()&&parsed.password().is_none()){return Err("Browser SYNERA hanya membuka http/https tanpa kredensial di URL".into())}let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){let _=w.set_skip_taskbar(false);let _=w.show();layout_browser(&app,&id);let page=app.get_webview(&id).ok_or("Browser window closed")?;page.navigate(parsed).map_err(|e|e.to_string())?;}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.navigate(parsed).map_err(|e|e.to_string())?;}Ok(json!(true))}
  "navigate"=>{let u=text(&p,"url")?;if !account_url(u){return Err("Invalid navigation URL".into())}win(&app,&p)?.navigate(tauri::Url::parse(u).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;Ok(json!(true))}
- "cdp"=>{cdp(win(&app,&p)?,text(&p,"method")?.to_owned(),p["params"].clone()).await}
- "url"=>Ok(json!(win(&app,&p)?.url().map_err(|e|e.to_string())?.as_str())),
+ "cdp"=>{let id=text(&p,"id")?.to_owned();if !valid_label(&id){return Err("Invalid account window".into())}match app.get_webview_window(&id){Some(w)=>cdp(w,text(&p,"method")?.to_owned(),p["params"].clone()).await,None=>{let page=app.get_webview(&id).ok_or("Browser window closed")?;cdp_webview(page,text(&p,"method")?.to_owned(),p["params"].clone()).await}}}
+ "url"=>{let id=text(&p,"id")?.to_owned();if !valid_label(&id){return Err("Invalid account window".into())}match app.get_webview_window(&id){Some(w)=>Ok(json!(w.url().map_err(|e|e.to_string())?.as_str())),None=>{let page=app.get_webview(&id).ok_or("Browser window closed")?;Ok(json!(page.url().map_err(|e|e.to_string())?.as_str()))}}}
  "focus-main"=>{if let Some(w)=app.get_webview_window("main"){let _=w.set_focus();}Ok(json!(true))}
- "title"=>{let title=text(&p,"title")?;if title.len()>150{return Err("Invalid title".into())}win(&app,&p)?.set_title(title).map_err(|e|e.to_string())?;Ok(json!(true))}
- "show"=>{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.set_focus().map_err(|e|e.to_string())?;Ok(json!(true))}
- "hide"=>{let w=win(&app,&p)?;w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);Ok(json!(true))}
- "destroy"=>{if let Ok(w)=win(&app,&p){w.destroy().map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "title"=>{let title=text(&p,"title")?;if title.len()>150{return Err("Invalid title".into())}let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.set_title(title).map_err(|e|e.to_string())?;}else{win(&app,&p)?.set_title(title).map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "show"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){let _=w.set_skip_taskbar(false);w.show().map_err(|e|e.to_string())?;let _=w.set_focus();layout_browser(&app,&id);}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.set_focus().map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "hide"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}else{let w=win(&app,&p)?;w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}Ok(json!(true))}
+ "destroy"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.destroy().map_err(|e|e.to_string())?;}else if let Ok(w)=win(&app,&p){w.destroy().map_err(|e|e.to_string())?;}Ok(json!(true))}
  "dialog"=>{let d=app.dialog().file().set_title(p["title"].as_str().unwrap_or("SYNERA"));
  let kind=p["kind"].as_str().unwrap_or("file");
  let paths=match kind{

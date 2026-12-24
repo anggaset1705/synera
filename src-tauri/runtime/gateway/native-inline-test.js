@@ -26,10 +26,10 @@ const {createAdapter}=require('./adapters'),{config}=require('./chat-transport')
   const event=(trusted,type='click',shift=false)=>({type,isTrusted:trusted,key:'Enter',shiftKey:shift,composedPath:()=>[type==='click'?button:composer],preventDefault(){prevented++;},stopImmediatePropagation(){stopped++;}});
   set('Sekarang proyek apa?');handlers.click(event(false));assert.equal(clicks,0);assert.equal(timers.length,0);assert.equal(get(),'Sekarang proyek apa?');
   handlers.keydown(event(true,'keydown',true));assert.equal(timers.length,0);
-  handlers.click(event(true));assert(get().startsWith('Sekarang proyek apa?'));assert(get().includes(binding.footer));assert.equal(prevented,1);assert.equal(stopped,1);assert.equal(clicks,0);assert.equal(timers.length,1);
-  timers.shift()();assert.equal(clicks,1);assert.equal(users.length,1);assert(users[0].innerText.includes(binding.footer));r=await adapter.watchNativeInput(session,token,binding);assert.equal(r.events.length,1);assert.equal(r.events[0].text,'Sekarang proyek apa?');assert.equal(r.events[0].marker,marker);
+  handlers.click(event(true));assert.equal(get(),'Sekarang proyek apa?');assert.equal(prevented,0);assert.equal(stopped,0);assert.equal(clicks,0);assert.equal(timers.length,0); // Tahap 4: kiriman user tidak diubah/dicegat
+  button.click();assert.equal(clicks,1);assert.equal(users.length,1);assert.equal(users[0].innerText,'Sekarang proyek apa?');r=await adapter.watchNativeInput(session,token,binding);assert.equal(r.events.length,1);assert.equal(r.events[0].text,'Sekarang proyek apa?');assert.equal(r.events[0].marker,null);
   await adapter.watchNativeInput(session,token,null);assert.equal(clicks,1);
   set('Buat file test.txt');handlers.keydown(event(true,'keydown'));assert.equal(get(),'Buat file test.txt');assert.equal(timers.length,0);button.click();r=await adapter.watchNativeInput(session,token,null);assert.equal(clicks,2);assert.equal(r.events[0].text,'Buat file test.txt');assert.equal(r.events[0].marker,null);
-  console.log('PASS '+service+': selection silent; trusted send combines context into single real user message; next chat unchanged');
+  console.log('PASS '+service+': selection silent; trusted send goes out exactly as typed, no context footer; next chat unchanged');
  }
 })().catch(e=>{console.error(e);process.exitCode=1});

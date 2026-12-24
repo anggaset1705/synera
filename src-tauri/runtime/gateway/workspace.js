@@ -24,13 +24,58 @@ function loopback(value){
  const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.username||u.password)throw Error('URL review harus localhost/127.0.0.1, tanpa kredensial.');
  return u.href;
 }
+// Provider replies (Gemini especially) often wrap the tool JSON in prose,
+// a code fence, smart quotes, or synonym fields. Extract the first balanced
+// JSON object that carries a status and normalize it instead of burning
+// review rounds on formatting. A present-but-wrong nonce is still rejected
+// (stale reply); a missing nonce is accepted because transport already
+// verified this is a fresh reply to the current prompt.
+const STATUS_ALIASES={continue:'continue',in_progress:'continue',working:'continue',ready:'ready',done:'ready',completed:'ready',complete:'ready',selesai:'ready',blocked:'blocked',stuck:'blocked',pass:'pass',passed:'pass',approved:'pass',approve:'pass',ok:'pass',lulus:'pass',revise:'revise',needs_revision:'revise',revision:'revise',changes_requested:'revise'};
+const OP_ALIASES={list:'list',list_files:'list',ls:'list',read:'read',read_file:'read',read_files:'read',cat:'read',write:'write',write_file:'write',create_file:'write',edit_file:'write',git_status:'git_status',git:'git_status',check:'check',run_check:'check',start_preview:'start_preview',preview:'start_preview',screenshot:'screenshot',browser_open:'browser_open',browser_navigate:'browser_navigate',browser_click:'browser_click',browser_type:'browser_type',browser_upload:'browser_upload',browser_read:'browser_read',shell:'shell',run_command:'shell',terminal:'shell'};
+function jsonCandidates(str){
+ const out=[];
+ for(let i=0;i<str.length&&out.length<8;i++){
+  if(str[i]!=='{')continue;
+  let depth=0,inStr=false,esc=false;
+  for(let j=i;j<str.length;j++){
+   const c=str[j];
+   if(inStr){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')inStr=false;continue;}
+   if(c==='"')inStr=true;
+   else if(c==='{')depth++;
+   else if(c==='}'){depth--;if(depth===0){out.push(str.slice(i,j+1));i=j;break;}}
+  }
+ }
+ return out;
+}
 function parseReply(text,nonce){
- const str=String(text||'').trim();
- const match=str.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
- const r=JSON.parse(match?match[1]:str);
- if(!r||r.nonce!==nonce||typeof r.report!=='string'||r.report.length>6000||!['continue','ready','blocked','pass','revise'].includes(r.status)||!Array.isArray(r.actions)||r.actions.length>5)throw Error('Format jawaban alat tidak valid.');
- for(const a of r.actions)if(!a||typeof a.op!=='string'||!['list','read','write','git_status','check','start_preview','screenshot','shell'].includes(a.op))throw Error('Aksi tidak dikenal.');
- return r;
+ const str=String(text||'').trim().replace(/[“”]/g,'"').replace(/[‘’]/g,"'");
+ let lastErr=null;
+ for(const candidate of jsonCandidates(str)){
+  let r;
+  try{r=JSON.parse(candidate);}catch(e){
+   try{r=JSON.parse(candidate.replace(/,\s*([}\]])/g,'$1'));}catch{lastErr=e;continue;}
+  }
+  if(!r||typeof r!=='object'||Array.isArray(r))continue;
+  const status=STATUS_ALIASES[String(r.status||r.state||r.result||'').trim().toLowerCase().replace(/[\s-]+/g,'_')];
+  if(!status)continue;
+  if(r.nonce!=null&&String(r.nonce)!==String(nonce))throw Error('Nonce jawaban alat tidak cocok (balasan lama).');
+  const report=String(r.report??r.summary??r.message??r.text??r.detail??'').slice(0,6000);
+  const rawActions=Array.isArray(r.actions)?r.actions:(Array.isArray(r.tool_calls)?r.tool_calls:[]);
+  const actions=[];
+  for(const a of rawActions.slice(0,5)){
+   if(!a||typeof a!=='object')continue;
+   const src=a.arguments&&typeof a.arguments==='object'?{...a.arguments}:a;
+   const op=OP_ALIASES[String(a.op||a.name||a.tool||src.op||'').trim().toLowerCase().replace(/[\s-]+/g,'_')];
+   if(!op)continue;
+   const action={...src,op};
+   if(action.path==null&&(src.file||src.filename||src.filepath))action.path=src.file||src.filename||src.filepath;
+   const need={read:['path'],write:['path','content','expectedHash'],check:['script'],start_preview:['script'],screenshot:['url'],browser_open:['url'],browser_navigate:['url'],browser_upload:['path'],browser_type:['selector','text'],shell:['command']}[op]||[];
+   for(const field of need)if(typeof action[field]!=='string'||(field!=='content'&&!action[field]))throw Error('Aksi '+op+' kekurangan field '+field+'.');
+   actions.push(action);
+  }
+  return {nonce:r.nonce??nonce,status,report,covered:Array.isArray(r.covered)?r.covered.filter(x=>typeof x==='string'):[],actions};
+ }
+ throw lastErr||Error('Format jawaban alat tidak valid.');
 }
 function command(bin,args,opts={}){
  return new Promise(resolve=>cp.execFile(bin,args,{cwd:opts.cwd,timeout:opts.timeout||600000,windowsHide:true,maxBuffer:1024*1024,env:opts.env||process.env},(e,out,err)=>resolve({ok:!e,code:e?e.code||'ERROR':0,stdout:redact(out),stderr:redact(err||e?.message)})));
@@ -90,4 +135,4 @@ class WorkspaceTools{
   });
  }
 }
-module.exports={WorkspaceTools,parseReply,relative,safePath,loopback,command,hash,redact};
+module.exports={WorkspaceTools,parseReply,relative,safePath,loopback,command,hash,redact,jsonCandidates};

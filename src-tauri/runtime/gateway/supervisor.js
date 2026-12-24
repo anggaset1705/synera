@@ -20,7 +20,15 @@ const fs = require('fs');
 const path = require('path');
 
 const TASK_WORDS = /(tugas|kerjakan|lanjutkan|implementasi|perbaiki|bangun|buat|P0\d|branch|commit|push|merge|deploy|uji|tes|review|laporan)/i;
-const FINAL_WORDS = /(SELESAI|standby|tidak ada tugas|menunggu penugasan|laporan akhir|tuntas resmi)/i;
+const FINAL_WORDS = /(✅\s*SELESAI|^\s*SELESAI\b|\b(tugas|pekerjaan|implementasi|fitur|deploy|laporan)(nya)?\s+(sudah\s+)?selesai\b|sudah selesai|telah selesai|standby|tidak ada tugas|menunggu penugasan|laporan akhir|tuntas resmi)/im;
+// Permintaan jawaban sekali jalan (mis. "tes ... balas singkat saja: OK")
+// bukan tugas rantai: sesudah dibalas tidak ada yang perlu diawasi.
+// Tanpa ini, kata "tes" mencatatnya sebagai tugas dan pengawas
+// mengingatkan anggota 10 menit sesudah balasan sudah tampil di grup.
+const ONE_SHOT_WORDS = /(balas|jawab|reply|respond)\b[^.\n]{0,30}\b(singkat|pendek|seperlunya|saja|ok)\b/i;
+// Balasan yang menyatakan pekerjaan masih berjalan tetap diawasi;
+// balasan biasa berarti anggota sudah melaporkan, pengawasan berakhir.
+const ONGOING_WORDS = /(sedang|masih (proses|dikerjakan|berjalan|pengerjaan)|dalam proses|proses pengerjaan|akan saya|saya kerjakan|lanjutkan|melanjutkan|berikutnya|menunggu|belum selesai|progress|on[- ]going)/i;
 
 const DEFAULTS = {
   idleMs: 10 * 60 * 1000,   // diam >10 menit -> suruh lanjut
@@ -41,6 +49,7 @@ class Supervisor {
   constructor(opts = {}) {
     this.file = opts.file || path.join(__dirname, 'task-watch.json');
     this.onNudge = opts.onNudge || (() => {});
+    this.onStuck = opts.onStuck || (() => {});
     this.isBusy = opts.isBusy || (() => false);
     this.now = opts.now || (() => Date.now());
     this.limits = Object.assign({}, DEFAULTS, opts.limits || {});
@@ -71,6 +80,12 @@ class Supervisor {
    */
   noteTaskSent(memberId, text, fromGateway = false, context = null) {
     if (!memberId || fromGateway) return false;
+    if (ONE_SHOT_WORDS.test(String(text || ''))) {
+      // Instruksi terakhir di jalur ini sekali jalan; tugas lama di jalur
+      // yang sama tidak lagi diawasi supaya tidak ada pengingat basi.
+      this.clear(memberId);
+      return false;
+    }
     if (!TASK_WORDS.test(String(text || ''))) return false;
     this.tasks.set(memberId, {
       task: String(text).slice(0, 300),
@@ -91,7 +106,13 @@ class Supervisor {
     const t = this.tasks.get(memberId);
     if (!t) return false;
     t.lastActivity = this.now();
-    if (FINAL_WORDS.test(String(text || ''))) {
+    const reply = String(text || '');
+    // Pengawasan berakhir bila laporan final/standby, tugasnya sekali
+    // jalan (termasuk tugas lama dari file persisten), atau balasan biasa
+    // yang tidak menyatakan pekerjaan masih berjalan. Anggota yang sudah
+    // membalas di grup/DM tidak diam di tengah jalan; mengingatkannya
+    // 10 menit kemudian hanya menimbulkan peringatan palsu.
+    if (FINAL_WORDS.test(reply) || ONE_SHOT_WORDS.test(t.task) || !ONGOING_WORDS.test(reply)) {
       this.tasks.delete(memberId);
       this.save();
       return true;
@@ -123,8 +144,9 @@ class Supervisor {
     for (const [id, t] of [...this.tasks.entries()]) {
       if (now - t.lastActivity < this.limits.idleMs) continue;
       if (t.nudges >= this.limits.maxNudges) {
-        // Berhenti mengingatkan supaya tidak jadi lingkaran; pemilik /
-        // koordinator yang turun tangan sesudah ini.
+        // Berhenti mengingatkan supaya tidak jadi lingkaran, tetapi
+        // laporkan titik macetnya secara terlihat, bukan diam.
+        try { this.onStuck(id, t); } catch { /* abaikan */ }
         this.tasks.delete(id);
         this.save();
         continue;
@@ -162,4 +184,4 @@ class Supervisor {
   }
 }
 
-module.exports = { Supervisor, TASK_WORDS, FINAL_WORDS, DEFAULTS };
+module.exports = { Supervisor, TASK_WORDS, FINAL_WORDS, ONE_SHOT_WORDS, ONGOING_WORDS, DEFAULTS };

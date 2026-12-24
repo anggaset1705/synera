@@ -12,14 +12,14 @@ const done=s=>({ok:true,text:JSON.stringify({status:'done',summary:s,actions:[]}
   const message='@semuanya buat tiga file frontend.txt, backend.txt dan apk.txt sesuai peran, lalu baca ulang dan review.';
   const choice=localIntent({text:message,root,roster,thread:'global',group:true});
   assert(choice?.kind==='work');assert.equal(choice.selected.length,4);
-  let active=0,commander=0,review=0;const order=[];
+  let active=0,maxActive=0,commander=0,review=0;const order=[];const spans={};
   const engine=new WorkSupervisor({file:path.join(dir,'group.job'),planGroup:true,run:async()=>({ok:false,stderr:'not git'}),workerEngine:async p=>{
-   assert.equal(++active,1,'only one worker may mutate the same workspace');order.push(p.member.name);
+   active++;maxActive=Math.max(maxActive,active);order.push(p.member.name);spans[p.member.name]={start:Date.now()};
    assert(p.task.includes(files[p.member.name]));assert(p.task.includes(message));
-   if(order.length>1)assert(p.context.includes('DONE '+order[order.length-2]));
+   
    let n=0;
    try{return await runAgent({...p,send:async()=>{n++;if(n===1)return tool('list_files',{path:'.'});if(n===2)return tool('write_file',{path:files[p.member.name],content:'QA '+p.member.service});if(n===3)return tool('read_file',{path:files[p.member.name]});return done('DONE '+p.member.name);}});}
-   finally{active--;}
+   finally{active--;spans[p.member.name].end=Date.now();}
   },send:async(m,prompt)=>{
    assert.equal(m.name,'Aldo');
    const nonce=prompt.match(/"nonce":"([^"]+)"/)[1];
@@ -31,12 +31,12 @@ const done=s=>({ok:true,text:JSON.stringify({status:'done',summary:s,actions:[]}
   await engine.start({root,task:choice.intent.task,mode:'files',members:choice.selected,solo:false});
   for(let i=0;i<1200&&engine.running;i++)await new Promise(r=>setTimeout(r,25));
   assert.equal(engine.job.status,'completed',JSON.stringify(engine.job));
-  assert.equal(commander,1);assert(review>=2);assert.deepEqual(order,['Soukle','Roland','Baskara']);
+  assert.equal(commander,1);assert(review>=2);assert.deepEqual([...order].sort(),['Baskara','Roland','Soukle']);assert(maxActive>=2,'pekerja harus barengan/paralel, maxActive='+maxActive);assert(engine.job.workers.every(w=>w.startedAt&&w.finishedAt));
   for(const m of roster.slice(0,3))assert.equal(fs.readFileSync(path.join(root,files[m.name]),'utf8'),'QA '+m.service);
   assert.equal(engine.job.plan.source,'commander');assert.equal(engine.job.checks.length,3);assert(engine.job.checks.every(x=>x.ok));
   assert.equal(engine.job.evidence.filter(x=>x.reviewer&&x.op==='read'&&x.ok).length,3);
   assert.throws(()=>parsePlan(JSON.stringify({nonce:'x',assignments:[{member:'Foreign'}]}),engine.job,'x'));
-  console.log('PASS actual Rust four-member group: commander, three separate role assignments, serialized writes/readback, review read proof, hashes verified (simulated provider replies)');
+  console.log('PASS actual Rust four-member group: commander, three separate role assignments, parallel writes/readback, review read proof, hashes verified (simulated provider replies)');
   const reg=new ConversationRegistry(path.join(dir,'reg.json')),key='a-muse|task-test',url='https://muse.ai/thread/owned',foreign='https://muse.ai/thread/foreign',known={pageKey:url,userText:'verified',composer:true};reg.set(key,'muse',url,fingerprint(known));reg.set('a-muse|chat-other','muse',foreign,'foreign-mark');
   let navigated=0;
   const session={roomContext:{registry:reg,key,service:'muse',restored:true},transportState:{},page:{navigate:async u=>{assert.equal(u,url);navigated++;}}};

@@ -2,7 +2,7 @@
 // Menyediakan jendela aplikasi + IPC aman untuk renderer:
 // pilih folder proyek, baca daftar file, jalankan perintah terminal,
 // dan git status. Renderer tidak punya akses Node langsung.
-const { app, BrowserWindow, ipcMain, dialog, shell, native } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, native, onBrowserHandback } = require('electron');
 const {NativeDmManager}=require('./gateway/native-dm');
 const { checkForUpdate } = require('./gateway/updater');
 const path = require('path');
@@ -15,7 +15,7 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('sessionData', legacyData);
 }
 const { exec, execFile } = require('child_process');
-const { GitHost, PERMISSIONS, TOKEN_GUIDE, parseRemote } = require('./gateway/git-host');
+const { GitHost, parseRemote } = require('./gateway/git-host');
 
 // Token GitHub/Gitea disimpan di <userData>/data/credentials.json (mode 600).
 // Token tidak pernah dikirim ke renderer dan tidak pernah di-log.
@@ -162,13 +162,6 @@ ipcMain.handle('kantor:write-file', async (e, filePath, content,room='global') =
   }
 });
 
-// IPC: jalankan perintah terminal di folder proyek.
-ipcMain.handle('kantor:run-command', async (e, command,room='global') => {
-  if(!mainSender(e))return {ok:false,stderr:'Tidak diizinkan.'};
-  const cmd = String(command || '').trim();
-  if (!cmd) return { ok: false, code: 1, stdout: '', stderr: 'Perintah kosong' };
-  try{mutationGuard(room);const root=mustRoot(room);return runCommand(cmd,root);}catch(e){return {ok:false,stderr:e.message,code:1};}
-});
 
 // IPC: git status ringkas (branch + daftar perubahan).
 ipcMain.handle('kantor:git-status', async (e,room='global') => {
@@ -200,7 +193,7 @@ ipcMain.handle('kantor:git-commit',async(e,msg,push,room='global')=>{
 });
 
 // IPC: cek update dari rilis GitHub (hanya membaca, tidak memasang sendiri).
-ipcMain.handle('kantor:check-update', async () => ({available:false,current:'0.2.0-dev'}));
+ipcMain.handle('kantor:check-update', async () => ({available:false,current:'0.3.0'}));
 // IPC: buka tautan unduhan update di browser bawaan (hanya https).
 ipcMain.handle('kantor:open-external', async (_event, url) => {
   const u = String(url || '');
@@ -208,121 +201,6 @@ ipcMain.handle('kantor:open-external', async (_event, url) => {
   await shell.openExternal(u);
   return { ok: true };
 });
-
-// ---------- IPC GitHub / Gitea ----------
-// Semua handler mengembalikan { ok, ... } dan tidak pernah menyertakan token.
-
-// Status koneksi + daftar izin yang diminta (untuk ditampilkan terang di UI).
-ipcMain.handle('githost:status', async () => ({
-  ok: true,
-  status: getGitHost().status(),
-  permissions: PERMISSIONS,
-  tokenGuide: TOKEN_GUIDE,
-}));
-
-// Connect: validasi token ke API lalu simpan aman di PC pemilik.
-ipcMain.handle('githost:connect', async (_event, provider, token, baseUrl) => {
-  try {
-    const status = await getGitHost().connect(provider, { token, baseUrl });
-    return { ok: true, status };
-  } catch (err) {
-    return { ok: false, error: String(err.message || err) };
-  }
-});
-
-ipcMain.handle('githost:disconnect', async (_event, provider) => {
-  try {
-    return { ok: true, status: getGitHost().disconnect(provider) };
-  } catch (err) {
-    return { ok: false, error: String(err.message || err) };
-  }
-});
-
-ipcMain.handle('githost:list-repos', async (_event, provider) => {
-  try {
-    return { ok: true, repos: await getGitHost().listRepos(provider) };
-  } catch (err) {
-    return { ok: false, error: String(err.message || err), repos: [] };
-  }
-});
-
-// Buat repo private + git init folder proyek + remote origin + push pertama.
-// Remote yang disimpan bersih (tanpa token); push memakai URL terautentikasi
-// sekali pakai yang tidak disimpan di .git/config.
-ipcMain.handle('githost:create-repo', async (e, provider, name, description,room='global') => {
-  let locked=false;try {
-    if(!mainSender(e))throw Error('Tidak diizinkan.');
-    const projectDir=mustRoot(room);
-    if (!projectDir) {
-      return { ok: false, error: 'Pilih folder proyek dulu di layar Proyek.' };
-    }
-    mutationGuard(room);manualOps.add(roomKey(room));locked=true;
-    const existingOrigin=await runGit(['remote','get-url','origin'],projectDir);
-    if(existingOrigin.ok)return {ok:false,error:'Folder sudah memiliki remote origin. Kantor AI tidak akan menggantinya. Gunakan repo/folder baru atau kelola remote secara manual.'};
-    const repo = await getGitHost().createRepo(provider, { name, description });
-    const steps = [];
-
-    let res = await runGit(['rev-parse', '--is-inside-work-tree'], projectDir);
-    if (!res.ok) {
-      res = await runGit(['init', '-b', 'main'], projectDir);
-      if (!res.ok) res = await runGit(['init'], projectDir);
-      if (!res.ok) return { ok: false, error: 'git init gagal: ' + redact(res.stderr), repo: publicRepo(repo) };
-      steps.push('git init');
-    }
-
-    // Identitas commit lokal bila belum ada (hanya repo ini, bukan global).
-    const email = await runGit(['config', 'user.email'], projectDir);
-    if (!email.ok || !email.stdout.trim()) {
-      const username = getGitHost().status()[provider].username || 'kantor-ai';
-      await runGit(['config', 'user.name', username], projectDir);
-      await runGit(['config', 'user.email', username + '@kantor-ai.local'], projectDir);
-    }
-
-    const remote = await runGit(['remote', 'get-url', 'origin'], projectDir);
-    res = remote.ok
-      ? await runGit(['remote', 'set-url', 'origin', repo.cloneUrl], projectDir)
-      : await runGit(['remote', 'add', 'origin', repo.cloneUrl], projectDir);
-    if (!res.ok) return { ok: false, error: 'Pasang remote gagal: ' + redact(res.stderr), repo: publicRepo(repo) };
-    steps.push('remote origin → ' + repo.cloneUrl);
-
-    await runGit(['add', '-A'], projectDir);
-    const status = await runGit(['status', '--porcelain'], projectDir);
-    const head = await runGit(['rev-parse', '--verify', 'HEAD'], projectDir);
-    if (status.stdout.trim() || !head.ok) {
-      res = await runGit(['commit', '--allow-empty', '-m', 'commit awal dari Kantor AI'], projectDir);
-      if (!res.ok) return { ok: false, error: 'Commit awal gagal: ' + redact(res.stderr), repo: publicRepo(repo) };
-      steps.push('commit awal');
-    }
-
-    const branchRes = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], projectDir);
-    const branch = branchRes.ok && branchRes.stdout.trim() && branchRes.stdout.trim() !== 'HEAD'
-      ? branchRes.stdout.trim() : 'main';
-    res = await runGit(['push', '-u', repo.pushUrl, 'HEAD:' + branch], projectDir);
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: 'Repo private sudah dibuat, tetapi push pertama gagal: ' + redact(res.stderr).slice(0, 400),
-        repo: publicRepo(repo),
-      };
-    }
-    steps.push('push ke branch ' + branch);
-    return { ok: true, repo: publicRepo(repo), branch, steps };
-  } catch (err) {
-    return { ok: false, error: String(err.message || err) };
-  } finally {if(locked)manualOps.delete(roomKey(room));}
-});
-
-// Info repo yang aman untuk renderer (tanpa pushUrl bertoken).
-function publicRepo(repo) {
-  return {
-    name: repo.name,
-    fullName: repo.fullName,
-    private: repo.private,
-    htmlUrl: repo.htmlUrl,
-    cloneUrl: repo.cloneUrl,
-    defaultBranch: repo.defaultBranch,
-  };
-}
 
 // Owner/repo/provider dari remote origin folder proyek.
 async function currentRemote(projectDir) {
@@ -333,47 +211,6 @@ async function currentRemote(projectDir) {
   if (!parsed) throw new Error('Remote origin tidak terbaca: ' + remote.stdout.trim());
   return parsed;
 }
-
-// Buat PR dari branch saat ini (push branch dulu memakai token tersimpan).
-ipcMain.handle('githost:create-pr', async (e, title, base, body,room='global') => {
-  let locked=false;try {
-    if(!mainSender(e))throw Error('Tidak diizinkan.');
-    mutationGuard(room);manualOps.add(roomKey(room));locked=true;const projectDir=mustRoot(room);
-    const remote = await currentRemote(projectDir);
-    const branchRes = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], projectDir);
-    const head = branchRes.stdout.trim();
-    if (!head || head === 'HEAD') throw new Error('Branch saat ini tidak terbaca.');
-    const targetBase = String(base || 'main').trim() || 'main';
-    if (head === targetBase) {
-      throw new Error('Branch saat ini sama dengan branch tujuan (' + targetBase + '). Buat branch tugas dulu, mis. git checkout -b tugas-baru.');
-    }
-    const pushUrl = getGitHost().pushUrlFor(remote.provider, remote.cloneUrl);
-    const pushed = await runGit(['push', '-u', pushUrl, 'HEAD:' + head], projectDir);
-    if (!pushed.ok) throw new Error('Push branch ' + head + ' gagal: ' + redact(pushed.stderr).slice(0, 400));
-    const pr = await getGitHost().createPullRequest(remote.provider, {
-      owner: remote.owner, repo: remote.repo, title, head, base: targetBase, body,
-    });
-    return { ok: true, pr, provider: remote.provider };
-  } catch (err) {
-    return { ok: false, error: String(err.message || err) };
-  } finally {if(locked)manualOps.delete(roomKey(room));}
-});
-
-// Merge PR repo folder proyek saat ini. Merge tetap keputusan manusia:
-// UI meminta konfirmasi sebelum memanggil ini.
-ipcMain.handle('githost:merge-pr', async (e, number, method,room='global') => {
-  let locked=false;try {
-    if(!mainSender(e))throw Error('Tidak diizinkan.');
-    mutationGuard(room);manualOps.add(roomKey(room));locked=true;const projectDir=mustRoot(room);
-    const remote = await currentRemote(projectDir);
-    const result = await getGitHost().mergePullRequest(remote.provider, {
-      owner: remote.owner, repo: remote.repo, number, method,
-    });
-    return { ok: true, result, provider: remote.provider };
-  } catch (err) {
-    return { ok: false, error: String(err.message || err) };
-  } finally {if(locked)manualOps.delete(roomKey(room));}
-});
 
 // ---------- IPC browser akun anggota + chat sungguhan ----------
 const { ElectronBrowserManager } = require('./gateway/electron-manager');
@@ -451,7 +288,8 @@ function getNativeDms(){
     unified:true,contextFor:r=>projectDmContext(r.room),
     onTask:startNativeProject,
     onClaim:claimNativeThread,
-    onContext:state=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('dm:context-status',state);}
+    onContext:state=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('dm:context-status',state);},
+    onAnswer:(rec,text)=>publish(rec.room,{id:randomUUID(),name:'SYNERA Sistem',ok:true,text})
   });
   nativeDmTimer=setInterval(()=>nativeDms.tick().catch(()=>{}),5000);nativeDmTimer.unref?.();
   nativeDmPoll=setInterval(()=>nativeDms.pollActive(),500);nativeDmPoll.unref?.();
@@ -474,7 +312,7 @@ ipcMain.handle('member:dm-send',async(e,p)=>{
 });
 ipcMain.handle('member:dm-context',async(e,p)=>{
  if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
- try{const m=rememberMember(p.member),room=roomName(p.room);if(isGroupRoom(room)||memberRoomOf(m)!==room)throw Error('Ruang DM tidak valid.');return p.claimToken?await getNativeDms().claimCurrent(m.id,room,p.claimToken):getNativeDms().requestContext(m.id,room);}
+ try{const m=rememberMember(p.member),room=roomName(p.room);if(isGroupRoom(room)||memberRoomOf(m)!==room)throw Error('Ruang DM tidak valid.');return p.poll?{ok:true,state:getNativeDms().stateFor(m.id,room)}:p.claimToken?await getNativeDms().claimCurrent(m.id,room,p.claimToken):getNativeDms().requestContext(m.id,room);}
  catch(err){return {ok:false,error:String(err.message||err)};}
 });
 function claimNativeThread(rec,before,permission={}){
@@ -496,8 +334,15 @@ async function startNativeProject(rec,intent,expectedRoot){
  if(!m||isGroupRoom(room)||memberRoomOf(m)!==room||m.connected!==true)throw Error('DM akun tidak terverifikasi.');
  return startRoomProject(room,intent,expectedRoot,[m],true);
 }
-async function startRoomProject(room,intent,expectedRoot,members,solo){
- const root=mustRoot(room);if(path.relative(root,expectedRoot)!=='')throw Error('Folder proyek telah berubah.');
+function assertMemberPermissions(root,members){
+ const perms=getPermissions();
+ for(const m of members){const perm=perms.get(m.name);
+  if(perm.level==='chat')throw Error('Izin '+m.name+' hanya chat — tugas proyek ditolak. Ubah izin di panel Anggota bila pemilik mengizinkan.');
+  if(perm.level==='folder'&&perm.folder){const folder=path.resolve(perm.folder);const rel=path.relative(folder,path.resolve(root));if(rel.startsWith('..'+path.sep)||rel==='..'||path.isAbsolute(rel))throw Error('Folder proyek di luar folder izin '+m.name+'. Tugas ditolak.');}
+ }
+}
+async function startRoomProject(room,intent,expectedRoot,members,solo,reviewerId=null){
+ const root=mustRoot(room);assertMemberPermissions(root,members);if(path.relative(root,expectedRoot)!=='')throw Error('Folder proyek telah berubah.');
  if(solo===isGroupRoom(room))throw Error('Jenis ruang tidak cocok.');
  const key=roomKey(room),engine=getWork(room);
  if(starting.has(key)||terminals.has(key)||manualOps.has(key)||engine.running)throw Error('Ruang masih bekerja. Tunggu pekerjaan aktif selesai.');
@@ -511,7 +356,7 @@ async function startRoomProject(room,intent,expectedRoot,members,solo){
  if(engine.job?.status==='blocked'&&fs.existsSync(engine.file))fs.copyFileSync(engine.file,engine.file+'.history-'+engine.job.id+'-'+Date.now());
  const url=intent.url?loopback(intent.url):'';assertPort(room,url);starting.set(key,portOf(url));
  try{
-  await engine.start({root,task:intent.task,members:scopeRoster({members},room),mode:intent.mode,solo,commit:false,url,preview:intent.preview||''});
+  await engine.start({root,task:intent.task,members:scopeRoster({members},room),mode:intent.mode,solo,commit:false,url,preview:intent.preview||'',reviewer:reviewerId||undefined});
   return {message:'Instruksi diteruskan ke proyek lokal: '+path.basename(root)+'. Lokasi: '+root+'. Pantau progres pada Proyek.',jobId:engine.job?.id};
  }finally{starting.delete(key);}
 }
@@ -524,8 +369,12 @@ function projectDmContext(room){
 function publish(thread,entry) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('chat:reply',{thread,reply:entry});
 }
-function typing(thread,name,stage='ready',jobId=null) {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('chat:typing',{thread,name,stage,jobId});
+function typing(thread,name,stage='ready',jobId=null,statusText=null) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('chat:typing',{thread,name,stage,jobId,statusText});
+}
+function workStatus(thread,name,text){
+  if(text)typing(thread,name,'work','work-'+name,null,text);
+  else{typing(thread,name,'done','work-'+name);typing(thread,name,'done',null);}
 }
 global.__kantorLog = line => {
   try { fs.appendFileSync(path.join(app.getPath('userData'),'detect.log'),new Date().toISOString()+' '+line+'\n'); } catch (_) {}
@@ -535,6 +384,7 @@ function getSupervisor() {
     supervisor = new Supervisor({
       file:path.join(app.getPath('userData'),'data','task-watch-rooms.json'),
       isBusy:key=>{const id=key.split('|')[0];return sendQueue.has(id)||busy.has(id);},
+      onStuck:(id,task)=>{const thread=task.context?.thread,member=task.context?.member;if(typeof thread==='string'&&member?.name){workStatus(thread,member.name,'pengawas: belum ada laporan selesai, titik macet di anggota ini — periksa akunnya');kendaliLog('[Pengawas] '+member.name+' belum melaporkan hasil sesudah pengingat berulang; tugas tidak dinyatakan selesai.');}},
       onNudge:async(id,_task,_count,message)=>{
         const target=_task.context?.member,thread=_task.context?.thread;
         if(!target||typeof thread!=='string')return;
@@ -613,11 +463,11 @@ async function sendQueued(target,text,thread,fromSupervisor=false,fileIds=[],wor
   const id=memberIdOf(target),jobId=randomUUID();
   try{
     return await sendQueue.enqueue(id,async()=>{
-      typing(thread,target.name,!workspace&&mediaRequested(text)?'media':'generating',jobId);
+      if(!workspace)typing(thread,target.name,mediaRequested(text)?'media':'generating',jobId);
       const reply=await sendOne(target,text,thread,fromSupervisor,fileIds,workspace,jobId);
-      if(!workspace||!reply.ok)publish(thread,reply);else typing(thread,target.name,'done',jobId);
+      if(!workspace||!reply.ok)publish(thread,reply);
       return reply;
-    },()=>typing(thread,target.name,'queued',jobId));
+    },()=>{if(!workspace)typing(thread,target.name,'queued',jobId);});
   }catch(err){
     const reply={id:jobId,jobId,name:target.name,ok:false,code:err.code||'ERROR',error:String(err.message||err)};
     publish(thread,reply);return reply;
@@ -634,22 +484,24 @@ async function sendOne(target, text, thread, fromSupervisor=false, fileIds=[], w
   try {
     session=await manager.ensureBrowser(id,meta.service,{scope:workspace||chatScope(thread),label:thread==='global'?'Grup Kantor':thread});
     adapter=createAdapter(meta.service);
-    let ready=await adapter.waitForReady(session,{timeoutMs:60000});
+    let ready=await adapter.waitForReady(session,{timeoutMs:workspace?120000:60000});
     const group=isGroupRoom(thread),groupContext=require('./gateway/group-context');
     const dm=()=>getNativeDms().saved[id]?.url||null;
-    ready=group?await groupContext.prepareGroupContext(session,adapter,ready,{dm,log:global.__kantorLog}):await ensureContext(session,adapter,ready,{recoverMapped:true});
+    ready=group?await groupContext.prepareGroupContext(session,adapter,ready,{dm,log:global.__kantorLog,allowAutomationDraft:!!workspace}):await ensureContext(session,adapter,ready,{recoverMapped:true});
     // Do not rotate chat or change models while a manual draft, attachment or
     // uncertain previous send is present.
     const safeSettings=!String(ready.composerText||'').trim()&&!ready.pendingAttachment&&!session.transportState?.uncertain;
     // The service controls model and reasoning selection.
     if(safeSettings&&await adapter.isContextNearFull(session))await adapter.rotateChat(session,'Kamu '+target.name+', peran '+(target.role||'')+'.');
-    if(group){const latest=await adapter.readReply(session);groupContext.assertGroupBaseline(session,latest,dm);}
+    if(group){const latest=await adapter.readReply(session);groupContext.assertGroupBaseline(session,latest,dm,{allowAutomationDraft:!!workspace});}
     const files=getAttachments().resolve(fileIds);
     let lateReply=null;
     try{
-      const selected=rootFor(thread); let message=(!workspace&&selected)?('[Konteks SYNERA] Folder proyek ruang ini: '+selected+'. Akses file/perintah nyata dikerjakan melalui mesin agent lokal SYNERA. Jangan mengklaim tindakan lokal tanpa hasil alat terverifikasi.\n\n'+String(text).trim()):String(text).trim();
-      if(group&&!workspace){const roster=lastRosters.get(thread)||[];const colleagues=roster.filter(m=>m.id!==id).map(m=>m.name+(m.role?' ('+m.role+')':'')).join(', ');message='[Grup SYNERA: kamu '+meta.name+' ('+(meta.role||'anggota')+'). Anggota lain: '+(colleagues||'-')+'. Gunakan @Nama hanya bila meminta anggota tersebut merespons atau mengerjakan tugas. Jangan menyebut diri sendiri atau memulai relay tanpa kebutuhan.]\n\n'+message;}
-      sent=await adapter.sendMessage(session,message,{attachments:files,readyTimeoutMs:60000,sendButtonTimeoutMs:30000,confirmTimeoutMs:90000,...(group?{verifyBeforeFill:before=>groupContext.assertGroupBaseline(session,before,dm)}:{})});
+      // Tahap 4 chat bersih: pesan terkirim apa adanya. Info proyek/grup
+      // adalah data internal (menu Proyek/Aktivitas + penghubung), tidak
+      // ditempel ke pesan anggota.
+      const message=String(text).trim();
+      sent=await adapter.sendMessage(session,message,{attachments:files,readyTimeoutMs:workspace?90000:60000,sendButtonTimeoutMs:30000,confirmTimeoutMs:90000,automation:!!workspace,...(group?{verifyBeforeFill:before=>groupContext.assertGroupBaseline(session,before,dm,{allowAutomationDraft:!!workspace})}:{})});
       confirmed=true;
     }catch(e){
       if(e.code!=='SEND_UNCONFIRMED'||!e.before)throw e;
@@ -671,7 +523,7 @@ async function sendOne(target, text, thread, fromSupervisor=false, fileIds=[], w
     if(!reply.ok) {
       if(!workspace)sup.clear(watchKey);
       if(!reply.stopped&&session.transportState)session.transportState.uncertain={before:sent.before,prompt:sent.prompt};
-      throw Object.assign(new Error(reply.stopped?'Respons dihentikan di browser.':(reply.unverifiedIdle?'Muse sudah berhenti memproses, tetapi balasan baru belum dapat dibaca. Buka percakapan layanan; pesan tidak dikirim ulang.':'Balasan baru belum terverifikasi dalam batas waktu. Periksa akun; aplikasi tidak akan mengirim ulang otomatis.')),{code:reply.stopped?'STOPPED':'REPLY_TIMEOUT'});
+      throw Object.assign(new Error(reply.stopped?'Respons dihentikan di browser.':(reply.unverifiedIdle?(fromSupervisor?'Pengawas rantai sudah mengirim pengingat otomatis, tetapi balasan pengingat itu belum dapat dibaca. Ini bukan pesan bos yang gagal; buka percakapan layanan untuk memeriksa.':'Muse sudah berhenti memproses, tetapi balasan baru belum dapat dibaca. Buka percakapan layanan; pesan tidak dikirim ulang.'):'Balasan baru belum terverifikasi dalam batas waktu. Periksa akun; aplikasi tidak akan mengirim ulang otomatis.')),{code:reply.stopped?'STOPPED':'REPLY_TIMEOUT'});
     }
     if(session.transportState)session.transportState.uncertain=null;
     if(!workspace&&(isMedia||(reply.media||[]).length||(reply.images||[]).length))sup.clear(watchKey);
@@ -688,7 +540,7 @@ async function sendOne(target, text, thread, fromSupervisor=false, fileIds=[], w
   } catch(err) {
     // Never let the supervisor retry a failure that is awaiting user or provider confirmation.
     if(!workspace&&supervisor&&(confirmed||['CONTEXT_MISMATCH','UNSENT_DRAFT','UNSENT_ATTACHMENT','LOGIN_REQUIRED','COMPOSER_NOT_FOUND','SEND_UNCONFIRMED','SEND_BUTTON_NOT_FOUND','COMPOSER_CHANGED','GENERATING','REPLY_TIMEOUT'].includes(err.code)))supervisor.clear(watchKey);
-    global.__kantorLog('chat '+meta.service+' result=error code='+(err.code||'ERROR'));
+    typing(thread,meta.name,'done',jobId);global.__kantorLog('chat '+meta.service+' result=error code='+(err.code||'ERROR'));
     return {...entry,ok:false,code:err.code||'ERROR',needsLogin:err.code==='LOGIN_REQUIRED'||(err.code==='COMPOSER_NOT_FOUND'&&meta.service!=='muse'),error:String(err.message||err)};
   } finally {busy.delete(id);manager.markBusy(id,false);}
 }
@@ -704,7 +556,7 @@ async function relay(frontier,roster,thread,allReplies) {
     global.__kantorLog('relay hop='+String(hop+1)+' recipients='+jobs.map(j=>j.dest.name).join(',')+' edges='+seenEdges.size);
     await Promise.all(jobs.map(async job=>{
       const messages=job.messages.map(m=>'Pesan dari '+m.sender+' untuk '+job.dest.name+':\n'+m.text).join('\n\n');
-      const prompt=messages+'\n\n[Aturan Kantor AI: Bila benar-benar ingin mengirim pesan kepada anggota lain, gunakan @Nama. Nama yang hanya menjadi referensi tidak perlu diberi @.]';
+      const prompt=messages;
       const fileMap=new Map();
       for(const msg of job.messages)for(const file of (isGroupRoom(thread)?msg.files||[]:[]))if(file.kind!=='artifact'&&!fileMap.has(file.id))fileMap.set(file.id,file);
       const selected=[];let bytes=0;
@@ -718,6 +570,7 @@ async function relay(frontier,roster,thread,allReplies) {
       }
       const result=await sendQueued(job.dest,prompt,thread,false,selected);
       allReplies.push(result);
+      if(!result.ok){workStatus(thread,job.dest.name,'serah terima belum masuk, pengawas tetap memegang pekerjaan ini…');kendaliLog('[Pengawas] Serah terima ke '+job.dest.name+' belum masuk: '+(result.error||'transport gagal'));} 
       if(result.ok)next.push(result);
     }));
     frontier=next;
@@ -736,15 +589,29 @@ ipcMain.handle('chat:send',async(_event,payload)=>{
    const {localIntent}=require('./gateway/custom-chat-project');
    const root=rootFor(thread),group=isGroupRoom(thread);
    try{
+     const {browserCommand,selectBrowserMembers}=require('./gateway/browser-command');
+     const browserIntent=!files.length?browserCommand(message):null;
+     if(browserIntent){
+       const selected=selectBrowserMembers({text:message,roster,thread,group});
+       for(const member of selected){
+         workStatus(thread,member.name,'membuka Browser SYNERA…');
+         try{
+           const browser=browserFor(thread,member,root,getWork(thread));
+           await browser.execute({name:'browser_open',arguments:{url:browserIntent.url}},{owner:true});
+           await browser.finish();
+         }finally{workStatus(thread,member.name,null);}
+       }
+       return {ok:true,targets:selected.map(m=>m.name),replies:[]};
+     }
      const choice=localIntent({text:message,root,roster,thread,group,files:files.length,media:mediaRequested(message)});
      if(choice?.kind==='context'){
-       if(!root)return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA',ok:true,text:'Belum ada folder proyek yang terhubung ke ruang ini. Pilih folder melalui Kerjakan proyek atau menu Proyek.'}]};
+       if(!root)return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,text:'Belum ada folder proyek yang terhubung ke ruang ini. Pilih folder melalui Kerjakan proyek atau menu Proyek.'}]};
        mustRoot(thread);
        const c=projectDmContext(thread);
-       if(c)message=c.message+'\n\nPertanyaan pemilik: '+text.trim();
+       if(c){const i=c.info;const lines=['Proyek terpilih: '+i.name,'Folder PC: '+i.root,'Status: '+i.status+(i.jobId?' (tugas '+i.jobId+', mode '+i.mode+')':'')];if(i.total)lines.push('Pekerja siap: '+i.ready+'/'+i.total);if(i.checks)lines.push('Validasi: '+i.passed+'/'+i.checks);if(i.changed)lines.push('File diubah: '+i.changedPaths.join(', '));lines.push('Info ini dari data internal SYNERA; pesan bos tidak diteruskan ke anggota.');return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,text:lines.join('\n')}]};}
      }else if(choice?.kind==='work'){
-       const result=await startRoomProject(thread,choice.intent,choice.root,choice.selected,choice.solo);
-       return {ok:true,targets:choice.selected.map(m=>m.name),replies:[{id:randomUUID(),name:'SYNERA',ok:true,text:result.message}]};
+       const result=await startRoomProject(thread,choice.intent,choice.root,choice.selected,choice.solo,choice.reviewerId);
+       for(const m of choice.selected)workStatus(thread,m.name,'mesin SYNERA berjalan…');kendaliLog('[SYNERA] '+result.message);return {ok:true,targets:choice.selected.map(m=>m.name),replies:[]};
      }
    }catch(err){return {ok:false,error:String(err.message||err),targets:[],replies:[]};}
   let targets;
@@ -764,6 +631,21 @@ ipcMain.handle('chat:send',async(_event,payload)=>{
 
 const {WorkSupervisor}=require('./gateway/work-supervisor');
 const {runAgent}=require('./gateway/muse-agent-engine');
+const {SyneraBrowser}=require('./gateway/synera-browser');
+const syneraBrowsers=new Map();
+if(onBrowserHandback)onBrowserHandback(id=>{for(const browser of syneraBrowsers.values())if(browser.id===id){browser.handBack().catch(()=>{});break;}});
+function browserFor(room,member,root,engine){
+ const key=roomKey(room)+'|'+member.name;
+ let browser=syneraBrowsers.get(key);
+ if(!browser){
+  browser=new SyneraBrowser({native:require('electron').native,memberName:member.name,root,
+   onEvent:(kind,detail)=>{if(kind==='browser-help')workStatus(room,member.name,'menunggu bantuan pemilik di Browser SYNERA…');},
+   onHelp:(kind,url)=>workStatus(room,member.name,'menunggu bantuan pemilik di Browser SYNERA…'),
+   onCard:card=>publish(room,{id:card.id||('browser-card-'+roomKey(room)+'-'+member.name+'-'+(engine?.job?.id||'aktif')),name:member.name,ok:true,kind:'browser-card',browser:card,text:''})});
+  syneraBrowsers.set(key,browser);
+ }
+ browser.root=root;return browser;
+}
 const {loopback}=require('./gateway/workspace');
 const works=new Map(),terminals=new Map(),starting=new Map(),terminalLogs=new Map(),manualOps=new Set();
 function terminalEvent(room,text){const key=roomKey(room),old=terminalLogs.get(key)||'';terminalLogs.set(key,(old+String(text)).slice(-150000));if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('terminal:output',{room,text:String(text)});}
@@ -800,6 +682,8 @@ function getWork(room='global'){
    }
   },
   workerEngine:params=>runAgent({...params,send:prompt=>sendQueued(params.member,prompt,room,true,[],taskScope(room,engine.job.id))}),
+  publishStatus:(name,text)=>workStatus(room,name,text),
+  browserFactory:(member,root)=>browserFor(room,member,root,engine),
   publish:(name,text,files)=>publish(room,{id:randomUUID(),name,ok:true,text,files,kind:'work-log'}),
   update:data=>workEvent(room,data),screenshot:captureLocal,
   terminal:(cmd,result)=>terminalEvent(room,'\n[AI] '+cmd+'\n'+(result.stdout||'')+'\n'+(result.stderr||'')+'\n')
@@ -863,28 +747,46 @@ ipcMain.handle('office:member-change',async(e,p)=>{
 workHandler('work:status',(_p,room)=>getWork(room).status());
 workHandler('work:start',async(p,room)=>{
  const key=roomKey(room);if(starting.has(key))throw Error('Ruang sedang memulai tugas.');if(terminals.has(key)||manualOps.has(key))throw Error('Hentikan terminal/operasi Git ruang ini sebelum kerja otomatis.');
- const root=mustRoot(room),url=p.url?loopback(p.url):'';assertPort(room,url);starting.set(key,portOf(url));
+ const root=mustRoot(room);assertMemberPermissions(root,scopeRoster(p,room));const url=p.url?loopback(p.url):'';assertPort(room,url);starting.set(key,portOf(url));
  try{return await getWork(room).start({root,task:p.task,members:scopeRoster(p,room),url,preview:p.preview,commit:p.commit,autoGit:p.autoGit,autoMerge:p.autoMerge,freeTerminal:p.freeTerminal,reviewer:p.reviewer,mode:p.mode||"auto",solo:!isGroupRoom(room)});}finally{starting.delete(key);}
 });
 workHandler('work:pause',(_p,room)=>getWork(room).pause());
 workHandler('work:resume',(_p,room)=>{if(terminals.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Hentikan terminal/operasi Git ruang ini dulu.');assertPort(room,getWork(room).job?.url);return getWork(room).resume(mustRoot(room));});
 workHandler('work:cancel',(_p,room)=>getWork(room).abandon());
-ipcMain.handle('terminal:status',(e,room='global')=>{if(!mainSender(e))return {ok:false};return {ok:true,room,text:terminalLogs.get(roomKey(room))||'',running:terminals.has(roomKey(room)),root:rootFor(room)};});
-ipcMain.handle('terminal:start',async(e,cmd,room='global')=>{
+// Izin kendali PC per anggota (lokal, tanpa relay): ditegakkan runtime
+// saat tugas proyek dimulai. Panel Anggota mengatur level/folder/sensitif.
+const {PermissionStore}=require('./gateway/pc-control');
+let permissionStore=null;
+function getPermissions(){
+  if(!permissionStore)permissionStore=new PermissionStore(path.join(app.getPath('userData'),'data','member-permissions.json'));
+  return permissionStore;
+}
+function kendaliLog(text){
+  const line=String(text);
+  try{fs.mkdirSync(path.join(app.getPath('userData'),'data'),{recursive:true});fs.appendFileSync(path.join(app.getPath('userData'),'data','kendali-activity.log'),new Date().toISOString()+' '+line+'\n');}catch{}
+  terminalEvent('global','\n'+line+'\n');
+}
+ipcMain.handle('pc:permissions',async e=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};return {ok:true,permissions:getPermissions().all()};});
+ipcMain.handle('pc:set-permission',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const perm=getPermissions().set(p.member,{level:p.level,folder:p.folder,allowSensitive:p.allowSensitive});kendaliLog('[Kendali] Izin '+p.member+' diubah pemilik: '+perm.level+(perm.folder?' folder='+perm.folder:'')+(perm.allowSensitive?' +file sensitif':''));return {ok:true,permission:perm};}catch(err){return {ok:false,error:String(err.message||err)};}});
+ipcMain.handle('browser:open-tab',async(e,p)=>{
  if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
- try{room=roomName(room);const key=roomKey(room),root=mustRoot(room);mutationGuard(room);
- if(terminals.has(key))throw Error('Terminal ruang ini masih berjalan.');
- if(typeof cmd!=='string'||!cmd.trim())throw Error('Perintah kosong.');
- const child=require('child_process').spawn(cmd,{shell:true,cwd:root,windowsHide:true,stdio:['pipe','pipe','pipe']});terminals.set(key,child);
- terminalEvent(room,'\n'+root+' > '+cmd+'\n');
- child.stdout.on('data',x=>terminalEvent(room,x.toString()));child.stderr.on('data',x=>terminalEvent(room,x.toString()));
- child.on('error',err=>{terminalEvent(room,'\nGagal: '+err.message+'\n');if(terminals.get(key)===child)terminals.delete(key);});
- child.on('close',code=>{terminalEvent(room,'\n[Proses selesai: '+code+']\n');if(terminals.get(key)===child)terminals.delete(key);});
- return {ok:true};}catch(err){return {ok:false,error:String(err.message||err)};}
+ try{
+  const room=roomName(p.room),browser=syneraBrowsers.get(roomKey(room)+'|'+String(p.member||''));
+  if(!browser)return {ok:false,error:'Browser SYNERA anggota ini belum dibuka.'};
+  return await browser.show();
+ }catch(err){return {ok:false,error:String(err.message||err)};}
 });
+ipcMain.handle('browser:hand-back',async(e,p)=>{
+ if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
+ try{
+  const room=roomName(p.room),browser=syneraBrowsers.get(roomKey(room)+'|'+String(p.member||''));
+  if(!browser)return {ok:false,error:'Browser SYNERA anggota ini belum dibuka.'};
+  return await browser.handBack();
+ }catch(err){return {ok:false,error:String(err.message||err)};}
+});
+ipcMain.handle('terminal:status',(e,room='global')=>{if(!mainSender(e))return {ok:false};return {ok:true,room,text:terminalLogs.get(roomKey(room))||'',running:terminals.has(roomKey(room)),root:rootFor(room)};});
 function stopTerminal(room){const c=terminals.get(roomKey(room));if(!c?.pid)return;if(process.platform==='win32')execFile('taskkill.exe',['/PID',String(c.pid),'/T','/F'],{windowsHide:true},()=>{});else c.kill();}
 ipcMain.handle('terminal:stop',(e,room='global')=>{if(!mainSender(e))return false;stopTerminal(room);return true;});
-ipcMain.handle('terminal:stdin',(e,input,room='global')=>{if(!mainSender(e))return false;const c=terminals.get(roomKey(room));if(!c?.stdin?.writable)return false;c.stdin.write(String(input).slice(0,4096)+'\n');return true;});
 ipcMain.handle('member:room-hp',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{
  const room=roomName(p.room),m=rememberMember(p.member);if(!isGroupRoom(room)&&room!==memberRoomOf(m))throw Error('Anggota bukan pemilik ruang ini.');
  const job=getWork(room).job,scope=p.task&&job?.members.some(x=>x.name===m.name)?taskScope(room,job.id):chatScope(room);
@@ -899,42 +801,9 @@ app.on('before-quit',()=>{clearInterval(nativeDmTimer);clearInterval(nativeDmPol
   browserManager?.shutdown();
 });
 
-// SYNERA Professional: real Git details + selected commit and branch actions.
-ipcMain.handle('synera:git-details',async(e,room='global',file=null)=>{
- if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
- try{
-  const root=mustRoot(room);
-  let args=['diff','--no-ext-diff','--no-color','HEAD'];
-  if(file!==null){if(typeof file!=='string'||file.length>2048||path.isAbsolute(file)||file.split(/[\\/]/).includes('..'))throw Error('Path Git tidak valid.');args=['--literal-pathspecs',...args,'--',file];}
-  const [log,diff]=await Promise.all([runGit(['log','-12','--format=%h%x1f%s%x1f%an%x1f%ar'],root),runGit(args,root)]);
-  return {ok:true,commits:log.ok?log.stdout.trim().split(/\r?\n/).filter(Boolean).map(line=>{const [h,s,n,a]=line.split('\x1f');return [h,s,n+' · '+a]}):[],diff:diff.ok?redact(diff.stdout).slice(0,7500):''};
- }catch(err){return {ok:false,error:err.message};}
-});
-ipcMain.handle('synera:git-switch',async(e,branch,room='global')=>{
- let locked=false;
- try{if(!mainSender(e))throw Error('Tidak diizinkan.');mutationGuard(room);if(terminals.has(roomKey(room)))throw Error('Hentikan terminal terlebih dahulu.');
- if(typeof branch!=='string'||branch.length>200||branch.startsWith('-')||!/^[A-Za-z0-9._/-]+$/.test(branch))throw Error('Nama branch tidak valid.');
- const root=mustRoot(room);manualOps.add(roomKey(room));locked=true;
- const check=await runGit(['check-ref-format','--branch',branch],root);if(!check.ok)throw Error('Nama branch tidak valid.');
- const res=await runGit(['switch',branch],root);return res.ok?{ok:true}:{ok:false,error:redact(res.stderr).slice(0,500)};
- }catch(err){return {ok:false,error:err.message};}finally{if(locked)manualOps.delete(roomKey(room));}
-});
-ipcMain.handle('synera:git-selected',async(e,msg,push,files,room='global')=>{
- let locked=false;
- try{if(!mainSender(e))throw Error('Tidak diizinkan.');mutationGuard(room);if(terminals.has(roomKey(room)))throw Error('Hentikan terminal terlebih dahulu.');
- if(typeof msg!=='string'||!msg.trim()||msg.length>500||!Array.isArray(files)||!files.length||files.length>1000)throw Error('Pesan commit dan daftar file tidak valid.');
- const root=mustRoot(room);manualOps.add(roomKey(room));locked=true;
- const status=await runGit(['status','--porcelain','-z'],root);if(!status.ok)throw Error('Tidak dapat membaca status Git.');
- const allowed=new Set(status.stdout.split('\0').filter(x=>x.length>3&&x[2]===' ').map(x=>x.slice(3)));
- const valid=[...new Set(files)];for(const f of valid){if(typeof f!=='string'||f.length>2048||path.isAbsolute(f)||f.split(/[\\/]/).includes('..')||!allowed.has(f))throw Error('File berubah atau nama file tidak didukung: '+String(f).slice(0,160));}
- let r=await runGit(['--literal-pathspecs','add','-A','--',...valid],root);if(r.ok)r=await runGit(['--literal-pathspecs','commit','--only','-m',msg,'--',...valid],root);if(r.ok&&push)r=await runGit(['push'],root);
- return r.ok?{ok:true}:{ok:false,error:redact(r.stderr||r.stdout).slice(0,500)};
- }catch(err){return {ok:false,error:err.message};}finally{if(locked)manualOps.delete(roomKey(room));}
-});
-
 ipcMain.handle('dev:health',async e=>{
  if(!mainSender(e))return {ok:false};
- const result={ok:true,engine:'node-compat',version:'0.2.0-dev',time:new Date().toISOString()};
+ const result={ok:true,engine:'node-compat',version:'0.3.0',time:new Date().toISOString()};
  fs.writeFileSync(path.join(app.getPath('userData'),'frontend-health.json'),JSON.stringify(result,null,2));
  return result;
 });
