@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('fs/promises'), path=require('path'), crypto=require('crypto'), cp=require('child_process');
+const {DesignCanvas,DESIGN_OPS,READ_OPS:DESIGN_READ_OPS}=require('./design-canvas');
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const blocked=/^(?:\.git|node_modules|\.env(?:\..*)?|\.npmrc|\.netrc|\.ssh|\.aws|\.azure|\.config|\.git-credentials|credentials(?:[.-].*)?|secrets?(?:[.-].*)?|.*\.(?:pem|pfx|p12|key|kdbx)|id_(?:rsa|ed25519).*|\.venv|venv|dist|build|coverage)$/i;
@@ -32,6 +33,24 @@ function loopback(value){
 // verified this is a fresh reply to the current prompt.
 const STATUS_ALIASES={continue:'continue',in_progress:'continue',working:'continue',ready:'ready',done:'ready',completed:'ready',complete:'ready',selesai:'ready',blocked:'blocked',stuck:'blocked',pass:'pass',passed:'pass',approved:'pass',approve:'pass',ok:'pass',lulus:'pass',revise:'revise',needs_revision:'revise',revision:'revise',changes_requested:'revise'};
 const OP_ALIASES={list:'list',list_files:'list',ls:'list',read:'read',read_file:'read',read_files:'read',cat:'read',write:'write',write_file:'write',create_file:'write',edit_file:'write',git_status:'git_status',git:'git_status',check:'check',run_check:'check',start_preview:'start_preview',preview:'start_preview',screenshot:'screenshot',browser_open:'browser_open',browser_navigate:'browser_navigate',browser_click:'browser_click',browser_type:'browser_type',browser_upload:'browser_upload',browser_read:'browser_read',shell:'shell',run_command:'shell',terminal:'shell'};
+// Design Studio: design_create_artboard, design_create_text, dst. Nama polos
+// (create_artboard) juga diterima; kanoniknya selalu berawalan design_.
+for(const op of DESIGN_OPS){OP_ALIASES['design_'+op]='design_'+op;OP_ALIASES[op]='design_'+op;}
+// Satu DesignCanvas bersama per file: anggota paralel mengedit kanvas yang
+// sama (kunci per elemen di dalam DesignCanvas yang menjaga konflik).
+const designCanvases=new Map();
+function designFileFor(root,opts={}){
+ if(opts.designFile)return path.resolve(opts.designFile);
+ if(process.env.SYNERA_DESIGN_FILE)return path.resolve(process.env.SYNERA_DESIGN_FILE);
+ if(process.env.SYNERA_USER_DATA)return path.join(path.resolve(process.env.SYNERA_USER_DATA),'data','design.json');
+ return path.join(root,'.synera-design.json');
+}
+function getDesignCanvas(root,opts={}){
+ if(opts.designCanvas)return opts.designCanvas;
+ const file=designFileFor(root,opts);
+ if(!designCanvases.has(file))designCanvases.set(file,new DesignCanvas(file));
+ return designCanvases.get(file);
+}
 function jsonCandidates(str){
  const out=[];
  for(let i=0;i<str.length&&out.length<8;i++){
@@ -64,11 +83,17 @@ function parseReply(text,nonce){
   const actions=[];
   for(const a of rawActions.slice(0,5)){
    if(!a||typeof a!=='object')continue;
-   const src=a.arguments&&typeof a.arguments==='object'?{...a.arguments}:a;
+   const nested=(a.arguments&&typeof a.arguments==='object')?a.arguments:(a.args&&typeof a.args==='object'?a.args:null);
+   const src=nested?{...a,...nested}:a;
    const op=OP_ALIASES[String(a.op||a.name||a.tool||src.op||'').trim().toLowerCase().replace(/[\s-]+/g,'_')];
    if(!op)continue;
-   const action={...src,op};
+   const action={...src,op};delete action.arguments;delete action.args;
+   if(!a.op&&a.name&&action.name===a.name)delete action.name; // name sebagai nama alat, bukan nama elemen
+   if(a.tool)delete action.tool;
    if(action.path==null&&(src.file||src.filename||src.filepath))action.path=src.file||src.filename||src.filepath;
+   // Argumen desain longgar: snake_case dari provider dinormalisasi.
+   for(const [snake,camel] of [['artboard_id','artboardId'],['page_id','pageId'],['parent_id','parentId'],['element_id','elementId'],['element_ids','elementIds'],['component_id','componentId'],['group_id','groupId'],['token_refs','tokenRefs'],['out_dir','outDir'],['project_name','projectName']])
+    if(action[camel]==null&&src[snake]!=null)action[camel]=src[snake];
    const need={read:['path'],write:['path','content','expectedHash'],check:['script'],start_preview:['script'],screenshot:['url'],browser_open:['url'],browser_navigate:['url'],browser_upload:['path'],browser_type:['selector','text'],shell:['command']}[op]||[];
    for(const field of need)if(typeof action[field]!=='string'||(field!=='content'&&!action[field]))throw Error('Aksi '+op+' kekurangan field '+field+'.');
    actions.push(action);
@@ -90,7 +115,7 @@ async function nodeNpm(root){
  throw Error('Node/npm tidak ditemukan di PATH Windows.');
 }
 class WorkspaceTools{
- constructor(root,{screenshot,run=command,onLog=()=>{}}={}){this.root=root;this.screenshot=screenshot;this.run=run;this.onLog=onLog;this.preview=null;this.changed=new Set();this.tail=Promise.resolve();}
+ constructor(root,{screenshot,run=command,onLog=()=>{},designFile,designCanvas}={}){this.root=root;this.screenshot=screenshot;this.run=run;this.onLog=onLog;this.designFile=designFile;this.designCanvas=designCanvas;this.preview=null;this.changed=new Set();this.tail=Promise.resolve();}
  queue(fn){const result=this.tail.catch(()=>{}).then(fn);this.tail=result.catch(()=>{});return result;}
  async scripts(){try{const p=JSON.parse(await fs.readFile(await safePath(this.root,'package.json'),'utf8'));return Object.keys(p.scripts||{}).filter(x=>/^[a-zA-Z0-9:_-]{1,60}$/.test(x));}catch{return [];}}
  async check(script){
@@ -108,7 +133,27 @@ class WorkspaceTools{
   await wait(1500);return {ok:child.exitCode===null&&Boolean(child.pid),output:this.previewLog,report:'Periksa URL localhost; proses preview belum tentu siap.'};
  }
  stop(){const c=this.preview;this.preview=null;if(c&&c.exitCode===null&&c.pid){if(process.platform==='win32')cp.execFile('taskkill.exe',['/PID',String(c.pid),'/T','/F'],{windowsHide:true},()=>{});else c.kill();}}
- async execute(a,reviewer=false){
+ async execute(a,reviewer=false,member=null){
+   // Operasi desain sinkron+atomik di DesignCanvas bersama; tidak ikut antrean
+   // file supaya anggota paralel per artboard tidak saling menunggu.
+   if(typeof a.op==='string'&&a.op.startsWith('design_')){
+    const op=a.op.slice(7);
+    if(reviewer&&!DESIGN_READ_OPS.has(op)&&!/^create_/.test(op))throw Error('Peninjau hanya membaca dan membuat elemen desain baru, tidak mengubah/menghapus milik anggota lain.');
+    const args={...a};delete args.op;
+    const who=member||a.member||{name:reviewer?'Peninjau':'Anggota'};
+    delete args.member;
+    if(op==='export_design'){
+     // Ekspor selalu file nyata di dalam folder proyek.
+     const wanted=args.outDir?path.resolve(this.root,String(args.outDir)):path.join(this.root,'design-export');
+     if(!inside(this.root,wanted)||wanted===this.root)throw Error('Folder ekspor desain harus di dalam folder proyek.');
+     args.outDir=wanted;
+    }
+    const result=getDesignCanvas(this.root,{designFile:this.designFile,designCanvas:this.designCanvas}).apply(who,op,args);
+    if(op==='export_design'&&result.files)result.files=Object.fromEntries(Object.entries(result.files).map(([k,v])=>[k,Buffer.byteLength(v)+' bytes']));
+    if(op==='capture_artboard')delete result.dataUri;
+    this.onLog(a.op,result);
+    return result;
+   }
   return this.queue(async()=>{
    if(a.op==='list'){const dir=a.path&&a.path!=='.'?await safePath(this.root,a.path):this.root;return {entries:(await fs.readdir(dir,{withFileTypes:true})).filter(e=>!blocked.test(e.name)&&!e.isSymbolicLink()).slice(0,180).map(e=>e.name+(e.isDirectory()?'/':''))};}
    if(a.op==='read'){const p=await safePath(this.root,a.path);const st=await fs.stat(p);if(!st.isFile()||st.size>180000)throw Error('File bukan teks atau terlalu besar.');const b=await fs.readFile(p);if(b.includes(0))throw Error('File biner tidak didukung.');const str=b.toString('utf8');if(/-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*["'][^"'\n]{12,}["']/i.test(str))throw Error('File diduga mengandung kredensial; baca manual.');let offset=Number.isInteger(a.offset)&&a.offset>=0?a.offset:0;return {hash:hash(b),size:str.length,offset,content:str.slice(offset,offset+24000)};}
@@ -135,4 +180,4 @@ class WorkspaceTools{
   });
  }
 }
-module.exports={WorkspaceTools,parseReply,relative,safePath,loopback,command,hash,redact,jsonCandidates};
+module.exports={WorkspaceTools,parseReply,relative,safePath,loopback,command,hash,redact,jsonCandidates,OP_ALIASES,getDesignCanvas,designFileFor};

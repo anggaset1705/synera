@@ -5,7 +5,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, native, onBrowserHandback } = require('electron');
 const {NativeDmManager}=require('./gateway/native-dm');
 const { checkForUpdate, downloadFile, launchSilentInstall } = require('./gateway/updater');
-const CURRENT_VERSION = '0.4.3';
+const CURRENT_VERSION = '0.5.0';
 const path = require('path');
 const fs = require('fs');
 // Keep the original browser sessions and all local data across the SYNERA rebrand.
@@ -844,6 +844,25 @@ app.on('before-quit',()=>{clearInterval(nativeDmTimer);clearInterval(nativeDmPol
   for(const timer of loginTimers.values()) clearInterval(timer);
   browserManager?.shutdown();
 });
+
+
+// Design Studio: mesin kanvas lokal bersama renderer + alat anggota design_*.
+const {DesignCanvas}=require('./gateway/design-canvas');
+let designCanvas=null;
+function getDesign(){if(!designCanvas){process.env.SYNERA_USER_DATA=app.getPath('userData');designCanvas=new DesignCanvas(path.join(app.getPath('userData'),'data','design.json'));}return designCanvas;}
+let designPreview=null;
+ipcMain.handle('design:state',async e=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{return {ok:true,state:getDesign().state()};}catch(err){return {ok:false,error:String(err.message||err)};}});
+ipcMain.handle('design:apply',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const r=getDesign().apply(p?.member||'Pemilik',p?.op,p?.args||{});return {ok:true,result:r,state:getDesign().state()};}catch(err){return {ok:false,error:String(err.message||err),state:getDesign().state()};}});
+ipcMain.handle('design:export',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{
+ const room=roomName(p?.room||'global');const root=rootFor(room);
+ const outDir=root?path.join(root,'design-export'):path.join(app.getPath('userData'),'design-export');
+ const r=getDesign().apply('Pemilik','export_design',{format:p?.format||'html',outDir});
+ let url=null;
+ const http=require('http');
+ if(!designPreview){designPreview=http.createServer((req,res)=>{const rel=decodeURIComponent((req.url||'/').split('?')[0]);const file=path.join(outDir,rel==='/'?'index.html':rel);if(!file.startsWith(outDir)||!fs.existsSync(file)){res.writeHead(404);return res.end('not found');}const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.json':'application/json','.png':'image/png'};res.writeHead(200,{'Content-Type':types[path.extname(file)]||'text/plain'});fs.createReadStream(file).pipe(res);});await new Promise(ok2=>designPreview.listen(0,'127.0.0.1',ok2));}
+ designPreview.__dir=outDir;url='http://127.0.0.1:'+designPreview.address().port+'/';
+ return {ok:true,files:r.files||r,path:outDir,url};
+}catch(err){return {ok:false,error:String(err.message||err)};}});
 
 ipcMain.handle('dev:health',async e=>{
  if(!mainSender(e))return {ok:false};

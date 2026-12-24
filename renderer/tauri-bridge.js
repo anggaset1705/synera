@@ -62,6 +62,9 @@ contextBridge.exposeInMainWorld('kantor', {
   checkUpdate: () => ipcRenderer.invoke('kantor:check-update'),
   installUpdate: () => ipcRenderer.invoke('kantor:install-update'),
   openExternal: (url) => ipcRenderer.invoke('kantor:open-external', url),
+  designState: () => ipcRenderer.invoke('design:state'),
+  designApply: p => ipcRenderer.invoke('design:apply', p),
+  designExport: p => ipcRenderer.invoke('design:export', p),
 });
 
 window.addEventListener('DOMContentLoaded',()=>api.core.invoke('engine',{channel:'dev:health',args:[]}).catch(console.error));
