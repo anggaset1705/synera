@@ -4,11 +4,12 @@
 
 [English](README.md) · [Unduh installer Windows](https://github.com/anggaset1705/synera/releases/latest) · [Panduan kontribusi](CONTRIBUTING.md) · [Panduan pengembangan](DEVELOPMENT.md)
 
-> **Status rilis 0.4.2:** source terbuka dan installer Windows tersedia. Pemilik telah menguji login dan balasan dari keempat layanan serta percakapan grup. Hapus akun terkonfirmasi pemilik membuang draf/pesan belum terkonfirmasi dan membersihkan sesi/profil lokal. Perilaku UI web, kuota, dan izin akun dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
+> **Status rilis 0.5.0:** source terbuka dan installer Windows tersedia, kini dengan **Design Studio** — editor desain infinite canvas tempat anggota Muse, ChatGPT, Gemini, dan Claude mendesain barengan dengan kursor masing-masing, design system bersama, dan ekspor jadi kode nyata. Pemilik telah menguji login dan balasan dari keempat layanan, percakapan grup, dan penerimaan Design Studio di PC-nya. Hapus akun terkonfirmasi pemilik membuang draf/pesan belum terkonfirmasi dan membersihkan sesi/profil lokal. Perilaku UI web, kuota, dan izin akun dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
 
 ## Isi halaman
 
 - [Kemampuan utama](#kemampuan-utama)
+- [Design Studio](#design-studio)
 - [Tampilan aplikasi](#tampilan-aplikasi)
 - [Memulai](#memulai)
 - [Cara kerja tim dan proyek lokal](#cara-kerja-tim-dan-proyek-lokal)
@@ -34,6 +35,19 @@
 | Desktop | Host Tauri dengan WebView2 pada Windows; penggunaan memori bergantung pada jumlah layanan aktif. |
 
 SYNERA adalah proyek komunitas mandiri. Aplikasi ini **bukan produk resmi** Muse, OpenAI, Google, atau Anthropic. Gunakan akun sesuai ketentuan masing-masing layanan.
+
+## Design Studio
+
+Design Studio adalah editor desain **infinite canvas** di dalam SYNERA, seperti kanvas multi-agen di video referensi: artboard Desktop, Tablet, dan Mobile berdampingan dalam satu kanvas, bisa digeser dan di-zoom, lengkap dengan minimap, snap grid, dan panduan perataan. Kanvas kosong bila belum ada garapan; frame muncul saat anggota mulai bekerja.
+
+- Anggota Muse, ChatGPT, Gemini, dan Claude mendesain **barengan** di kanvas yang sama lewat Canvas Tool API internal SYNERA — tanpa API key tambahan dan tanpa berebut mouse Windows. Satu anggota landing page, satu dashboard desktop, satu layar mobile, satu design system dan review.
+- Tiap anggota punya kursor berwarna, nama, dan aktivitas hidupnya sendiri di kanvas, jadi terlihat siapa mengedit apa. Kunci elemen mencegah saling menimpa, artboard lain tetap jalan paralel.
+- Pemilik tetap memegang kendali: ikut mengedit, menjeda anggota, atau mengambil alih kapan pun. Status jujur — Bekerja hanya saat benar-benar bekerja, selebihnya Standby.
+- **Design system bersama**: palet warna, tipografi, spacing, radius, bayangan, dan breakpoint sebagai design token. Token berubah, semua elemen yang memakainya ikut. Komponen bisa dipakai ulang antar-artboard.
+- **Design to code**: ekspor kode nyata yang bisa dijalankan — HTML/CSS/JS, komponen React TSX, Tailwind, SVG, PNG, dan design tokens JSON — ke folder proyek `design-export/`, lalu pratinjau di localhost dan bandingkan dengan kanvas. Bukan screenshot: kode yang bisa dijalankan dan diedit.
+- Cara pakai: buka menu **Design Studio**, buat artboard atau beri instruksi di chat grup, misalnya "Tim, buat ekosistem aplikasi: Roland landing, SOUKLE dashboard, Baskara mobile, Aldo design system dan review." Desain tersimpan otomatis dan tetap ada sesudah aplikasi ditutup, dengan undo/redo dan riwayat perubahan. Panduan lengkap: [docs/design-studio.md](docs/design-studio.md).
+
+![SYNERA Design Studio](docs/screenshots/design-studio.png)
 
 ## Tampilan aplikasi
 
@@ -73,7 +87,7 @@ Gambar diambil dari aplikasi yang diuji pemilik. Contoh akun, percakapan, dan ja
 
 ### 2. Instalasi
 
-1. Unduh `SYNERA_0.4.2_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
+1. Unduh `SYNERA_0.5.0_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
 2. Jalankan installer. Nama aplikasi, pintasan, dan jendela rilis adalah **SYNERA**.
 3. Buka menu **Anggota**, tambahkan layanan, lalu login sendiri pada tiap akun. Password dan profil akun tidak disertakan dalam source.
 4. Buka **Percakapan** untuk DM atau grup. Untuk tugas PC, pilih folder melalui **Kerjakan proyek** atau **Proyek tim**.
@@ -165,7 +179,7 @@ Review visual memerlukan URL aplikasi yang berjalan atau langkah preview yang di
 | Login melalui Google gagal di jendela tersemat | Coba metode login lain yang disediakan layanan atau buka alur akun sesuai pembatasan penyedia. Jangan menyalin cookie ke repo. |
 | PR atau merge otomatis tidak terjadi | Periksa remote, autentikasi Git, izin repo, status review, dan perlindungan branch. |
 | Preview kosong | Jalankan proyek lebih dahulu, isi URL preview yang benar, dan pastikan localhost dapat dibuka. |
-| Windows memberi peringatan saat instalasi | Binary 0.4.2 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
+| Windows memberi peringatan saat instalasi | Binary 0.5.0 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
 
 ## Arsitektur
 
@@ -186,7 +200,7 @@ Mesin proyek memakai komponen `muse-agent` dan `muse-store` yang diadaptasi dari
 - UI penyedia AI dapat berubah tanpa pemberitahuan. Chat, kuota, model, login, dan media bergantung pada layanan serta paket akun.
 - Tampilan chat asli layanan tidak dengan sendirinya memiliki akses ke file PC. Perubahan file harus dibuktikan oleh mesin lokal, validasi, dan diff.
 - Konsumsi RAM/CPU bergantung pada jumlah tab WebView2 dan pekerjaan aktif. Tauri mengurangi overhead host dibanding Electron, tetapi layanan web tetap memakai memori.
-- Rilis 0.4.2 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
+- Rilis 0.5.0 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
 
 ### Hal yang belum dijanjikan oleh rilis ini
 

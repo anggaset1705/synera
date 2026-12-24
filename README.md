@@ -6,7 +6,7 @@ Add as many members as you like, in any mix: all Muse, all Gemini, all ChatGPT, 
 
 [Download the Windows installer](https://github.com/anggaset1705/synera/releases/latest) · [Bahasa Indonesia](README.id.md) · [Contributing](CONTRIBUTING.en.md) · [Development](DEVELOPMENT.md)
 
-> **Release 0.4.2:** custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, English/Indonesian interface, and owner-confirmed member removal that discards drafts/unconfirmed messages and cleans the local session/profile. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
+> **Release 0.5.0:** Design Studio — an infinite-canvas design editor where your Muse, ChatGPT, Gemini, and Claude members design in parallel on shared artboards (landing, dashboard, mobile, design system) with live cursors, shared design tokens, and design-to-code export (HTML/CSS/JS, React, Tailwind, SVG, PNG, tokens JSON) into your project folder. Plus everything from 0.4.3: custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, English/Indonesian interface, and owner-confirmed member removal that discards drafts/unconfirmed messages and cleans the local session/profile. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
 
 SYNERA is an independent community project. It is **not an official product** of Muse, OpenAI, Google, or Anthropic. Follow each provider's account terms and permissions.
 
@@ -27,6 +27,10 @@ Members, each with a provider, role, and connection status:
 The SYNERA browser card inside chat, with a live preview and **Open tab**:
 
 ![SYNERA browser card](docs/screenshots/browser-card.png)
+
+Design Studio — members designing in parallel on one infinite canvas, each with their own cursor and artboard:
+
+![SYNERA Design Studio](docs/screenshots/design-studio.png)
 
 Dark theme, English interface:
 
@@ -54,6 +58,16 @@ Dark theme, English interface:
 - SYNERA's supervisor holds the whole job: a message that fails to land is resent, a stalled member is reminded, and a failure is reported with the exact break point instead of silent hanging. You do not have to ask "is it done yet?" to keep the team moving.
 - Results are verified before they are called done — files are read back and checked, and the verified summary is what counts, not a member's claim.
 
+### Design Studio — parallel design on an infinite canvas
+
+- A full design editor inside SYNERA: infinite canvas with pan, zoom, fit-to-screen, minimap, snap grid and alignment guides, and Desktop / Tablet / Mobile artboards side by side. An empty canvas stays empty until work starts; frames appear as members create them.
+- Your Muse, ChatGPT, Gemini, and Claude members design **at the same time** on the same canvas through SYNERA's internal Canvas Tool API — no extra API key, and no fighting over one Windows mouse. One member builds the landing page, another the desktop dashboard, another the mobile screens, another the design system and review.
+- Every member has their own coloured cursor, name, and live activity on the canvas ("Creating frame", "Adding text", "Reviewing design"), so you can see who is editing what. Element locks stop members overwriting each other, while other artboards keep moving in parallel.
+- You stay in control: edit the canvas yourself while members work, pause a member, or take over their part at any time. Member status is honest — Working only while they truly work, Standby otherwise.
+- A **shared design system**: colour palette, typography, spacing, radius, shadows, and breakpoints as design tokens. Change a token and every element using it follows. Components are reusable across artboards.
+- **Design to code**: export real, runnable code — HTML/CSS/JS, React TSX components, Tailwind, SVG, PNG, and design tokens JSON — into your project folder's `design-export/`, then preview it on localhost and compare it with the canvas. Not a screenshot: code you can run and edit.
+- How to use it: open **Design Studio**, create artboards or just instruct the group in chat — "Team, build the app ecosystem: Roland landing, SOUKLE dashboard, Baskara mobile, Aldo design system and review." Designs autosave locally and survive closing the app, with undo/redo and change history. Full guide: [docs/design-studio.md](docs/design-studio.md).
+
 ### Local PC control, per member, no relay
 
 - Members can work directly on your PC: PowerShell, reading and writing files, screenshots, opening apps, clicking, typing, file dialogs, Docker, and localhost tests.
@@ -72,11 +86,11 @@ Dark theme, English interface:
 
 - **Dark and light theme** from the moon/sun icon in the top bar.
 - **English and Indonesian** interface from the globe icon — menus, panels, notifications, and live status lines all follow your choice. Member replies follow the language you write in.
-- Overview, Conversations, Members, Project, Activity, and Settings in one window. No Git menu and no manual terminal to babysit; the machinery works behind the scenes and Activity keeps the evidence.
+- Overview, Conversations, Members, Project, Design Studio, Activity, and Settings in one window. No Git menu and no manual terminal to babysit; the machinery works behind the scenes and Activity keeps the evidence.
 
 ## Getting started
 
-1. Download `SYNERA_0.4.2_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
+1. Download `SYNERA_0.5.0_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
 2. Open SYNERA and add your first member: pick a provider (Muse, ChatGPT, Gemini, or Claude), give them a name and a role, and sign in manually in the window that opens.
 3. Add more members in any mix, then create your own group and choose who is in it.
 4. Select a project folder for the group or a DM, set each member's PC permission (start with one folder), and give the team a task — or just chat.
@@ -94,7 +108,7 @@ Dark theme, English interface:
 - You sign in to each provider yourself. SYNERA does not bypass logins, quotas, or provider limits — if an account runs out of quota, SYNERA reports it and that member's status line disappears instead of hanging.
 - Members drive the providers' web chats, so provider interface changes can break a flow until SYNERA is updated.
 - PC control is powerful. Keep permissions at one folder unless you trust a member with more, and review Activity for what was done.
-- Version 0.4.2 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, and the browser card with takeover on his PC. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
+- Version 0.5.0 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, the browser card with takeover, and Design Studio acceptance on his PC: three providers created real artboards in parallel (landing, dashboard, design system, mobile), the design survived an app restart, and the exported code ran on localhost. One member was quota-blocked during that test and was reported as such. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
 
 ## Build and contribute
 
