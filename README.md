@@ -30,7 +30,6 @@ The SYNERA browser card inside chat, with a live preview and **Open tab**:
 
 Design Studio — members designing in parallel on one infinite canvas, each with their own cursor and artboard:
 
-![SYNERA Design Studio](docs/screenshots/design-studio.png)
 
 Dark theme, English interface:
 
