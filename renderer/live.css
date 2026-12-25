@@ -163,3 +163,6 @@
 @media(max-width:980px){.canvas-layout{grid-template-columns:1fr;overflow:auto}.canvas-stage{min-height:620px}.canvas-side{overflow:visible}}
 
 .canvas-member .badge{margin-left:auto;flex:none}.canvas-frame.kind-mobile .canvas-frame-body{display:grid;place-items:center}
+
+
+.browser-card-address{cursor:default;user-select:none;margin:8px 10px 0;padding:7px 12px;border:1px solid var(--line,#d7e1ee);border-radius:999px;font-size:12.5px;color:var(--muted,#5b6b80);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--surface,#fff)}.browser-card-step{padding:7px 12px 0;font-size:12.5px;font-weight:600;color:#2e76ca}

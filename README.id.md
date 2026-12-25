@@ -4,7 +4,7 @@
 
 [English](README.md) · [Unduh installer Windows](https://github.com/anggaset1705/synera/releases/latest) · [Panduan kontribusi](CONTRIBUTING.md) · [Panduan pengembangan](DEVELOPMENT.md)
 
-> **Status rilis 0.5.0:** source terbuka dan installer Windows tersedia, kini dengan **Design Studio** — editor desain infinite canvas tempat anggota Muse, ChatGPT, Gemini, dan Claude mendesain barengan dengan kursor masing-masing, design system bersama, dan ekspor jadi kode nyata. Pemilik telah menguji login dan balasan dari keempat layanan, percakapan grup, dan penerimaan Design Studio di PC-nya. Hapus akun terkonfirmasi pemilik membuang draf/pesan belum terkonfirmasi dan membersihkan sesi/profil lokal. Perilaku UI web, kuota, dan izin akun dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
+> **Status rilis 0.6.0:** kini dengan **Skill** — pasang SKILL.md nyata (folder, ZIP, cari di GitHub, atau suruh anggota mencari dan memasang; pemilik menyetujui sebelum aktif) dan skill yang cocok diambil otomatis tiap tugas. Status sebelumnya 0.5.0: source terbuka dan installer Windows tersedia, kini dengan **Design Studio** — editor desain infinite canvas tempat anggota Muse, ChatGPT, Gemini, dan Claude mendesain barengan dengan kursor masing-masing, design system bersama, dan ekspor jadi kode nyata. Pemilik telah menguji login dan balasan dari keempat layanan, percakapan grup, dan penerimaan Design Studio di PC-nya. Hapus akun terkonfirmasi pemilik membuang draf/pesan belum terkonfirmasi dan membersihkan sesi/profil lokal. Perilaku UI web, kuota, dan izin akun dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
 
 ## Isi halaman
 
@@ -49,6 +49,19 @@ Design Studio adalah editor desain **infinite canvas** di dalam SYNERA, seperti 
 
 ![SYNERA Design Studio](docs/screenshots/design-studio.png)
 
+## Browser anggota — live seperti Muse
+
+- Perintah seperti "buka browser dan masuk ke shellauction.net dan nanti jika perlu login kabarin saya" menampilkan **satu kartu Browser** di chat: status **Mengerjakan**, pratinjau hidup, tombol **Buka tab**. Jendela browser tidak terbuka sendiri; baru keluar kalau pemilik klik Buka tab. Kartu yang sama berubah di tempat dari menyiapkan sampai status akhir.
+- Anggota benar-benar mengendalikan browser langkah demi langkah dan terlihat di pratinjau: alamat diketik, situs dibuka, tautan diklik, kolom pencarian diklik lalu pencariannya diketik, formulir diisi, file diunggah. Mereka bekerja sampai tujuan perintah tercapai — **Selesai** hanya sesudah itu, bukan hanya karena halaman pertama terbuka.
+- Mentok login, kata sandi, kode OTP, captcha, atau persetujuan: kartu **Menunggu bantuan** dan anggota mengabari natural dengan kata-katanya sendiri sesuai halaman yang tampil. Pemilik klik Buka tab, memasukkan sendiri, lalu Kembalikan ke anggota dan mereka lanjut sampai tuntas. Berlaku untuk semua anggota, DM maupun grup @nama.
+
+## Skill
+
+- Pasang skill nyata ke SYNERA tiga jalur: unggah folder / `SKILL.md` / ZIP sendiri di menu **Skill**, kirim ZIP di chat dan suruh anggota memasangnya, atau suruh anggota mencari skill di GitHub — SYNERA mengunduhnya dan menunggu persetujuan pemilik sebelum aktif.
+- Skill adalah folder berisi `SKILL.md` dan file pendukungnya, tersimpan lokal di SYNERA. Skill dari anggota, ZIP, dan pencarian selalu menunggu persetujuan pemilik; tiap skill bisa dinyalakan, dimatikan, dan dihapus.
+- Pengambilannya otomatis: saat tugas berjalan, SYNERA mencocokkan tugas dengan nama, deskripsi, dan pemicu skill terpasang, lalu menyisipkan aturan skill yang cocok ke instruksi tugas anggota itu. Chat tetap bersih. Paksa satu skill dengan "pakai skill <nama>" atau `@skill:<nama>`.
+- Bukan pajangan: pasang skill, beri tugas yang cocok, hasil anggota mengikuti skill; matikan skill-nya, tugas yang sama kembali biasa. Panduan lengkap: [docs/skills.md](docs/skills.md).
+
 ## Tampilan aplikasi
 
 Gambar diambil dari aplikasi yang diuji pemilik. Contoh akun, percakapan, dan jalur folder pada gambar adalah keadaan saat pengambilan, bukan data demo bawaan installer.
@@ -87,7 +100,7 @@ Gambar diambil dari aplikasi yang diuji pemilik. Contoh akun, percakapan, dan ja
 
 ### 2. Instalasi
 
-1. Unduh `SYNERA_0.5.0_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
+1. Unduh `SYNERA_0.6.0_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
 2. Jalankan installer. Nama aplikasi, pintasan, dan jendela rilis adalah **SYNERA**.
 3. Buka menu **Anggota**, tambahkan layanan, lalu login sendiri pada tiap akun. Password dan profil akun tidak disertakan dalam source.
 4. Buka **Percakapan** untuk DM atau grup. Untuk tugas PC, pilih folder melalui **Kerjakan proyek** atau **Proyek tim**.
@@ -179,7 +192,7 @@ Review visual memerlukan URL aplikasi yang berjalan atau langkah preview yang di
 | Login melalui Google gagal di jendela tersemat | Coba metode login lain yang disediakan layanan atau buka alur akun sesuai pembatasan penyedia. Jangan menyalin cookie ke repo. |
 | PR atau merge otomatis tidak terjadi | Periksa remote, autentikasi Git, izin repo, status review, dan perlindungan branch. |
 | Preview kosong | Jalankan proyek lebih dahulu, isi URL preview yang benar, dan pastikan localhost dapat dibuka. |
-| Windows memberi peringatan saat instalasi | Binary 0.5.0 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
+| Windows memberi peringatan saat instalasi | Binary 0.6.0 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
 
 ## Arsitektur
 
@@ -200,7 +213,7 @@ Mesin proyek memakai komponen `muse-agent` dan `muse-store` yang diadaptasi dari
 - UI penyedia AI dapat berubah tanpa pemberitahuan. Chat, kuota, model, login, dan media bergantung pada layanan serta paket akun.
 - Tampilan chat asli layanan tidak dengan sendirinya memiliki akses ke file PC. Perubahan file harus dibuktikan oleh mesin lokal, validasi, dan diff.
 - Konsumsi RAM/CPU bergantung pada jumlah tab WebView2 dan pekerjaan aktif. Tauri mengurangi overhead host dibanding Electron, tetapi layanan web tetap memakai memori.
-- Rilis 0.5.0 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
+- Rilis 0.6.0 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
 
 ### Hal yang belum dijanjikan oleh rilis ini
 

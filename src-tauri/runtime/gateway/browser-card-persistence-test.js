@@ -25,7 +25,7 @@ const store = {
           if (pos >= rows.length) { req.result = null; }
           else {
             const row = rows[pos++];
-            req.result = { value: row.v, update(nv) { records[row.i] = nv; }, continue: () => queueMicrotask(step) };
+            req.result = { value: row.v, update(nv) { records[row.i] = nv; }, delete() { records[row.i] = null; }, continue: () => queueMicrotask(step) };
           }
           req.onsuccess && req.onsuccess();
         };
@@ -57,5 +57,15 @@ vm.runInNewContext(src.slice(start, end) + '\nthis.persistMessage = persistMessa
   context.persistMessage('global', { name: 'Anda', text: 'halo', historyId: 'msg-1' });
   await new Promise(r => setTimeout(r, 30));
   assert.equal(records.length, 2, 'pesan biasa tetap tersimpan');
+  // Duplikat lama id sama (snapshot Menyiapkan + berikutnya) dibersihkan
+  // saat kartu diperbarui: tinggal satu catatan, isi terbaru.
+  records.push({ room: 'global', message: { name: 'SOUKLE', historyId: 'browser-card-1', browser: { member: 'SOUKLE', status: 'Mengerjakan', step: 'Menyiapkan browser…', url: 'https://example.com/' } } });
+  card.browser = { ...card.browser, status: 'Menunggu bantuan' };
+  context.persistMessage('global', card);
+  await new Promise(r => setTimeout(r, 30));
+  const alive = records.filter(Boolean);
+  assert.equal(alive.filter(r => r.message.historyId === 'browser-card-1').length, 1, 'duplikat kartu lama harus dibersihkan');
+  assert.equal(alive.find(r => r.message.historyId === 'browser-card-1').message.browser.status, 'Menunggu bantuan');
+  assert.ok(browserBranch.includes('Menyiapkan browser'), 'displayReply membuang kartu menyiapkan tertinggal');
   console.log('PASS browser card persistence: create + final-status upsert, no duplicate, ordinary message still stored');
 })().catch(err => { console.error(err); process.exitCode = 1; });

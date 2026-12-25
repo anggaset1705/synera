@@ -65,6 +65,14 @@ contextBridge.exposeInMainWorld('kantor', {
   designState: () => ipcRenderer.invoke('design:state'),
   designApply: p => ipcRenderer.invoke('design:apply', p),
   designExport: p => ipcRenderer.invoke('design:export', p),
+  skillList: () => ipcRenderer.invoke('skill:list'),
+  skillPick: () => ipcRenderer.invoke('skill:pick'),
+  skillInstallUrl: p => ipcRenderer.invoke('skill:install-url', p),
+  skillSearch: p => ipcRenderer.invoke('skill:search', p),
+  skillApprove: p => ipcRenderer.invoke('skill:approve', p),
+  skillReject: p => ipcRenderer.invoke('skill:reject', p),
+  skillToggle: p => ipcRenderer.invoke('skill:toggle', p),
+  skillRemove: p => ipcRenderer.invoke('skill:remove', p),
 });
 
 window.addEventListener('DOMContentLoaded',()=>api.core.invoke('engine',{channel:'dev:health',args:[]}).catch(console.error));

@@ -6,7 +6,7 @@ Add as many members as you like, in any mix: all Muse, all Gemini, all ChatGPT, 
 
 [Download the Windows installer](https://github.com/anggaset1705/synera/releases/latest) · [Bahasa Indonesia](README.id.md) · [Contributing](CONTRIBUTING.en.md) · [Development](DEVELOPMENT.md)
 
-> **Release 0.5.0:** Design Studio — an infinite-canvas design editor where your Muse, ChatGPT, Gemini, and Claude members design in parallel on shared artboards (landing, dashboard, mobile, design system) with live cursors, shared design tokens, and design-to-code export (HTML/CSS/JS, React, Tailwind, SVG, PNG, tokens JSON) into your project folder. Plus everything from 0.4.3: custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, English/Indonesian interface, and owner-confirmed member removal that discards drafts/unconfirmed messages and cleans the local session/profile. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
+> **Release 0.6.0:** Skills — install real SKILL.md skills (folder, ZIP, GitHub search, or ask a member to find and install one; owner approves before activation) and matching skills are picked automatically for each task. Plus Design Studio — an infinite-canvas design editor where your Muse, ChatGPT, Gemini, and Claude members design in parallel on shared artboards (landing, dashboard, mobile, design system) with live cursors, shared design tokens, and design-to-code export (HTML/CSS/JS, React, Tailwind, SVG, PNG, tokens JSON) into your project folder. Plus everything from 0.4.3: custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, English/Indonesian interface, and owner-confirmed member removal that discards drafts/unconfirmed messages and cleans the local session/profile. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
 
 SYNERA is an independent community project. It is **not an official product** of Muse, OpenAI, Google, or Anthropic. Follow each provider's account terms and permissions.
 
@@ -69,6 +69,13 @@ Dark theme, English interface:
 - **Design to code**: export real, runnable code — HTML/CSS/JS, React TSX components, Tailwind, SVG, PNG, and design tokens JSON — into your project folder's `design-export/`, then preview it on localhost and compare it with the canvas. Not a screenshot: code you can run and edit.
 - How to use it: open **Design Studio**, create artboards or just instruct the group in chat — "Team, build the app ecosystem: Roland landing, SOUKLE dashboard, Baskara mobile, Aldo design system and review." Designs autosave locally and survive closing the app, with undo/redo and change history. Full guide: [docs/design-studio.md](docs/design-studio.md).
 
+### Skills — installable SKILL.md know-how that actually runs
+
+- Install real skills into SYNERA three ways: upload a skill folder / `SKILL.md` / ZIP yourself in the **Skills** menu, send a ZIP in chat and tell a member to install it, or tell a member to search GitHub for a skill — SYNERA downloads it and stages it for your approval before it activates.
+- A skill is a folder with `SKILL.md` plus any supporting files, stored locally in SYNERA. Skills from members, ZIPs, and search always wait for owner approval; you can switch each skill on or off and remove it.
+- Matching is automatic: when a task runs, SYNERA matches the task against installed skill names, descriptions, and triggers, and inserts the matching skill rules into that member's task instruction. Your chat stays clean — you see your task and the result, not a pasted wall of rules. Force one with "use skill <name>" or `@skill:<name>`.
+- It is not decoration: install a skill, give a matching task, and the member's result follows the skill; switch the skill off and the same task returns to normal. Full guide: [docs/skills.md](docs/skills.md).
+
 ### Local PC control, per member, no relay
 
 - Members can work directly on your PC: PowerShell, reading and writing files, screenshots, opening apps, clicking, typing, file dialogs, Docker, and localhost tests.
@@ -78,9 +85,9 @@ Dark theme, English interface:
 
 ### A visible browser the members can drive
 
-- SYNERA provides its own browser. When a member works on a website, a **Browser card** appears in chat with the status, a live preview of the page, and an **Open tab** button.
-- Members can open sites, sign up, fill forms, click, type, and upload files from the project folder by themselves.
-- When they hit a password, one-time code, or approval only you can give, they stop and ask you in chat. You enter it yourself in the visible browser window — the member never holds your password or code — then they continue on their own.
+- SYNERA provides its own browser that members drive live, Muse-style. A command like "open the browser, go to a site, and tell me if login is needed" puts **one Browser card** in chat — status **Working**, live preview, **Open tab** — and the window stays hidden until you click Open tab. The same card updates in place from preparing to preview to final status.
+- Members really drive it step by step, visible in the preview: the address is typed, the site opens, links are clicked, search boxes are clicked and the search is typed, forms are filled, files uploaded. They keep working until the goal of your command is reached — **Done** only then, never just because the first page loaded.
+- When they hit a login, password, one-time code, captcha, or approval only you can give, the card shows **Needs help** and the member tells you naturally, in their own words, what the page is asking for. You click Open tab and enter it yourself — the member never holds your password or code — then hand it back and they continue to completion.
 - **Take over** any time with **Open tab**: the member stops driving and the card shows "Taken over by owner". Press **Hand back to member** and they resume from exactly where the page was left.
 
 ### Comfort
@@ -91,7 +98,7 @@ Dark theme, English interface:
 
 ## Getting started
 
-1. Download `SYNERA_0.5.0_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
+1. Download `SYNERA_0.6.0_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
 2. Open SYNERA and add your first member: pick a provider (Muse, ChatGPT, Gemini, or Claude), give them a name and a role, and sign in manually in the window that opens.
 3. Add more members in any mix, then create your own group and choose who is in it.
 4. Select a project folder for the group or a DM, set each member's PC permission (start with one folder), and give the team a task — or just chat.
@@ -109,7 +116,7 @@ Dark theme, English interface:
 - You sign in to each provider yourself. SYNERA does not bypass logins, quotas, or provider limits — if an account runs out of quota, SYNERA reports it and that member's status line disappears instead of hanging.
 - Members drive the providers' web chats, so provider interface changes can break a flow until SYNERA is updated.
 - PC control is powerful. Keep permissions at one folder unless you trust a member with more, and review Activity for what was done.
-- Version 0.5.0 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, the browser card with takeover, and Design Studio acceptance on his PC: three providers created real artboards in parallel (landing, dashboard, design system, mobile), the design survived an app restart, and the exported code ran on localhost. One member was quota-blocked during that test and was reported as such. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
+- Version 0.6.0 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, the browser card with takeover, and Design Studio acceptance on his PC: three providers created real artboards in parallel (landing, dashboard, design system, mobile), the design survived an app restart, and the exported code ran on localhost. One member was quota-blocked during that test and was reported as such. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
 
 ## Build and contribute
 

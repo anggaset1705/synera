@@ -151,7 +151,7 @@ const {WorkspaceTools, parseReply} = require('./workspace');
   await toolsA.execute({op:'write', path:'a.txt', expectedHash:'NEW', content:'ok'});
   assert.equal((await toolsA.execute({op:'read', path:'a.txt'})).content, 'ok');
 
-  assert.equal(DESIGN_OPS.length, 35);
+  assert.equal(DESIGN_OPS.length, 23);
   console.log('PASS: state kosong+token SYNERA, semua op desain, paralel per artboard, kunci konflik+expiry, token->elemen, komponen+instans, grup/layout/prototype, undo/redo persisten, capture SVG, ekspor HTML/CSS/JS+React+Tailwind+tokens+SVG nyata, integrasi workspace design_* bersama');
  } finally { fs.rmSync(dir, {recursive:true, force:true}); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

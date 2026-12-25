@@ -90,15 +90,20 @@ function persistMessage(key,msg){
   const tx=db.transaction('messages','readwrite'),store=tx.objectStore('messages');
   tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Penyimpanan dibatalkan.'));
   if(!snapshot.historyId){store.add({room:key,message:snapshot});return;}
+  let foundDuplicate=false;
   const req=store.index('room').openCursor(IDBKeyRange.only(key));
   req.onerror=()=>reject(req.error);
   req.onsuccess=()=>{
    const cursor=req.result;
    if(cursor){
-    if(cursor.value?.message?.historyId===snapshot.historyId){cursor.update({room:key,message:snapshot});return;}
+    if(cursor.value?.message?.historyId===snapshot.historyId){
+     if(foundDuplicate){cursor.delete();}
+     else{foundDuplicate=true;cursor.update({room:key,message:snapshot});}
+     cursor.continue();return;
+    }
     cursor.continue();return;
    }
-   store.add({room:key,message:snapshot});
+   if(!foundDuplicate)store.add({room:key,message:snapshot});
   };
  })).catch(err=>historyError(err,key));
 }
@@ -110,8 +115,20 @@ async function restoreHistory(){
    const tx=db.transaction('messages','readonly'),req=tx.objectStore('messages').index('room').getAll(key);
    req.onsuccess=()=>{
     if(roomKeys().includes(key)){
-     const saved=req.result.map(r=>r.message).filter(m=>m&&typeof m==='object'),known=new Set(saved.map(m=>m.historyId).filter(Boolean));
-     threads[key]=saved.concat((threads[key]||[]).filter(m=>!m.historyId||!known.has(m.historyId)));
+     const rawSaved=req.result.map(r=>r.message).filter(m=>m&&typeof m==='object');
+     // Riwayat lama bisa menyimpan dua catatan kartu yang sama (snapshot
+     // "Menyiapkan browser…" + snapshot berikutnya): tampilkan satu saja,
+     // isi terbaru, di posisi pertama.
+     const byId=new Map(),saved=[];
+     for(const m of rawSaved){
+      if(m.historyId&&byId.has(m.historyId)){Object.assign(byId.get(m.historyId),m);continue;}
+      if(m.historyId)byId.set(m.historyId,m);
+      saved.push(m);
+     }
+     const normUrl=u=>String(u||'').replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'');
+     const deduped=saved.filter((m,i)=>!(m.browser&&/Menyiapkan browser/.test(m.browser.step||'')&&saved.some((n,j)=>j!==i&&n.browser&&n.name===m.name&&normUrl(n.browser.url)===normUrl(m.browser.url)&&!/Menyiapkan browser/.test(n.browser.step||''))));
+     const known=new Set(deduped.map(m=>m.historyId).filter(Boolean));
+     threads[key]=deduped.concat((threads[key]||[]).filter(m=>!m.historyId||!known.has(m.historyId)));
     }
     resolve();
    };
@@ -271,7 +288,7 @@ const typingState = Object.create(null); // key -> [member]
 function renderMessages() {
   const box = $('msgs');
 box.innerHTML = (threads[thread] || []).map(bubbleHtml).join('')
-    + (typingState[thread] || []).filter((m,i,list)=>list.findIndex(x=>x.name===m.name&&x.stage!=='queued')>=0?i===list.findIndex(x=>x.name===m.name&&x.stage!=='queued'):i===list.findIndex(x=>x.name===m.name)).map((m) =>
+    + (typingState[thread] || []).filter((m,i,list)=>list.findIndex(x=>x.name===m.name&&x.statusText)>=0?i===list.findIndex(x=>x.name===m.name&&x.statusText):list.findIndex(x=>x.name===m.name&&x.stage!=='queued')>=0?i===list.findIndex(x=>x.name===m.name&&x.stage!=='queued'):i===list.findIndex(x=>x.name===m.name)).map((m) =>
       `<div class="msg typing">${avatarHtml(m, 34)}<div class="bub"><span class="dots"><i></i><i></i><i></i></span> ${esc(m.name)} ${esc(m.statusText||({queued:'menunggu giliran…',ready:'sedang mengetik…',generating:'sedang mengetik…',media:'sedang membuat media…',verifying:'sedang mengetik…',downloading:'sedang membuat media…'})[m.stage]||'sedang mengetik…')}</div></div>`).join('');
   box.scrollTop = box.scrollHeight;
   box.querySelectorAll('.code-copy').forEach((b) => {
@@ -328,6 +345,12 @@ function displayReply(key, reply) {
     let existing=list.find(m=>m.historyId===reply.id);
     if(existing){existing.browser=reply.browser;existing.name=reply.name;}
     else{existing={name:reply.name,text:'',at:nowTime(),historyId:reply.id,browser:reply.browser};list.push(existing);}
+    // Satu gelembung per tugas browser: buang duplikat id yang sama dan
+    // kartu "Menyiapkan browser…" anggota+alamat yang sama yang tertinggal
+    // dari id lama; kartu yang hidup berubah di tempat.
+    const normUrl=u=>String(u||'').replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'');
+    threads[key]=list.filter(m=>m===existing||!(m.browser&&(m.historyId===reply.id||(m.name===reply.name&&normUrl(m.browser.url)===normUrl(reply.browser.url)&&/Menyiapkan browser/.test(m.browser.step||'')&&!/Menyiapkan browser/.test(reply.browser.step||'')))));
+    if(['Selesai','Terhalang'].includes(reply.browser.status)){endTyping(key,reply.name,null);const mm=members.find(x=>x.name===reply.name);if(mm)mm.status=stillTyping(reply.name)?'Bekerja':'Standby';}
     persistMessage(key,existing);
     if(thread===key)renderMessages();
     return;

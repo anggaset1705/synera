@@ -9,24 +9,36 @@ const KNOWN={
  github:'https://github.com/',
  gmail:'https://mail.google.com/',
 };
+function searchUrl(site,query){
+ const q=encodeURIComponent(String(query||'').trim());
+ if(!q)return KNOWN[site]||KNOWN.google;
+ if(site==='youtube')return 'https://www.youtube.com/results?search_query='+q;
+ if(site==='github')return 'https://github.com/search?q='+q;
+ return 'https://www.google.com/search?q='+q;
+}
 function targetUrl(rest){
- const tail=String(rest||'').trim().replace(/^[,:;-]\s*/,'').replace(/[.!]+$/,'').trim();
+ let tail=String(rest||'').trim().replace(/^[,:;-]\s*/,'').replace(/[.!]+$/,'').trim();
  if(!tail||/^(?:dong|ya|yah|sekarang|dulu|please|now)$/i.test(tail))return KNOWN.google;
- const search=tail.match(/^(?:dan\s+)?(?:cari(?:kan)?|search(?:\s+for)?)\s+(.+)$/i);
- if(search)return 'https://www.google.com/search?q='+encodeURIComponent(search[1].trim());
- const addressed=tail.match(/^(?:ke|to|pada|di|alamat|url)\s+(.+)$/i);
- const value=(addressed?addressed[1]:tail).trim();
- const explicit=value.match(/https?:\/\/[^\s]+/i)?.[0];
+ // Frasa lanjutan yang wajar dari pemilik, misalnya:
+ // "dan masuk ke youtube dan cari musik dangdut terbaru",
+ // "ke youtube lalu cari ...", "masuk youtube cari ...".
+ tail=tail.replace(/^(?:dan|lalu|terus|kemudian)\s+/i,'').trim();
+ const query=tail.match(/(?:^|\s)(?:dan\s+|lalu\s+|terus\s+|kemudian\s+)?(?:cari(?:kan)?|search(?:\s+for)?)\s+(.+)$/i)?.[1]?.trim();
+ const explicit=tail.match(/https?:\/\/[^\s]+/i)?.[0];
  if(explicit){
   try{const u=new URL(explicit);if(!u.username&&!u.password)return u.href;}catch{}
   return null;
  }
- const known=KNOWN[value.toLowerCase()];
- if(known)return known;
- if(/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?$/i.test(value))return 'https://'+value;
+ const knownName=Object.keys(KNOWN).find(name=>new RegExp('(?:^|\\s)(?:ke\\s+|di\\s+|pada\\s+|to\\s+|masuk\\s+(?:ke\\s+)?|pergi\\s+(?:ke\\s+)?|open\\s+)?'+name+'(?:\\s|$|[,.;:])','i').test(tail));
+ if(knownName)return query?{url:KNOWN[knownName],search:{site:knownName,query}}:KNOWN[knownName];
+ const addressed=tail.match(/^(?:(?:dan|lalu|terus|kemudian)\s+)?(?:masuk\s+|pergi\s+|buka\s+)?(?:ke|to|pada|di|alamat|url)\s+(.+)$/i);
+ const value=(addressed?addressed[1]:tail).trim();
+ const domain=value.match(/(?:^|\s)((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)(?:\s|$)/i)?.[1];
+ if(domain)return 'https://'+domain.replace(/[.,;]+$/,'');
+ if(query&&/^(?:dan\s+)?(?:cari(?:kan)?|search(?:\s+for)?)\s+/i.test(tail))return {url:KNOWN.google,search:{site:'google',query}};
  // "buka browser ke <kata>" diperlakukan sebagai pencarian, bukan tebakan
  // alamat. Frasa lain sesudah perintah browser tidak dianggap perintah.
- if(addressed)return 'https://www.google.com/search?q='+encodeURIComponent(value);
+ if(addressed)return searchUrl('google',value.replace(/\s+(?:dan\s+)?(?:cari(?:kan)?|search(?:\s+for)?)\s+.+$/i,''));
  return null;
 }
 function browserCommand(text){
@@ -36,8 +48,14 @@ function browserCommand(text){
  raw=raw.replace(/^@[\w.-]+\s*[:,]?\s*/,'').trim();
  const match=raw.match(/^(?:tolong\s+|please\s+|bos\s*[:,]?\s*)?(?:buka(?:kan)?|open|launch|start|jalankan)\s+(?:browser(?:nya)?|the\s+browser|synera\s+browser|browser\s+synera)\b(.*)$/i);
  if(!match)return null;
- const url=targetUrl(match[1]);
- return url?{kind:'browser-open',url}:null;
+ const target=targetUrl(match[1]);
+ if(!target)return null;
+ const url=typeof target==='string'?target:target.url;
+ const search=typeof target==='string'?null:target.search;
+ const goal=raw;
+ const needsLogin=/\b(login|log in|masuk akun|sign in)\b/i.test(goal);
+ const simple=/^(?:tolong\s+|please\s+|bos\s*[:,]?\s*)?(?:buka(?:kan)?|open|launch|start|jalankan)\s+(?:browser(?:nya)?|the\s+browser|synera\s+browser|browser\s+synera)(?:\s+(?:dan\s+)?(?:masuk\s+)?(?:ke\s+)?[^,.;]+)?$/i.test(goal)&&!needsLogin;
+ return {kind:'browser-open',url,search,goal,needsLogin,simple};
 }
 function selectBrowserMembers({text,roster,thread,group}){
  const online=(roster||[]).filter(m=>m.connected===true);

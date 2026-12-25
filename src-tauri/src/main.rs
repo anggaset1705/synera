@@ -250,7 +250,7 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
   let dir=b.root.join("synera-browser").join(&id);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
   let window=WindowBuilder::new(&app,format!("{id}-win"))
    .title(p["title"].as_str().unwrap_or("Browser SYNERA")).inner_size(1180.0,820.0)
-   .visible(true).skip_taskbar(false)
+   .visible(false).skip_taskbar(true)
    .build().map_err(|e|e.to_string())?;
   let bar_app=app.clone();let bar_page=id.clone();let bar_bridge=b.clone();let bar_id=id.clone();
   let bar=window.add_child(
@@ -292,7 +292,7 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
   if let Some(bar)=app.get_webview(&format!("{id}-bar")){let _=bar.eval(format!("document.getElementById('addr').textContent={label}"));}
   Ok(json!(true))
  }
- "browser-navigate"=>{let u=text(&p,"url")?;let parsed=tauri::Url::parse(u).map_err(|e|e.to_string())?;if !(matches!(parsed.scheme(),"http"|"https")&&parsed.host_str().is_some()&&parsed.username().is_empty()&&parsed.password().is_none()){return Err("Browser SYNERA hanya membuka http/https tanpa kredensial di URL".into())}let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){let _=w.set_skip_taskbar(false);let _=w.show();layout_browser(&app,&id);let page=app.get_webview(&id).ok_or("Browser window closed")?;page.navigate(parsed).map_err(|e|e.to_string())?;}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.navigate(parsed).map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "browser-navigate"=>{let u=text(&p,"url")?;let parsed=tauri::Url::parse(u).map_err(|e|e.to_string())?;if !(matches!(parsed.scheme(),"http"|"https")&&parsed.host_str().is_some()&&parsed.username().is_empty()&&parsed.password().is_none()){return Err("Browser SYNERA hanya membuka http/https tanpa kredensial di URL".into())}let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){layout_browser(&app,&id);let page=app.get_webview(&id).ok_or("Browser window closed")?;page.navigate(parsed).map_err(|e|e.to_string())?;}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.navigate(parsed).map_err(|e|e.to_string())?;}Ok(json!(true))}
  "navigate"=>{let u=text(&p,"url")?;if !account_url(u){return Err("Invalid navigation URL".into())}win(&app,&p)?.navigate(tauri::Url::parse(u).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;Ok(json!(true))}
  "cdp"=>{let id=text(&p,"id")?.to_owned();if !valid_label(&id){return Err("Invalid account window".into())}match app.get_webview_window(&id){Some(w)=>cdp(w,text(&p,"method")?.to_owned(),p["params"].clone()).await,None=>{let page=app.get_webview(&id).ok_or("Browser window closed")?;cdp_webview(page,text(&p,"method")?.to_owned(),p["params"].clone()).await}}}
  "url"=>{let id=text(&p,"id")?.to_owned();if !valid_label(&id){return Err("Invalid account window".into())}match app.get_webview_window(&id){Some(w)=>Ok(json!(w.url().map_err(|e|e.to_string())?.as_str())),None=>{let page=app.get_webview(&id).ok_or("Browser window closed")?;Ok(json!(page.url().map_err(|e|e.to_string())?.as_str()))}}}
