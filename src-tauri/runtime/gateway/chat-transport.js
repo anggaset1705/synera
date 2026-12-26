@@ -80,7 +80,10 @@ function browserProbe(cfg, action, prompt) {
   const textOf = el => {
     if (!el) return '';
     const clone = el.cloneNode(true);
-    clone.querySelectorAll('button,[role="button"],script,style').forEach(n => n.remove());
+    // Elemen prompt pengguna yang bersarang/berdampingan di kontainer jawaban
+    // (Gemini) tidak boleh ikut terbaca sebagai ekor jawaban terpotong.
+    clone.querySelectorAll('button,[role="button"],script,style,user-query,[data-message-author-role="user"],[data-message-role="user"],.query-text,.user-query-text').forEach(n => n.remove());
+    clone.querySelectorAll('p,div,li,h1,h2,h3,h4,h5,h6,tr,blockquote').forEach(n => n.appendChild(document.createTextNode('\n')));
     clone.querySelectorAll('pre').forEach(pre => {
       const c = pre.querySelector('code') || pre;
       const lang = (String(c.className || '').match(/language-([\w-]+)/) || [])[1] || '';
@@ -735,6 +738,18 @@ function isNewReply(cur, baseline, prompt) {
   if(cur.unsupportedMedia&&!b.unsupportedMedia)return true;
   return false;
 }
+
+function stripPromptEcho(text,prompt){
+  const t=String(text||''),p=String(prompt||'').trim();
+  if(!t||p.length<20)return t;
+  // Ekor jawaban yang merupakan awal prompt pengguna (utuh atau terpotong
+  // dengan …) adalah gema kontainer, bukan isi jawaban anggota.
+  const head=p.slice(0,40);
+  const idx=t.lastIndexOf(head);
+  if(idx<=0)return t;
+  const tail=t.slice(idx).replace(/\u2026|\.\.\.$/,'').trim();
+  return p.startsWith(tail)?t.slice(0,idx).trim():t;
+}
 async function waitForReply(adapter, session, opts = {}) {
   const wait = opts.delay || delay, now = opts.now || Date.now;
   const isMedia=opts.media??mediaRequested(opts.prompt);
@@ -762,7 +777,7 @@ async function waitForReply(adapter, session, opts = {}) {
       const quietMs=opts.stableNeeded!=null?0:(isMedia?(hasMedia?12000:45000):0);
       const hasVideo=(cur.media||[]).some(m=>m.kind==='video');
       const videoRefused=/(?:tidak bisa|tidak dapat|gagal|cannot|can't|unable to)\s+(?:\w+\s+){0,3}(?:video|animasi)|(?:video|animasi)\s+(?:gagal dibuat|tidak dapat dibuat|failed)/i.test(cur.text||'');
-      if(!active&&stable>=(opts.stableNeeded??4)&&now()-quietSince>=quietMs&&(!museVideo||hasVideo||videoRefused))return {...cur,ok:true,timeout:false,mediaMissing:museVideo&&!hasVideo};
+      if(!active&&stable>=(opts.stableNeeded??4)&&now()-quietSince>=quietMs&&(!museVideo||hasVideo||videoRefused))return {...cur,text:stripPromptEcho(cur.text,opts.prompt),ok:true,timeout:false,mediaMissing:museVideo&&!hasVideo};
     } else { key = ''; stable = 0; candidate = null; quietSince=now(); }
     // Do not show typing for 10 minutes after a completed, confirmed text
     // turn with no readable response. Fail closed, never resend or use old text.
@@ -775,4 +790,4 @@ async function waitForReply(adapter, session, opts = {}) {
   if(museVideo&&candidate?.text&&!(candidate.media||[]).some(m=>m.kind==='video'))return {...candidate,ok:true,timeout:true,mediaMissing:true,media:[],images:[]};
   return {ok:false, timeout:true, text:'', images:[], partial:!!candidate, diagnostic};
 }
-module.exports = {clearAutomationDraft,clearContextDraft,clearArchivedGroupDraft, nativeQueueScript, pollNativeQueue, ackNativeQueue, setProjectInputMode, watchNativeInput, readReply, isLoggedIn, waitForReady, sendMessage, waitForReply, isNewReply, config, mediaRequested, confirmedAfterClick, userTurnConfirmed };
+module.exports = {stripPromptEcho, clearAutomationDraft,clearContextDraft,clearArchivedGroupDraft, nativeQueueScript, pollNativeQueue, ackNativeQueue, setProjectInputMode, watchNativeInput, readReply, isLoggedIn, waitForReady, sendMessage, waitForReply, isNewReply, config, mediaRequested, confirmedAfterClick, userTurnConfirmed };

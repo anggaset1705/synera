@@ -5,7 +5,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, native, onBrowserHandback } = require('electron');
 const {NativeDmManager}=require('./gateway/native-dm');
 const { checkForUpdate, downloadFile, launchSilentInstall } = require('./gateway/updater');
-const CURRENT_VERSION = '0.6.1';
+const CURRENT_VERSION = '0.6.2';
 const path = require('path');
 const fs = require('fs');
 // Keep the original browser sessions and all local data across the SYNERA rebrand.
@@ -516,11 +516,41 @@ async function sendOne(target, text, thread, fromSupervisor=false, fileIds=[], w
     let ready=await adapter.waitForReady(session,{timeoutMs:workspace?120000:60000});
     const group=isGroupRoom(thread),groupContext=require('./gateway/group-context');
     const dm=()=>getNativeDms().saved[id]?.url||null;
-    ready=group?await groupContext.prepareGroupContext(session,adapter,ready,{dm,log:global.__kantorLog,allowAutomationDraft:!!workspace}):await ensureContext(session,adapter,ready,{recoverMapped:true});
     // Do not rotate chat or change models while a manual draft, attachment or
     // uncertain previous send is present.
     const safeSettings=!String(ready.composerText||'').trim()&&!ready.pendingAttachment&&!session.transportState?.uncertain;
-    // The service controls model and reasoning selection.
+    // Auto reasoning hemat kuota (ChatGPT/Gemini/Claude; Muse tidak
+    // disentuh): baca opsi pemilih nyata di web chat, pilih yang cukup
+    // untuk bobot tugas, turun tingkat saat kuota menipis, tidak pernah
+    // melewati batas tertinggi yang dikunci pemilik.
+    if(safeSettings&&meta.service!=='muse'&&meta.autoReasoning!==false){
+      try{
+        const {pickModel}=require('./gateway/model-picker');
+        const {decide}=require('./gateway/auto-reasoning');
+        let decision=null;
+        const picked=await pickModel(session,meta.service,options=>{
+          decision=decide({text,workspace,options,cap:meta.reasoningCap||'Tinggi',quotaRemaining:meta.quotaRemaining});
+          return decision?.option||null;
+        });
+        if(decision&&picked.applied){
+          meta.model=picked.selected;meta.models=picked.options;
+          global.__kantorLog('auto-reasoning '+meta.service+' tier='+decision.tier+(decision.quotaDowngraded?' (kuota menipis, turun dari '+decision.rawTier+')':'')+(decision.capped?' capped':'')+' model='+picked.selected+' options=['+picked.options.join(' | ')+']');
+          if(!workspace)workStatus(thread,meta.name,'memilih '+picked.selected+' untuk tugas '+decision.tier+' (hemat kuota)…');
+        }else if(decision){
+          global.__kantorLog('auto-reasoning '+meta.service+' tier='+decision.tier+' model='+decision.option+' applied=false');
+        }
+      }catch(_){/* Pemilih tidak terbaca: layanan memakai pilihannya sendiri. */}
+      // Ganti model bisa memuat ulang halaman layanan; tunggu kotak ketik
+      // kembali sebelum konteks disiapkan, jangan kirim ke halaman kosong.
+      ready=await adapter.waitForReady(session,{timeoutMs:30000}).catch(async()=>{
+        // Pilihan model tertentu (mis. mode kode Gemini) meninggalkan halaman
+        // kosong tanpa kotak ketik; muat ulang sesi sekali, jangan gagal kirim.
+        global.__kantorLog('auto-reasoning '+meta.service+' halaman kosong sesudah ganti model, muat ulang sesi');
+        await session.page?.evaluate('location.reload()').catch(()=>{});
+        return adapter.waitForReady(session,{timeoutMs:60000});
+      });
+    }
+    ready=group?await groupContext.prepareGroupContext(session,adapter,ready,{dm,log:global.__kantorLog,allowAutomationDraft:!!workspace}):await ensureContext(session,adapter,ready,{recoverMapped:true});
     if(safeSettings&&await adapter.isContextNearFull(session))await adapter.rotateChat(session,'Kamu '+target.name+', peran '+(target.role||'')+'.');
     if(group){const latest=await adapter.readReply(session);groupContext.assertGroupBaseline(session,latest,dm,{allowAutomationDraft:!!workspace});}
     const files=getAttachments().resolve(fileIds);

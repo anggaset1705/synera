@@ -32,15 +32,19 @@ const groupOf=key=>groups.find(g=>g.id===key);
 const membersFor=key=>{const g=groupOf(key);return g?members.filter(m=>g.all||g.memberIds.includes(m.accountId)):members.filter(m=>m.dmRoom===key);};
 const roomKeys=()=>[...groups.map(g=>g.id),...members.map(m=>m.dmRoom)];
 const memberPayload=m=>({accountId:m.accountId,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service,
- status:m.status,connected:!!m.connected,model:m.model,models:m.models,reasoning:m.reasoning});
+ status:m.status,connected:!!m.connected,model:m.model,models:m.models,reasoning:m.reasoning,
+ autoReasoning:m.service==='muse'?false:m.autoReasoning!==false,
+ reasoningCap:m.reasoningCap||'Tinggi',
+ quotaRemaining:(()=>{const rows=(typeof quotaCache!=='undefined'&&quotaCache[m.accountId]?.rows)||[];const vals=rows.map(r=>Number(r.remaining)).filter(Number.isFinite);return vals.length?Math.min(...vals):null;})()});
 saveGroups();
 function saveMembers() { localStorage.setItem('kantor-members', JSON.stringify(members.map(m=>({...m,status:'Standby'})))); }
 saveMembers();
 
+// Cadangan tampilan saja; opsi nyata dibaca dari pemilih web chat akun.
 const MODELS = {
-  ChatGPT: ['GPT-5', 'GPT-5 Mini', 'GPT-4o'],
-  Claude: ['Claude Opus 4.1', 'Claude Sonnet 4.5', 'Claude Haiku 4.5'],
-  Gemini: ['Auto', 'Everyday help · 4 Hydrogen', 'Deeper analysis · 4 Neon', 'Code & complex work · 4 Carbon'],
+  chatgpt: ['GPT-5', 'GPT-5 Mini', 'GPT-4o'],
+  claude: ['Claude Opus 4.1', 'Claude Sonnet 4.5', 'Claude Haiku 4.5'],
+  gemini: ['Auto', 'Everyday help · 4 Hydrogen', 'Deeper analysis · 4 Neon', 'Code & complex work · 4 Carbon'],
 };
 const REASONING = ['Rendah', 'Sedang', 'Tinggi'];
 
@@ -174,12 +178,19 @@ function openThread(key) {
 }
 
 function highlightCode(code) {
-  let h = esc(code);
-  h = h.replace(/(#[^\n]*|\/\/[^\n]*)/g, '<span class="tok-com">$1</span>');
-  h = h.replace(/(&quot;[^&]*?&quot;|'[^'\n]*')/g, '<span class="tok-str">$1</span>');
-  h = h.replace(/\b(def|return|if|elif|else|while|for|in|not|and|or|True|False|None|function|const|let|var|new|class|import|from|async|await|try|except|break|continue|print|function)\b/g, '<span class="tok-kw">$1</span>');
-  h = h.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
-  return h;
+  // Satu lintasan dari teks MENTAH: tiap token di-escape sendiri. Cara lama
+  // menumpuk regex di atas HTML ter-escape sehingga &#39; dan class="tok-com"
+  // ikut tertangkap pola string/kata kunci dan tampil rusak.
+  const token = /(--[^\n]*|#[^\n]*|\/\/[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(def|return|if|elif|else|while|for|in|not|and|or|True|False|None|function|const|let|var|new|class|import|from|async|await|try|except|break|continue|print|SELECT|UPDATE|INSERT|DELETE|WHERE|SET|AND|OR|NOT|NULL|CREATE|TABLE|PRIMARY|KEY|VALUES|JOIN|LEFT|RIGHT|GROUP|ORDER|BY|LIMIT)\b|\b(\d+(?:\.\d+)?)\b/g;
+  let out = '', last = 0, m;
+  const src = String(code || '');
+  while ((m = token.exec(src))) {
+    out += esc(src.slice(last, m.index));
+    const cls = m[1] ? 'tok-com' : m[2] ? 'tok-str' : m[3] ? 'tok-kw' : 'tok-num';
+    out += '<span class="' + cls + '">' + esc(m[0]) + '</span>';
+    last = m.index + m[0].length;
+  }
+  return out + esc(src.slice(last));
 }
 function richText(text) {
   // Heuristik: blok diawali nama bahasa + baris kode -> jadikan kartu kode.
@@ -521,13 +532,19 @@ function renderMembers() {
     // Pengaturan model + reasoning HANYA untuk layanan non-Muse.
     const modelRow = m.service === 'Muse' ? '' : `
       <div class="model-row">
-        <label>Model
-          <select data-model="${i}">${(m.models && m.models.length ? m.models : MODELS[m.service] || []).map((x) =>
-            `<option ${x === m.model ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+        <label>Auto reasoning
+          <select data-auto-reasoning="${i}">
+            <option value="on" ${m.autoReasoning !== false ? 'selected' : ''}>Hemat kuota (auto)</option>
+            <option value="off" ${m.autoReasoning === false ? 'selected' : ''}>Manual</option>
+          </select>
         </label>
-        <label>Reasoning
-          <select data-reasoning="${i}">${REASONING.map((x) =>
-            `<option ${x === m.reasoning ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        <label>Batas tertinggi
+          <select data-reasoning-cap="${i}">${REASONING.map((x) =>
+            `<option ${x === (m.reasoningCap || 'Tinggi') ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        </label>
+        <label>Model${m.autoReasoning !== false ? ' (auto)' : ''}
+          <select data-model="${i}" ${m.autoReasoning !== false ? 'disabled' : ''}>${(m.models && m.models.length ? m.models : MODELS[m.service] || []).map((x) =>
+            `<option ${x === m.model ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         </label>
       </div>`;
     return `
@@ -551,8 +568,11 @@ function renderMembers() {
   $('member-grid').querySelectorAll('[data-model]').forEach((sel) => {
     sel.addEventListener('change', () => { members[Number(sel.dataset.model)].model = sel.value;saveMembers(); });
   });
-  $('member-grid').querySelectorAll('[data-reasoning]').forEach((sel) => {
-    sel.addEventListener('change', () => { members[Number(sel.dataset.reasoning)].reasoning = sel.value;saveMembers(); });
+  $('member-grid').querySelectorAll('[data-auto-reasoning]').forEach((sel) => {
+    sel.addEventListener('change', () => { members[Number(sel.dataset.autoReasoning)].autoReasoning = sel.value === 'on';saveMembers();renderMembers(); });
+  });
+  $('member-grid').querySelectorAll('[data-reasoning-cap]').forEach((sel) => {
+    sel.addEventListener('change', () => { members[Number(sel.dataset.reasoningCap)].reasoningCap = sel.value;saveMembers(); });
   });
   $('member-grid').querySelectorAll('[data-open-hp]').forEach(btn=>{
     btn.onclick=async()=>{
@@ -599,7 +619,7 @@ $('member-save').onclick=async()=>{
  try{
   if(m){const res=await window.kantor.officeMemberChange({member:memberPayload(m)});if(!res.ok)throw Error(res.error);m.name=name;m.role=role;if(pendingProfilePhoto!==undefined)m.photo=pendingProfilePhoto;}
   else{const id=crypto.randomUUID();const n={accountId:'a-'+id,dmRoom:'dm-'+id,name,role,service,connected:false,status:'Standby',task:'Menunggu login',progress:0,active:'Baru dibuat',color:AVATAR_COLORS[members.length%AVATAR_COLORS.length]};
-   if(service!=='Muse'){n.model=MODELS[service][0];n.reasoning='Sedang';}if(pendingProfilePhoto!==undefined)n.photo=pendingProfilePhoto;members.push(n);threads[n.dmRoom]=[];}
+   if(service!=='Muse'){n.model=(MODELS[service]||[])[0];n.reasoning='Sedang';n.autoReasoning=true;n.reasoningCap='Tinggi';}if(pendingProfilePhoto!==undefined)n.photo=pendingProfilePhoto;members.push(n);threads[n.dmRoom]=[];}
   modal.hidden=true;officeRefresh();
  }catch(e){err.textContent=String(e.message||e);}finally{btn.disabled=false;}
 };
