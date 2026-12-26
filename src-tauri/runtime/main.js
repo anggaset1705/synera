@@ -5,7 +5,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, native, onBrowserHandback } = require('electron');
 const {NativeDmManager}=require('./gateway/native-dm');
 const { checkForUpdate, downloadFile, launchSilentInstall } = require('./gateway/updater');
-const CURRENT_VERSION = '0.6.0';
+const CURRENT_VERSION = '0.6.1';
 const path = require('path');
 const fs = require('fs');
 // Keep the original browser sessions and all local data across the SYNERA rebrand.
@@ -370,9 +370,9 @@ function assertMemberPermissions(root,members){
   if(perm.level==='folder'&&perm.folder){const folder=path.resolve(perm.folder);const rel=path.relative(folder,path.resolve(root));if(rel.startsWith('..'+path.sep)||rel==='..'||path.isAbsolute(rel))throw Error('Folder proyek di luar folder izin '+m.name+'. Tugas ditolak.');}
  }
 }
-async function startRoomProject(room,intent,expectedRoot,members,solo,reviewerId=null){
+async function startRoomProject(room,intent,expectedRoot,members,solo,reviewerId=null,directed=false){
  const root=mustRoot(room);assertMemberPermissions(root,members);if(path.relative(root,expectedRoot)!=='')throw Error('Folder proyek telah berubah.');
- if(solo===isGroupRoom(room))throw Error('Jenis ruang tidak cocok.');
+ if(!isGroupRoom(room)&&!solo)throw Error('Jenis ruang tidak cocok.');
  const key=roomKey(room),engine=getWork(room);
  if(starting.has(key)||terminals.has(key)||manualOps.has(key)||engine.running)throw Error('Ruang masih bekerja. Tunggu pekerjaan aktif selesai.');
  if(intent.kind==='resume'){
@@ -385,7 +385,7 @@ async function startRoomProject(room,intent,expectedRoot,members,solo,reviewerId
  if(engine.job?.status==='blocked'&&fs.existsSync(engine.file))fs.copyFileSync(engine.file,engine.file+'.history-'+engine.job.id+'-'+Date.now());
  const url=intent.url?loopback(intent.url):'';assertPort(room,url);starting.set(key,portOf(url));
  try{
-  await engine.start({root,task:intent.task,members:scopeRoster({members},room),mode:intent.mode,solo,commit:false,url,preview:intent.preview||'',reviewer:reviewerId||undefined});
+  await engine.start({root,task:intent.task,members:scopeRoster({members},room),mode:intent.mode,solo,commit:false,url,preview:intent.preview||'',reviewer:reviewerId||undefined,directed});
   return {message:'Instruksi diteruskan ke proyek lokal: '+path.basename(root)+'. Lokasi: '+root+'. Pantau progres pada Proyek.',jobId:engine.job?.id};
  }finally{starting.delete(key);}
 }
@@ -690,7 +690,7 @@ ipcMain.handle('chat:send',async(_event,payload)=>{
        const c=projectDmContext(thread);
        if(c){const i=c.info;const lines=['Proyek terpilih: '+i.name,'Folder PC: '+i.root,'Status: '+i.status+(i.jobId?' (tugas '+i.jobId+', mode '+i.mode+')':'')];if(i.total)lines.push('Pekerja siap: '+i.ready+'/'+i.total);if(i.checks)lines.push('Validasi: '+i.passed+'/'+i.checks);if(i.changed)lines.push('File diubah: '+i.changedPaths.join(', '));lines.push('Info ini dari data internal SYNERA; pesan bos tidak diteruskan ke anggota.');return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,text:lines.join('\n')}]};}
      }else if(choice?.kind==='work'){
-       const result=await startRoomProject(thread,choice.intent,choice.root,choice.selected,choice.solo,choice.reviewerId);
+       const result=await startRoomProject(thread,choice.intent,choice.root,choice.selected,choice.solo,choice.reviewerId,choice.directed);
        for(const m of choice.selected)workStatus(thread,m.name,'mesin SYNERA berjalan…');kendaliLog('[SYNERA] '+result.message);return {ok:true,targets:choice.selected.map(m=>m.name),replies:[]};
      }
    }catch(err){return {ok:false,error:String(err.message||err),targets:[],replies:[]};}
@@ -761,7 +761,7 @@ function getWork(room='global'){
     await host.mergePullRequest(remote.provider,{owner:remote.owner,repo:remote.repo,number:job.pullRequest.number,method:'merge'});record('merged');
    }
   },
-  workerEngine:params=>runAgent({...params,task:params.task+skillBlockFor(engine.job?.task||params.task),send:prompt=>sendQueued(params.member,prompt,room,true,[],taskScope(room,engine.job.id))}),
+  workerEngine:params=>runAgent({...params,send:prompt=>sendQueued(params.member,prompt+skillBlockFor(engine.job?.task||params.task),room,true,[],taskScope(room,engine.job.id))}),
   publishStatus:(name,text)=>workStatus(room,name,text),
   browserFactory:(member,root)=>browserFor(room,member,root,engine),
   publish:(name,text,files)=>publish(room,{id:randomUUID(),name,ok:true,text,files,kind:'work-log'}),
@@ -916,7 +916,7 @@ app.on('before-quit',()=>{clearInterval(nativeDmTimer);clearInterval(nativeDmPol
 // Skill SYNERA: SKILL.md terpasang lokal, diambil otomatis per tugas.
 const {SkillStore}=require('./gateway/skills');
 let skillStore=null;
-function getSkills(){if(!skillStore){process.env.SYNERA_USER_DATA=app.getPath('userData');skillStore=new SkillStore(app.getPath('userData'));}return skillStore;}
+function getSkills(){if(!skillStore){process.env.SYNERA_USER_DATA=app.getPath('userData');skillStore=new SkillStore(app.getPath('userData'));try{skillStore.seedBundled(path.join(__dirname,'bundled-skills'));}catch(e){}}return skillStore;}
 function skillBlockFor(task){try{return getSkills().promptBlock(task||'');}catch{return '';}}
 function skillIntent(text,files){
  const t=String(text||'').trim();

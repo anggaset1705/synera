@@ -5,6 +5,17 @@ SYNERA matches the task against installed skills and inserts the matching
 rules into that member's task instruction. Your chat stays clean: you see
 your task and the result, not a pasted wall of rules.
 
+## Built-in skills
+
+The SYNERA installer carries 21 built-in specialist skills (a master
+orchestrator plus 20 specialists). They are installed and active on first
+run, matched automatically like any other skill, and can be switched off
+or removed in the **Skills** menu. Updates never overwrite your changes:
+a built-in skill you removed stays removed, and one you edited stays as
+you left it. The built-in skill pack is bundled with the installer only;
+it is not part of this repository, so a from-source build starts without
+it.
+
 ## Install a skill — three ways
 
 1. **Upload it yourself.** Open the **Skills** menu and choose

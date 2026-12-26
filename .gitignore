@@ -17,3 +17,5 @@ data/
 backups/
 **/WebView2/
 **/User Data/
+
+/src-tauri/runtime/bundled-skills/

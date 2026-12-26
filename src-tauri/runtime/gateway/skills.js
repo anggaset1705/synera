@@ -259,6 +259,24 @@ class SkillStore{
   fs.rmSync(path.join(this.root,key),{recursive:true,force:true});
   delete this.state[key];this.save();return {ok:true};
  }
+ seedBundled(bundledDir){
+  // Skill bawaan installer: disemai sekali ke folder skill pengguna.
+  // Yang sudah disemai tidak disentuh lagi: hapus/mati/edit pengguna
+  // dihormati, update tidak menimpa. Isi skill bawaan tidak ada di repo.
+  let names=[];try{names=fs.readdirSync(bundledDir,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name);}catch{return {seeded:0};}
+  const done=new Set(Array.isArray(this.state.__bundledSeeded)?this.state.__bundledSeeded:[]);
+  let seeded=0;
+  for(const name of names){
+   if(done.has(name))continue;
+   done.add(name);
+   const src=path.join(bundledDir,name);
+   if(!fs.existsSync(path.join(src,'SKILL.md')))continue;
+   if(fs.existsSync(path.join(this.root,name,'SKILL.md')))continue;
+   try{this.writeEntries(path.join(this.root,name),this.entriesFromFolder(src));this.state[name]={enabled:true,source:'Bawaan SYNERA',installedAt:new Date().toISOString()};seeded++;}catch{}
+  }
+  this.state.__bundledSeeded=[...done];this.save();
+  return {seeded};
+ }
  match(taskText){
   const text=String(taskText||'');
   const lower=' '+text.toLowerCase()+' ';
@@ -283,15 +301,35 @@ class SkillStore{
   }
   return scored.sort((a,b)=>b.score-a.score).slice(0,3);
  }
+ referenceBlock(hit,taskText){
+  // Reference playbooks live outside the project folder, so SYNERA inserts
+  // the most relevant ones itself; members cannot read the skills folder
+  // with project-confined tools.
+  const dir=path.join(this.root,hit.id,'references');
+  let names=[];try{names=fs.readdirSync(dir).filter(n=>/\.md$/i.test(n));}catch{return '';}
+  if(!names.length)return '';
+  const words=new Set(String(taskText||'').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3));
+  const scored=names.map(n=>({n,score:n.toLowerCase().split(/[^a-z0-9]+/).filter(w=>words.has(w)).length*3}))
+   .sort((a,b)=>b.score-a.score||a.n.localeCompare(b.n));
+  let out='\n### References skill '+hit.name+' (tersedia: '+names.join(', ')+')\n';
+  for(const {n} of scored.slice(0,2)){
+   try{out+='\n#### references/'+n+'\n'+fs.readFileSync(path.join(dir,n),'utf8').slice(0,2500)+'\n';}catch{}
+  }
+  return out;
+ }
  promptBlock(taskText){
   const hits=this.match(taskText);
   if(!hits.length)return '';
   let block='\n\n[SYNERA SKILL — aturan kerja terpasang, ikuti untuk tugas ini]\n';
-  for(const h of hits){
-   block+='\n## Skill: '+h.name+'\n'+h.text.replace(/^---[\s\S]*?---\s*/,'').slice(0,12000)+'\n';
-   if(block.length>30000)break;
-  }
-  return block.slice(0,32000);
+  hits.forEach((h,i)=>{
+   if(i===0){
+    block+='\n## Skill: '+h.name+'\n'+h.text.replace(/^---[\s\S]*?---\s*/,'').slice(0,8000)+'\n';
+    block+=this.referenceBlock(h,taskText);
+   }else{
+    block+='\n## Skill terkait: '+h.name+' — '+h.description+'\n';
+   }
+  });
+  return block.slice(0,20000);
  }
 }
 module.exports={SkillStore,parseSkillMd,unzipEntries,slug};

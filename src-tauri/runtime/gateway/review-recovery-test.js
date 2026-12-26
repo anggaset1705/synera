@@ -16,7 +16,8 @@ assert.equal(parseReply('{"status":"continue","report":"baca","actions":[{"op":"
 assert.throws(()=>parseReply('{"nonce":"lama","status":"pass","report":"x","actions":[]}','baru'),/Nonce/);
 assert.throws(()=>parseReply('tidak ada json di sini','n4'));
 
-// Directed group routing: @Aldo (DevOps) is the worker, reviewer is someone else.
+// Directed group routing (owner rule 2026-12-26): @nama works alone,
+// others standby; a reviewer joins only when review is requested.
 const roster=[
  {id:'a-muse',accountId:'a-muse',dmRoom:'dm-muse',name:'SOUKLE',role:'Developer',service:'muse',connected:true},
  {id:'a-gemini',accountId:'a-gemini',dmRoom:'dm-gemini',name:'Roland',role:'Developer',service:'gemini',connected:true},
@@ -26,8 +27,10 @@ const roster=[
 for(const m of roster){
  const g=localIntent({text:'@'+m.name+' buat file bukti.txt',root:'/tmp/x',roster,thread:'global',group:true});
  assert.equal(g.selected[0].id,m.id,m.name+' harus pekerja pertama');
- assert.notEqual(g.reviewerId,m.id,m.name+' tidak boleh meninjau tugasnya sendiri');
- assert.equal(g.selected.length,2);
+ assert.equal(g.selected.length,1,m.name+' bekerja sendiri, anggota lain standby');
+ assert.equal(g.solo,true);assert.equal(g.directed,true);assert.equal(g.reviewerId,null);
+ const r=localIntent({text:'@'+m.name+' buat file bukti.txt lalu minta review',root:'/tmp/x',roster,thread:'global',group:true});
+ assert.equal(r.selected.length,2);assert.notEqual(r.reviewerId,m.id,m.name+' tidak boleh meninjau tugasnya sendiri');
 }
 const {classify}=require('./native-project-intent');
 assert.equal(classify('@Roland Tambahkan baris baru ke file bukti.txt di folder proyek, jangan ubah baris yang sudah ada, lalu laporkan selesai.').mode,'files');
@@ -78,13 +81,14 @@ const nonceOf=p=>p.match(/"nonce":"([^"]+)"/)[1];
   send:async(m,p)=>({ok:true,text:JSON.stringify({nonce:nonceOf(p),status:'revise',report:'Isi bukti.txt salah: harus ada baris kedua.',actions:[]})})});
  assert.notEqual(r.job.status,'completed');
 
- // 6) Directed DevOps member works; reviewer is the added member.
+ // 6) Directed DevOps member works alone; no reviewer joins unasked.
  const g=localIntent({text:'@Aldo buat file bukti.txt berisi PENANDA',root:'/tmp/x',roster,thread:'global',group:true});
- r=await runJob({members:g.selected,reviewer:g.reviewerId,workerEngine:writeWorker,
+ assert.equal(g.selected.length,1);assert.equal(g.solo,true);assert.equal(g.directed,true);
+ r=await runJob({members:g.selected,solo:g.solo,reviewer:g.reviewerId,workerEngine:writeWorker,
   send:async(m,p)=>({ok:true,text:JSON.stringify({nonce:nonceOf(p),status:'pass',report:'Sesuai.',actions:[]})})});
  assert.equal(r.job.status,'completed',JSON.stringify(r.job.log));
  assert.equal(r.job.workers[0].name,'Aldo');
- assert.notEqual(r.job.reviewer,'Aldo');
+ assert.equal(r.job.members.length,1);
  assert.equal(r.content,'PENANDA');
 
  // 7) Worker transport blocks after writing correctly; reviewer PASS on

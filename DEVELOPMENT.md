@@ -13,7 +13,7 @@ This repository contains the SYNERA 0.4.2 Tauri source used in the Windows pilot
 
 Run powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 at the repository root. It copies the locally installed Node executable, builds the Rust agent engine, installs Tauri CLI 2.13.1, and runs the branded NSIS bundle. The Windows installer is emitted under src-tauri/target/release/bundle/nsis/. The bundle includes src-tauri/runtime/ as a resource. The installed product, shortcut, and window title are SYNERA. The release host and Node child process use Windows no-console mode.
 
-Do not commit node.exe or synera-agent-engine.exe. They are generated or supplied at build time. See src-tauri/muse-agent-engine/README-SYNERA.md for the adapted MIT-licensed executor and its build behavior.
+The official installer also bundles 21 built-in specialist skills under src-tauri/runtime/bundled-skills/, supplied locally at build time and gitignored; they are seeded into the user skills folder on first run. A from-source build without that folder simply starts with no built-in skills. Do not commit the bundled skills. Do not commit node.exe or synera-agent-engine.exe. They are generated or supplied at build time. See src-tauri/muse-agent-engine/README-SYNERA.md for the adapted MIT-licensed executor and its build behavior.
 
 ## Tests
 

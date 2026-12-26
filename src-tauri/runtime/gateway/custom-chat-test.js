@@ -19,9 +19,11 @@ for(const m of roster){
 let group=localIntent({text:'@semuanya buat file test.txt',root,roster,thread:'global',group:true});
 assert.equal(group.selected.length,4);assert.equal(group.solo,false);
 group=localIntent({text:'@Roland buat file test.txt',root,roster,thread:'global',group:true});
-assert.equal(group.selected[0].id,'a-gemini');assert.equal(group.selected.length,2);
+assert.equal(group.selected[0].id,'a-gemini');assert.equal(group.selected.length,1);assert.equal(group.solo,true);assert.equal(group.directed,true);assert.equal(group.reviewerId,null);
+group=localIntent({text:'@Roland buat file test.txt lalu minta review',root,roster,thread:'global',group:true});
+assert.equal(group.selected.length,2);assert.notEqual(group.reviewerId,'a-gemini');
 assert.throws(()=>localIntent({text:'@Unknown buat file test.txt',root,roster,thread:'global',group:true}),/mention/);
-console.log('PASS group mention and dedicated reviewer routing');
+console.log('PASS group mention directed-only routing, reviewer only on explicit review request');
 const src=fs.readFileSync(path.join(__dirname,'../../../renderer/app.js'),'utf8');
 const page=src.slice(src.indexOf('function nativeDmMarkup(cr){'),src.indexOf('function renderPage()'))+'\n'+src.slice(src.indexOf('function chatPage(){'),src.indexOf('function teamPage()'));
 for(const m of [null,...roster]){
