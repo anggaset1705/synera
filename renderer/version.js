@@ -1,0 +1,1 @@
+window.SYNERA_VERSION="0.14.4";

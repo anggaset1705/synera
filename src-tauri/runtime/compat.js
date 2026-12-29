@@ -9,7 +9,7 @@ function native(method,params={}){return new Promise((resolve,reject)=>{
  const id=crypto.randomUUID(),timer=setTimeout(()=>{pending.delete(id);reject(Error('Native operation timeout: '+method));},180000);
  pending.set(id,{resolve,reject,timer});send({type:'native',id,method,params});
 });}
-const app=new EventEmitter();app.commandLine={hasSwitch:()=>true};app.getPath=k=>({userData:root,sessionData:root,appData:root,home:os.homedir(),downloads:path.join(os.homedir(),'Downloads'),temp:os.tmpdir()}[k]||root);app.setPath=()=>{};app.getVersion=()=> '0.3.1';app.whenReady=()=>Promise.resolve();app.quit=()=>{};
+const app=new EventEmitter();app.commandLine={hasSwitch:()=>true};app.getPath=k=>({userData:root,sessionData:root,appData:root,home:os.homedir(),downloads:path.join(os.homedir(),'Downloads'),temp:os.tmpdir()}[k]||root);app.setPath=()=>{};app.getVersion=()=> require('./version.json').version;app.whenReady=()=>Promise.resolve();app.quit=()=>{};
 const ipcMain={handle:(name,fn)=>handlers.set(name,fn)};
 let mainSender=null;
 function error(code,message){return Object.assign(Error(message),{code});}
@@ -40,7 +40,7 @@ class WC extends EventEmitter {
   const token=crypto.randomUUID();let timer;
   const result=new Promise((resolve,reject)=>{timer=setTimeout(()=>{downloadPending.delete(token);reject(error('DOWNLOAD_TIMEOUT','Unduhan belum selesai.'));},timeoutMs);downloadPending.set(token,{resolve,reject});});
   result.catch(()=>{});
-  try{await native('download-arm',{id:this.win.id,service,token,path:destination,limit,expected:''});if(!await (typeof expression==='function'?expression():this.executeJavaScript(expression)))throw error('DOWNLOAD_LINK','Kontrol unduh tidak ditemukan.');await result;return {quality:clickExpr?'original':'display'};}
+  try{await native('download-arm',{id:this.win.id,service,token,path:destination,limit,expected:'',opaqueImage:service==='gemini'&&media.kind==='image'&&media.geminiOpaqueImage===true&&!!clickExpr,source:String(media.url||'')});if(!await (typeof expression==='function'?expression():this.executeJavaScript(expression)))throw error('DOWNLOAD_LINK','Kontrol unduh tidak ditemukan.');await result;return {quality:clickExpr?'original':'display'};}
   finally{clearTimeout(timer);downloadPending.delete(token);await native('download-disarm',{id:this.win.id,token}).catch(()=>{});}
  }
  async artifactFrame(){
@@ -64,7 +64,7 @@ class BrowserWindow extends EventEmitter{
   if(this.destroyed)throw Error('Browser closed');
   if(this.main)throw Error('Main navigation forbidden');
   const previously=this.webContents.url;
-  if(!this.created){this.created=true;this.ready=native('create',{id:this.id,profile:this.webContents.session.profile,url,title:this.opts.title,width:this.opts.width,height:this.opts.height,visible:this.visible,authPopup:!!this.opts.authPopup});}
+  if(!this.created){this.created=true;this.ready=native('create',{id:this.id,profile:this.webContents.session.profile,url,title:this.opts.title,width:this.opts.width,height:this.opts.height,visible:this.visible,authPopup:!!this.opts.authPopup,dockable:!!this.opts.dockable});}
   else{await this.ready;this.ready=native('navigate',{id:this.id,url});}
   await this.ready;
   const started=Date.now();let observed=previously;

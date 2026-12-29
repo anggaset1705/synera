@@ -1,6 +1,6 @@
 {
     "productName":  "SYNERA",
-    "version":  "0.6.2",
+    "version":  "0.14.4",
     "identifier":  "id.synera.desktop",
     "build":  {
                   "frontendDist":  "../renderer"
@@ -14,7 +14,8 @@
                                     "width":  1440,
                                     "height":  900,
                                     "minWidth":  1024,
-                                    "minHeight":  640
+                                    "minHeight":  640,
+                                    "dragDropEnabled": false
                                 }
                             ],
                 "security":  {

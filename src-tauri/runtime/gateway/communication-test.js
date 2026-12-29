@@ -39,7 +39,7 @@ async function run(){
   await assert.rejects(()=>sendMessage(adapter,crashSession,'halo',{delay:async()=>{},confirmTimeoutMs:1000}),{code:'SEND_UNCONFIRMED'});
   assert.equal(clicks,2);
   let time=0;
-  const mediaReply=await waitForReply(adapter,fake([state({text:'sedang membuat',count:1,mediaPending:true}),state({text:'selesai',count:1,media:[{url:'https://example.com/image.png'}]})]),{baseline:state(),prompt:'buatkan gambar rumah',delay:async ms=>{time+=ms;},now:()=>time,pollMs:100,stableNeeded:2,timeoutMs:3000});
+  const mediaReply=await waitForReply(adapter,fake([state({text:'sedang membuat',count:1,mediaPending:true}),state({text:'selesai',count:1,media:[{kind:'image',url:'https://example.com/image.png'}]})]),{baseline:state(),prompt:'buatkan gambar rumah',delay:async ms=>{time+=ms;},now:()=>time,pollMs:100,stableNeeded:2,timeoutMs:3000});
   assert(mediaReply.ok);assert.equal(mediaReply.media.length,1);
   const q=new MemberQueue(1),order=[];let release;
   const first=q.enqueue('aldo',async()=>{order.push('a1-start');await new Promise(r=>{release=r;});order.push('a1-end');});

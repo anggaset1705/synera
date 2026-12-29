@@ -1,0 +1,2 @@
+# Blueprint
+Create index.html linking style.css and app.js. Include main with h1 `SYNERA QA`, normal text input #name, button #go (type button), and paragraph #result initially Ready. The committed app.js changes #result to Hello + the typed name after #go click. Responsive CSS: main max-width:720px, no horizontal overflow; no external resources. Do not change baseline tests, app.js, quality policy or build script.

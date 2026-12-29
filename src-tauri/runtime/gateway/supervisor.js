@@ -50,7 +50,7 @@ class Supervisor {
     this.file = opts.file || path.join(__dirname, 'task-watch.json');
     this.onNudge = opts.onNudge || (() => {});
     this.onStuck = opts.onStuck || (() => {});
-    this.isBusy = opts.isBusy || (() => false);
+    this.isBusy = opts.isBusy || (() => false);this.enabled=opts.enabled||(()=>true);
     this.now = opts.now || (() => Date.now());
     this.limits = Object.assign({}, DEFAULTS, opts.limits || {});
     this.tasks = new Map(); // memberId -> {task, started, lastActivity, nudges}
@@ -138,7 +138,7 @@ class Supervisor {
    * Satu putaran pemeriksaan. Dipanggil timer, dan langsung oleh tes.
    * @returns {string[]} id anggota yang disuruh lanjut pada putaran ini
    */
-  check() {
+  check() {if(!this.enabled())return [];
     const nudged = [];
     const now = this.now();
     for (const [id, t] of [...this.tasks.entries()]) {

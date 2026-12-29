@@ -1,0 +1,51 @@
+'use strict';
+const fs=require('fs'),fsp=fs.promises,path=require('path'),os=require('os'),cp=require('child_process'),assert=require('assert/strict');
+const {WorkSupervisor}=require('./work-supervisor'),{attachIsolation}=require('./isolated-controller');
+const {IsolatedProject}=require('./isolated-project');
+const git=(r,...a)=>cp.execFileSync('git',['-c','core.autocrlf=false','-c','commit.gpgSign=false',...a],{cwd:r,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','pipe']}).trim();
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const dir=await fsp.mkdtemp(path.join(os.tmpdir(),'synera-controller-'));const root=path.join(dir,'source'),managedRoot=path.join(dir,'managed');await fsp.mkdir(root);
+ try{
+  git(root,'init','-b','main');git(root,'config','user.name','QA');git(root,'config','user.email','qa@example.invalid');await fsp.writeFile(path.join(root,'base.txt'),'BASE');git(root,'add','.');git(root,'commit','-m','base');
+  const base=git(root,'rev-parse','HEAD'),refs=git(root,'show-ref');
+  const sourceUntouched=()=>{assert.equal(git(root,'rev-parse','HEAD'),base);assert.equal(git(root,'show-ref'),refs);assert.equal(git(root,'status','--porcelain'),'');assert.equal(fs.readFileSync(path.join(root,'base.txt'),'utf8'),'BASE')};
+  const workers=Array.from({length:5},(_,i)=>({name:'W'+i,role:'Developer',service:i%2?'gemini':'muse',accountId:'w'+i})),members=[{name:'Asisten',role:'Master Orchestrator',service:'muse',accountId:'master'},{name:'Roland',role:'QA',service:'gemini',accountId:'reviewer'},...workers],opts={root,task:'Create five independent files',members,mode:'isolated-files',maxConcurrency:5};
+  let peak=0,active=0,turns=new Map(),review=0,stages=[],failure=false,hold=null,seenHold=false,plans=0,reviewFailure=null,reviewAttempts=[],badFormat=false,settled=false,workerAttempt=null;
+  const send=async(m,p,ids,meta)=>{
+   const nonce=p.match(/"nonce":"([^"]+)"/)?.[1];assert.ok(nonce);
+   const response=o=>({ok:true,text:JSON.stringify({nonce,...o})});
+   if(m.name==='Asisten'){plans++;return response({assignments:workers.map(x=>({member:x.name,task:'Create '+x.name+'.txt',acceptance:'File exists',dependsOn:[],mode:'files'}))})}
+   if(m.name==='Roland'){reviewAttempts.push(meta?.reviewAttempt||null);if(reviewFailure)return {ok:false,code:reviewFailure};if(badFormat){badFormat=false;return {ok:true,text:'{"nonce":"stale","status":"pass"}'}}const head=p.match(/Integration revision: ([a-f0-9]+)/)[1];return review++===0?response({head,status:'continue',actions:workers.map(x=>({op:'read',path:x.name+'.txt'}))}):response({head,status:'pass',report:'fixture review passed',actions:[]})}
+   active++;peak=Math.max(peak,active);try{
+    if(hold){seenHold=true;await hold}else await wait(120);
+    if(failure&&m.name==='W0'){if(failure==='BUSY')return {ok:false,code:'BUSY'};if(failure==='SEND_UNCONFIRMED')return {ok:false,code:'SEND_UNCONFIRMED'};if(failure==='REPLY_TIMEOUT')return {ok:false,code:'REPLY_TIMEOUT'};throw Error('fixture provider failed');}
+    if(m.name==='W0'&&meta?.taskAttempt)workerAttempt=meta.taskAttempt;const n=(turns.get(m.name)||0)+1;turns.set(m.name,n);
+    return n===1?response({status:'continue',actions:[{op:'write',path:m.name+'.txt',expectedHash:'NEW',content:m.name}]}):response({status:'ready',report:'fixture verified',actions:[]});
+   }finally{active--}
+  };
+  const make=(name)=>attachIsolation(new WorkSupervisor({file:path.join(dir,name+'.json'),send,update:j=>stages.push({status:j.status,workers:j.workers?.map(w=>w.status)}),publishStatus:()=>{}}),{managedRoot,canRestartTask:async()=>settled});
+  let engine=make('job');const other=make('other');
+  await assert.rejects(engine.start({...opts,freeTerminal:true}),/no preview/);
+  await engine.start(opts);
+  await assert.rejects(other.start(opts),/isolated project is active/);
+  await engine.isolationPromise;
+  assert.equal(engine.job.status,'review_ready');assert.equal(peak,5);assert.equal(engine.job.workers.length,5);assert.ok(engine.job.workers.every(w=>w.status==='integrated'));assert.equal(engine.job.changed.length,5);assert.equal(engine.job.checks.length,2);assert.ok(engine.job.checks[0].detail.includes('no product tests'));
+  assert.ok(stages.some(s=>s.workers?.filter(x=>x==='running').length===5));assert.equal(JSON.parse(fs.readFileSync(engine.file)).status,'review_ready');sourceUntouched();
+  for(const w of workers)assert.equal(fs.readFileSync(path.join(engine.job.integrationPath,w.name+'.txt'),'utf8'),w.name);
+  console.log('PASS real supervisor opt-in, five concurrent workers, live persisted projection, independent review, source untouched');
+  turns.clear();review=0;reviewFailure='SEND_UNCONFIRMED';await engine.start(opts);await engine.isolationPromise;assert.equal(engine.job.status,'blocked');assert.ok(engine.job.workers.every(w=>w.status==='integrated'));const savedHead=engine.job.integrationHead,savedWorkers=JSON.stringify(engine.job.workers.map(w=>[w.taskId,w.commit])),savedTurns=JSON.stringify([...turns]),savedPlan=plans;reviewFailure=null;review=0;badFormat=true;const reviewRestart=make('job');reviewRestart.resume(root);await reviewRestart.isolationPromise;assert.equal(reviewRestart.job.status,'review_ready');assert.equal(reviewRestart.job.integrationHead,savedHead);assert.equal(JSON.stringify(reviewRestart.job.workers.map(w=>[w.taskId,w.commit])),savedWorkers);assert.equal(JSON.stringify([...turns]),savedTurns);assert.equal(plans,savedPlan);assert.ok(reviewAttempts.at(-1));assert.equal((await IsolatedProject.inspect(reviewRestart.job.isolationDir)).reviewHistory.length,1);sourceUntouched();engine=reviewRestart;
+  console.log('PASS explicit independent read-only review restart uses fresh context; same worker commits and head; no replan or worker replay');
+  turns.clear();review=0;failure=true;await engine.start(opts);await engine.isolationPromise;assert.equal(engine.job.status,'blocked');assert.ok(engine.job.workers.some(w=>w.name==='W0'&&w.status==='blocked'));assert.ok(engine.job.workers.some(w=>w.name!=='W0'&&w.status==='ready'));sourceUntouched();const noReplay=JSON.stringify([...turns]);engine.resume(root);await engine.isolationPromise;assert.equal(engine.job.status,'blocked');assert.match(engine.job.note,/uncertain or non-retryable/);assert.equal(JSON.stringify([...turns]),noReplay);engine.abandon();assert.equal(engine.job.status,'cancelled');console.log('PASS individual failure isolated and no false completion or replay');
+  turns.clear();review=0;failure='BUSY';await engine.start(opts);await engine.isolationPromise;assert.equal(engine.job.status,'blocked');const oldId=engine.job.id,oldPlanCount=plans,oldWorkers=engine.job.workers.filter(w=>w.name!=='W0').map(w=>[w.name,w.commit,turns.get(w.name)]);assert.ok(oldWorkers.every(w=>w[1]));
+  failure=false;const reopenedSafe=make('job');reopenedSafe.resume(root);await reopenedSafe.isolationPromise;assert.equal(reopenedSafe.job.status,'review_ready');assert.equal(reopenedSafe.job.id,oldId);assert.equal(plans,oldPlanCount);for(const [name,commit,count] of oldWorkers){assert.equal(reopenedSafe.job.workers.find(w=>w.name===name).commit,commit);assert.equal(turns.get(name),count)}assert.equal(turns.get('W0'),2);sourceUntouched();engine=reopenedSafe;
+  console.log('PASS restart recovery of known pre-send failure reuses sealed commits; no replan or duplicate successful work');
+  turns.clear();review=0;failure='SEND_UNCONFIRMED';await engine.start(opts);await engine.isolationPromise;assert.equal(engine.job.status,'blocked');const ambiguous=JSON.stringify([...turns]);const blockedPlan=plans;engine.resume(root);await engine.isolationPromise;assert.equal(engine.job.status,'blocked');assert.match(engine.job.note,/uncertain or non-retryable/);assert.equal(JSON.stringify([...turns]),ambiguous);assert.equal(plans,blockedPlan);engine.abandon();sourceUntouched();
+  console.log('PASS ambiguous SEND_UNCONFIRMED cannot be replayed');
+  turns.clear();review=0;failure='REPLY_TIMEOUT';await engine.start(opts);await engine.isolationPromise;assert.equal(engine.job.status,'blocked');const timeoutSaved=JSON.stringify([...turns]);const timeoutPlans=plans;const successful=engine.job.workers.filter(w=>w.name!=='W0').map(w=>[w.name,w.commit]);engine.resume(root);await engine.isolationPromise;assert.match(engine.job.note,/not been verified idle/);assert.equal(JSON.stringify([...turns]),timeoutSaved);settled=true;failure=false;engine.resume(root);await engine.isolationPromise;assert.equal(engine.job.status,'review_ready');assert.ok(workerAttempt);assert.equal(plans,timeoutPlans);for(const [name,commit] of successful)assert.equal(engine.job.workers.find(w=>w.name===name).commit,commit);sourceUntouched();console.log('PASS settled confirmed timeout restarts only failed worker with fresh attempt, preserves peer commits');
+  turns.clear();review=0;failure=false;let release;hold=new Promise(r=>release=r);await engine.start(opts);for(let i=0;i<300&&!seenHold;i++)await wait(50);assert.ok(seenHold);engine.pause();release();await engine.isolationPromise;assert.equal(engine.job.status,'paused');assert.equal(engine.job.changed.length,0);const state=await IsolatedProject.inspect(engine.job.isolationDir);assert.ok(state.tasks.every(t=>!t.receipts.some(x=>x.op==='write')));sourceUntouched();
+  const reopened=make('job');assert.equal(reopened.job.status,'paused');hold=null;turns.clear();const pausedPlan=plans;reopened.resume(root);await reopened.isolationPromise;assert.equal(reopened.job.status,'review_ready');assert.equal(plans,pausedPlan);sourceUntouched();assert.equal((await IsolatedProject.inspect(engine.job.isolationDir)).recovery,'manual-verification-required');
+  console.log('PASS safe pause with verified in-flight reply, no post-pause write, restart resume, no replan');
+  console.log('ALL_CONTROLLER_TESTS_PASSED');
+ }finally{await fsp.rm(dir,{recursive:true,force:true,maxRetries:4,retryDelay:200})}
+})().catch(e=>{console.error(e.stack);process.exitCode=1});

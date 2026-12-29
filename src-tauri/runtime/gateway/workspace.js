@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('fs/promises'), path=require('path'), crypto=require('crypto'), cp=require('child_process');
-const {DesignCanvas,DESIGN_OPS,READ_OPS:DESIGN_READ_OPS}=require('./design-canvas');
+const {DESIGN_OPS,READ_OPS:DESIGN_READ_OPS}=require('./design-canvas'); const {openDesignDocument,applyAgentDesign}=require('./design-documents');
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const blocked=/^(?:\.git|node_modules|\.env(?:\..*)?|\.npmrc|\.netrc|\.ssh|\.aws|\.azure|\.config|\.git-credentials|credentials(?:[.-].*)?|secrets?(?:[.-].*)?|.*\.(?:pem|pfx|p12|key|kdbx)|id_(?:rsa|ed25519).*|\.venv|venv|dist|build|coverage)$/i;
@@ -38,7 +38,7 @@ const OP_ALIASES={list:'list',list_files:'list',ls:'list',read:'read',read_file:
 for(const op of DESIGN_OPS){OP_ALIASES['design_'+op]='design_'+op;OP_ALIASES[op]='design_'+op;}
 // Satu DesignCanvas bersama per file: anggota paralel mengedit kanvas yang
 // sama (kunci per elemen di dalam DesignCanvas yang menjaga konflik).
-const designCanvases=new Map();
+
 function designFileFor(root,opts={}){
  if(opts.designFile)return path.resolve(opts.designFile);
  if(process.env.SYNERA_DESIGN_FILE)return path.resolve(process.env.SYNERA_DESIGN_FILE);
@@ -48,8 +48,8 @@ function designFileFor(root,opts={}){
 function getDesignCanvas(root,opts={}){
  if(opts.designCanvas)return opts.designCanvas;
  const file=designFileFor(root,opts);
- if(!designCanvases.has(file))designCanvases.set(file,new DesignCanvas(file));
- return designCanvases.get(file);
+
+ return openDesignDocument(file);
 }
 function jsonCandidates(str){
  const out=[];
@@ -148,7 +148,7 @@ class WorkspaceTools{
      if(!inside(this.root,wanted)||wanted===this.root)throw Error('Folder ekspor desain harus di dalam folder proyek.');
      args.outDir=wanted;
     }
-    const result=getDesignCanvas(this.root,{designFile:this.designFile,designCanvas:this.designCanvas}).apply(who,op,args);
+    const result=applyAgentDesign(getDesignCanvas(this.root,{designFile:this.designFile,designCanvas:this.designCanvas}),who,op,args);
     if(op==='export_design'&&result.files)result.files=Object.fromEntries(Object.entries(result.files).map(([k,v])=>[k,Buffer.byteLength(v)+' bytes']));
     if(op==='capture_artboard')delete result.dataUri;
     this.onLog(a.op,result);

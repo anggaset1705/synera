@@ -1,0 +1,52 @@
+/* Chat media: cards fit the visual's true dimensions; actions are accessible icon buttons. */
+#app[data-workspace="v3"] .reply .attachment-card,#app .attachment-card{box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:9px;width:max-content;max-width:100%;min-width:0;border-radius:11px;overflow:hidden}
+#app[data-workspace="v3"] .reply .attachment-visual,#app .attachment-visual{width:calc(var(--media-width,320px) + 20px);max-width:100%}
+#app .attachment-visual .media-open{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;line-height:0}
+#app .attachment-visual .chat-img,#app .attachment-visual .chat-video{display:block;width:100%;height:auto;max-height:none;max-width:100%;object-fit:contain;margin:0;border-radius:7px}
+#app .attachment-visual .chat-video{background:#151923}
+#app .attachment-document{width:330px;max-width:100%}
+#app .attachment-details{min-width:0;gap:3px;display:grid;text-align:left}
+#app .attachment-name{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#app .attachment-details small{font-size:10.5px;white-space:normal;overflow-wrap:anywhere;color:var(--muted)}
+#app .attachment-file-open{display:flex;gap:10px;align-items:center;text-align:left;background:none;border:0;color:inherit;padding:3px 1px;width:100%;cursor:pointer}
+#app .attachment-file-symbol{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:8px;background:var(--surface2,var(--surface));border:1px solid var(--line)}
+#app .attachment-file-symbol svg{width:23px;height:23px}
+#app .attachment-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin:0;padding:5px 0 0;border-top:1px solid var(--line)}
+#app .attachment-actions button,#app .code-actions button{display:inline-flex;align-items:center;justify-content:center;width:29px;height:29px;min-width:29px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text);cursor:pointer}
+#app .attachment-actions button:hover,#app .code-actions button:hover{border-color:var(--line);background:var(--surface2,var(--surface))}
+#app .attachment-actions button:focus-visible,#app .code-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#app .ws-media-view .attachment-visual{width:100%;max-width:100%;margin:0}
+#app .ws-media-view .attachment-visual .chat-img,#app .ws-media-view .attachment-visual .chat-video{width:100%;height:auto;max-height:70vh;object-fit:contain}
+#app .code-block,#app .syntax-editor{--code-bg:#fbfcfe;--code-fg:#24292f;--code-muted:#6e7781;--code-key:#cf222e;--code-string:#0a3069;--code-number:#0550ae;--code-comment:#6e7781;--code-fn:#8250df;--code-attr:#116329;--code-tag:#116329;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--line);border-radius:9px;overflow:hidden;max-width:100%;min-width:0}
+#app[data-mode="dark"] .code-block,#app[data-mode="dark"] .syntax-editor{--code-bg:#1e1e1e;--code-fg:#d4d4d4;--code-muted:#858585;--code-key:#569cd6;--code-string:#ce9178;--code-number:#b5cea8;--code-comment:#6a9955;--code-fn:#dcdcaa;--code-attr:#9cdcfe;--code-tag:#569cd6}
+#app .code-head{padding:6px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--code-muted);background:var(--code-bg);border-bottom:1px solid var(--line)}
+#app .code-head>span:first-child{display:flex;align-items:center;gap:6px}
+#app .code-actions{display:flex;gap:3px}
+#app .syntax-body{overflow:auto;max-height:410px;padding:9px 0;font:12.5px/1.65 Consolas,'Cascadia Code',monospace;tab-size:4;white-space:pre;user-select:text}
+#app .syntax-line{display:flex;min-height:1.65em;width:max-content;min-width:100%}
+#app .syntax-no{display:block;flex:0 0 42px;text-align:right;padding:0 12px 0 3px;color:var(--code-muted);user-select:none;position:sticky;left:0;background:var(--code-bg)}
+#app .syntax-line code{font:inherit;white-space:pre;padding-right:16px;color:var(--code-fg);background:transparent}
+#app .tok-kw{color:var(--code-key)}#app .tok-str{color:var(--code-string)}#app .tok-num{color:var(--code-number)}#app .tok-com{color:var(--code-comment);font-style:italic}#app .tok-fn{color:var(--code-fn)}#app .tok-attr{color:var(--code-attr)}#app .tok-tag{color:var(--code-tag)}
+#app .syntax-editor .syntax-body{max-height:66vh}
+#app .syntax-editor textarea{font:12.5px/1.65 Consolas,'Cascadia Code',monospace;white-space:pre;tab-size:4;background:var(--code-bg);color:var(--code-fg);border:0;resize:vertical;width:100%;min-height:280px;padding:10px}
+#app .syntax-editor .syntax-editor-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+#app .syntax-editor .syntax-editor-bar input{min-width:80px;flex:1}
+#app .attachment-preview-body{padding:10px;min-width:0}
+#app .attachment-preview-body pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto}
+#app .syntax-edit-area{display:flex;height:min(57vh,510px);min-height:220px;position:relative;font:12.5px/1.65 Consolas,'Cascadia Code',monospace;background:var(--code-bg);color:var(--code-fg)}
+#app .syntax-edit-gutter{flex:0 0 42px;text-align:right;white-space:pre;padding:9px 9px 9px 0;overflow:hidden;color:var(--code-muted);user-select:none;font:inherit}
+#app .syntax-edit-layer{position:relative;flex:1;min-width:0;overflow:hidden}
+#app .syntax-edit-layer pre,#app .syntax-edit-layer textarea{position:absolute;inset:0;display:block;width:100%;height:100%;box-sizing:border-box;font:inherit;line-height:inherit;white-space:pre;word-wrap:normal;overflow:auto;tab-size:4;padding:9px 12px;margin:0;border:0;border-radius:0;resize:none;background:transparent;text-align:left;letter-spacing:normal;min-height:0;outline:0}
+#app .syntax-edit-layer pre{pointer-events:none;color:var(--code-fg);scrollbar-width:none}
+#app .syntax-edit-layer textarea{color:transparent;caret-color:var(--code-fg);-webkit-text-fill-color:transparent}
+#app .syntax-edit-layer textarea::selection{background:#729af75c}
+#app .syntax-editor-note{padding:9px;font-size:11px;color:var(--code-muted);border-top:1px solid var(--line)}
+#app .archive-entry{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
+#app .archive-entry small{white-space:nowrap;color:var(--muted)}
+
+#app .pdf-pagebar{display:flex;justify-content:center;align-items:center;gap:14px;padding:8px;border-bottom:1px solid var(--line)}#app .pdf-pagebar button{border:1px solid var(--line);border-radius:6px;padding:4px 12px;color:var(--text);background:var(--surface);font-size:18px}#app .pdf-pagebar button:disabled{opacity:.35}#app .pdf-preview-page{display:block;width:100%;height:auto;margin:8px 0;border:1px solid var(--line);background:white}
+/* Match workspace specificity; editing layer must be transparent over highlighted text. */
+#app[data-workspace="v3"] .syntax-editor .syntax-edit-layer #ws-code-editor,#app[data-workspace="v3"] .syntax-editor .syntax-edit-layer #ws-code-color{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;background:transparent;border:0;border-radius:0;padding:9px 12px;margin:0;font:inherit;line-height:inherit;letter-spacing:normal;white-space:pre;tab-size:4;resize:none;outline:0;box-shadow:none}
+#app[data-workspace="v3"] .syntax-editor .syntax-edit-layer #ws-code-editor{z-index:2;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--code-fg);overflow:auto}
+#app[data-workspace="v3"] .syntax-editor .syntax-edit-layer #ws-code-color{z-index:1;color:var(--code-fg);pointer-events:none;overflow:auto}
+#app[data-workspace="v3"] .syntax-editor .syntax-edit-layer #ws-code-editor:focus-visible{outline:0}

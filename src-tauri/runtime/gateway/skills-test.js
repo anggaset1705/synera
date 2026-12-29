@@ -26,7 +26,7 @@ const {SkillStore,parseSkillMd}=require('./skills');
  fs.mkdirSync(zipSrc,{recursive:true});
  fs.writeFileSync(path.join(zipSrc,'SKILL.md'),'---\nname: skill-zip\ndescription: Skill dari zip anggota\n---\n# Skill Zip\nAturan zip.\n');
  const zipPath=path.join(tmp,'skill-zip.zip');
- cp.execFileSync('python3',['-c','import zipfile,sys,os\nz=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED)\nfor root,dirs,files in os.walk(sys.argv[2]):\n for f in files:\n  p=os.path.join(root,f);z.write(p,os.path.relpath(p,os.path.dirname(sys.argv[2])))\nz.close()',zipPath,zipSrc]);
+ cp.execFileSync(process.env.PYTHON || (process.platform==='win32'?'python':'python3'),['-c','import zipfile,sys,os\nz=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED)\nfor root,dirs,files in os.walk(sys.argv[2]):\n for f in files:\n  p=os.path.join(root,f);z.write(p,os.path.relpath(p,os.path.dirname(sys.argv[2])))\nz.close()',zipPath,zipSrc]);
  const r2=store.installFromPath(zipPath,{source:'ZIP anggota',approve:true,member:'Roland'});
  assert.equal(r2.pending,true);assert.equal(store.pending().length,1);
  assert.equal(store.list().length,1,'pending belum aktif');
@@ -35,7 +35,7 @@ const {SkillStore,parseSkillMd}=require('./skills');
  assert.equal(store.pending().length,0);
  // traversal zip rejected/skipped
  const evil=path.join(tmp,'evil.zip');
- cp.execFileSync('python3',['-c','import zipfile,sys\nz=zipfile.ZipFile(sys.argv[1],"w")\nz.writestr("../SKILL.md","# Jahat")\nz.writestr("ok/SKILL.md","---\\nname: ok-skill\\ndescription: ok\\n---\\n# OK\\n")\nz.close()',evil]);
+ cp.execFileSync(process.env.PYTHON || (process.platform==='win32'?'python':'python3'),['-c','import zipfile,sys\nz=zipfile.ZipFile(sys.argv[1],"w")\nz.writestr("../SKILL.md","# Jahat")\nz.writestr("ok/SKILL.md","---\\nname: ok-skill\\ndescription: ok\\n---\\n# OK\\n")\nz.close()',evil]);
  const r3=store.installFromPath(evil,{approve:true});
  assert.equal(r3.name,'ok-skill');
  store.rejectPending(r3.id);

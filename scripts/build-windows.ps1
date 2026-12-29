@@ -1,5 +1,8 @@
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
+$tag=if($env:GITHUB_REF -like 'refs/tags/*'){$env:GITHUB_REF_NAME}else{''}
+& "$PSScriptRoot\check-version.ps1" -Tag $tag
+$ErrorActionPreference='Stop'
 $runtime = Join-Path $root "src-tauri\runtime"
 $node = (Get-Command node.exe -ErrorAction Stop).Source
 Copy-Item $node (Join-Path $runtime "node.exe") -Force

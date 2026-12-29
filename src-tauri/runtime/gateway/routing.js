@@ -197,7 +197,7 @@ function planRelayWave(frontier,roster,seenEdges,maxEdges=12) {
   const byId=new Map();
   for(const entry of frontier||[]) {
     if(!entry?.ok||!entry.text)continue;
-    const sender=roster.find(m=>m.name===entry.name);
+    const matches=roster.filter(m=>entry.memberId?m.id===entry.memberId:m.name===entry.name);const sender=matches.length===1?matches[0]:null;
     if(!sender)continue;
     for(const dest of relayTargets(sender,entry.text,roster)) {
       const edge=sender.id+'>'+dest.id;

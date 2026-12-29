@@ -1,0 +1,28 @@
+'use strict';
+const assert=require('node:assert/strict'),{policy,resourceAdmission,createGovernor}=require('./isolated-resources');
+(async()=>{
+ const muse={service:'muse'},gemini={service:'gemini'},state={used:0,providers:{}};let clock=100000,writes=0,stop=false;
+ const settings={turnBudget:4,providerPerMinute:2,cooldownMs:30000,waitLimitMs:65000};
+ const make=()=>createGovernor({state,settings,now:()=>clock,wait:async ms=>{if(ms!==250)clock+=ms},cpu:()=>({total:0,idle:0}),save:()=>writes++,shouldStop:()=>stop,free:()=>16*1048576*1024});
+ let g=make();await g.acquire(muse);await g.acquire(muse);assert.equal(clock,100000);
+ g=make();await g.acquire(muse);assert.equal(clock,160000);assert.equal(state.used,3);
+ await g.acquire(gemini);assert.equal(state.used,4);assert.equal(writes,4);
+ await assert.rejects(g.acquire(muse),e=>e.code==='RESOURCE_BUDGET');
+ const state2={used:0,providers:{}};
+ const make2=()=>createGovernor({state:state2,settings,now:()=>clock,wait:async ms=>{if(ms!==250)clock+=ms},cpu:()=>({total:0,idle:0}),save:()=>writes++,shouldStop:()=>stop,free:()=>16*1048576*1024});
+ g=make2();g.observe(muse,{ok:false,code:'RATE_LIMITED'});const before=clock;g=make2();await g.acquire(muse);assert.equal(clock,before+30000);
+ stop=true;await assert.rejects(g.acquire(gemini),e=>e.code==='STOPPED_SAFE');stop=false;
+ assert.throws(()=>resourceAdmission(3,policy(),()=>100*1048576),e=>e.code==='RESOURCE_WAIT');
+ assert.throws(()=>policy({providerPerMinute:0}),/Invalid resource policy/);
+ const bad=createGovernor({state:{used:0,providers:{}},save:()=>{throw Error('disk write failed')},free:()=>16*1048576*1024});
+ await assert.rejects(bad.acquire(muse),/disk write failed/);
+ const accounts={used:0,providers:{}},m1={service:'muse',accountId:'a'},m2={service:'muse',accountId:'b'};
+ const a=createGovernor({state:accounts,settings,now:()=>clock,wait:async ms=>{if(ms!==250)clock+=ms},cpu:()=>({total:0,idle:0}),save:()=>{},free:()=>16*1048576*1024});
+ a.observe(m1,{ok:false,code:'QUOTA_LIMIT'});const beforePeer=clock;await a.acquire(m2);assert.equal(clock,beforePeer);await a.acquire(m1);assert.equal(clock,beforePeer+30000);
+ let total=0;const cpuState={used:0,providers:{}};const high=createGovernor({state:cpuState,settings,wait:async()=>{},cpu:()=>({total:(total+=100),idle:0}),save:()=>{},free:()=>16*1048576*1024});
+ await assert.rejects(high.acquire(muse),e=>e.code==='RESOURCE_WAIT');assert.equal(cpuState.used,0);
+ const cap={used:0,providers:{}};const capGov=createGovernor({state:cap,settings:{turnBudget:1},wait:async()=>{},cpu:()=>({total:0,idle:0}),save:()=>{},free:()=>16*1048576*1024});
+ const outcomes=await Promise.allSettled([capGov.acquire(m1),capGov.acquire(m2)]);assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);assert.equal(cap.used,1);
+ console.log('PASS account-specific quota cooldown, peer not delayed, CPU admission and concurrent budget reservations');
+ console.log('PASS persistent local request budget, per-provider rolling window, explicit cooldown, restart, stop, RAM admission, write-before-send failure');
+})().catch(e=>{console.error(e.stack);process.exitCode=1});

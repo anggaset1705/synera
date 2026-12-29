@@ -259,24 +259,6 @@ class SkillStore{
   fs.rmSync(path.join(this.root,key),{recursive:true,force:true});
   delete this.state[key];this.save();return {ok:true};
  }
- seedBundled(bundledDir){
-  // Skill bawaan installer: disemai sekali ke folder skill pengguna.
-  // Yang sudah disemai tidak disentuh lagi: hapus/mati/edit pengguna
-  // dihormati, update tidak menimpa. Isi skill bawaan tidak ada di repo.
-  let names=[];try{names=fs.readdirSync(bundledDir,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name);}catch{return {seeded:0};}
-  const done=new Set(Array.isArray(this.state.__bundledSeeded)?this.state.__bundledSeeded:[]);
-  let seeded=0;
-  for(const name of names){
-   if(done.has(name))continue;
-   done.add(name);
-   const src=path.join(bundledDir,name);
-   if(!fs.existsSync(path.join(src,'SKILL.md')))continue;
-   if(fs.existsSync(path.join(this.root,name,'SKILL.md')))continue;
-   try{this.writeEntries(path.join(this.root,name),this.entriesFromFolder(src));this.state[name]={enabled:true,source:'Bawaan SYNERA',installedAt:new Date().toISOString()};seeded++;}catch{}
-  }
-  this.state.__bundledSeeded=[...done];this.save();
-  return {seeded};
- }
  match(taskText){
   const text=String(taskText||'');
   const lower=' '+text.toLowerCase()+' ';

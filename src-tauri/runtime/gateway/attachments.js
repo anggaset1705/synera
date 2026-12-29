@@ -145,6 +145,7 @@ class AttachmentStore {
         if(m.viewer==='claude-artifact'&&session.service==='claude'&&isArtifactURL(m.url)&&/^[a-z0-9-]{1,100}$/.test(session.memberId||''))item.artifact={url:m.url,memberId:session.memberId};
         const original=await session.downloadAttachment(m,item.path,Math.min(MAX_FILE,MAX_TOTAL-total));
         const f=await this.finish(item,{kind:m.kind,...(original||{})}); total+=f.size; files.push(f);
+        if(session.service==='gemini'&&f.kind==='image'&&f.quality!=='original')warnings.push('Gambar Gemini tersedia sebagai pratinjau. File asli belum berhasil diunduh; buka HP anggota untuk mencoba unduhan asli.');
       } catch(e) {
         if(item){this.items.delete(item.id);await fs.promises.rm(item.dir,{recursive:true,force:true}).catch(()=>{});}
         if(global.__kantorLog)global.__kantorLog('media capture failed kind='+String(m?.kind||'unknown')+' code='+String(e.code||'ERROR'));
@@ -256,7 +257,7 @@ function museViewerStatus(){
   const visible=e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&getComputedStyle(e).visibility!=='hidden';
   const label=b=>(b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||'').trim();
   const controls=[...document.querySelectorAll('button,[role="button"],a[download]')].filter(b=>visible(b)&&!s.controls.has(b)&&!b.disabled);
-  const downloads=controls.filter(b=>/^(?:download(?: image| original| file| full size| full-size)?|save image|unduh(?: gambar| file| ukuran penuh)?|simpan gambar)$/i.test(label(b)));
+  const downloads=controls.filter(b=>/^(?:download(?: image| original| file| full size| full-size)?|save image|unduh(?: gambar| file| ukuran penuh)?|simpan gambar|Herunterladen|Bild herunterladen|Datei herunterladen|Télécharger|Descargar|Baixar|ダウンロード|다운로드|下载|下載|تنزيل)$/i.test(label(b)));
   // A newly opened viewer may load a bigger exact-aspect-ratio version. Do not
   // confuse the persistent Muse avatar or another pre-existing chat image.
   const candidates=[...document.querySelectorAll('img')].filter(i=>visible(i)&&!s.images.has(i.currentSrc||i.src)&&!i.closest('[aria-label="Muse avatar"],[class*="hatch-muse-charm"],[data-testid="hatch-chat-attachment-presentation-image"]')&&i.naturalWidth>Math.max(128,s.width-1)&&i.naturalHeight>Math.max(128,s.height-1)&&(!s.width||!s.height||Math.abs(i.naturalWidth/i.naturalHeight-s.width/s.height)<0.04))
@@ -266,12 +267,12 @@ function museViewerStatus(){
 }
 function clickMuseViewerDownload(){
   const s=window.__kantorViewerProbe;if(!s)return false;
-  const buttons=[...document.querySelectorAll('button,[role="button"],a[download]')].filter(b=>!s.controls.has(b)&&!b.disabled&&b.getBoundingClientRect().width>0&&b.getBoundingClientRect().height>0&&/^(?:download(?: image| original| file| full size| full-size)?|save image|unduh(?: gambar| file| ukuran penuh)?|simpan gambar)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||'').trim()));
+  const buttons=[...document.querySelectorAll('button,[role="button"],a[download]')].filter(b=>!s.controls.has(b)&&!b.disabled&&b.getBoundingClientRect().width>0&&b.getBoundingClientRect().height>0&&/^(?:download(?: image| original| file| full size| full-size)?|save image|unduh(?: gambar| file| ukuran penuh)?|simpan gambar|Herunterladen|Bild herunterladen|Datei herunterladen|Télécharger|Descargar|Baixar|ダウンロード|다운로드|下载|下載|تنزيل)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||'').trim()));
   if(buttons.length!==1)return false;buttons[0].click();return true;
 }
 function closeMuseViewer(){
   const s=window.__kantorViewerProbe;if(!s)return;
-  const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>!s.controls.has(b)&&b.getBoundingClientRect().width>0&&b.getBoundingClientRect().height>0&&/^(?:close(?: image| preview| viewer)?|tutup(?: gambar| pratinjau)?)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||'').trim()));
+  const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>!s.controls.has(b)&&b.getBoundingClientRect().width>0&&b.getBoundingClientRect().height>0&&/^(?:close(?: image| preview| viewer)?|tutup(?: gambar| pratinjau)?|Schließen|Fermer|Cerrar|Fechar|閉じる|닫기|关闭|關閉|إغلاق)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||'').trim()));
   if(buttons.length===1)buttons[0].click();
   else document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));
   delete window.__kantorViewerProbe;
@@ -345,6 +346,42 @@ async function downloadGeminiRendering(wc,media,destination,limit){
     await wc.executeJavaScript('(()=>{if(window.__kantorGeminiPng?.id==='+q(token)+')delete window.__kantorGeminiPng;})()',true).catch(()=>{});
   }
 }
+// Gemini also exposes the official Download action in the inline image card.
+async function openGeminiInlineDownload(url){
+  const visible=e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&getComputedStyle(e).visibility!=='hidden';
+  const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||'').trim();
+  const images=[...document.querySelectorAll('generated-image img')].filter(i=>visible(i)&&(i.currentSrc||i.src)===url&&i.naturalWidth>128&&i.naturalHeight>128);
+  if(images.length!==1)return false;
+  const img=images[0],r=img.getBoundingClientRect();
+  let menu=null;
+  for(let p=img.parentElement,n=0;p&&n<8;p=p.parentElement,n++){
+    const other=[...p.querySelectorAll('img')].filter(i=>visible(i)&&i.naturalWidth>128&&i.naturalHeight>128&&i!==img&&(i.currentSrc||i.src)!==url);
+    if(other.length)break;
+    const buttons=[...p.querySelectorAll('button,[role="button"]')].filter(b=>{
+      const t=b.getBoundingClientRect();
+      return visible(b)&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&/^(?:More options|Opsi lainnya|Opsi lainnya untuk gambar|Weitere Optionen|Mehr Optionen|Plus d[\u0027\u2019]options|Más opciones|Mais opções|その他のオプション|더보기|추가 옵션|更多选项|更多選項|المزيد من الخيارات)$/i.test(label(b))&&t.left>=r.left-16&&t.right<=r.right+16&&t.top>=r.top-16&&t.bottom<=r.top+100;
+    });
+    if(buttons.length>1)return false;
+    if(buttons.length===1){menu=buttons[0];break;}
+  }
+  if(!menu)return false;
+  const before=new Set([...document.querySelectorAll('[role="menuitem"]')].filter(visible));
+  if(before.length)return false;
+  window.__kantorGeminiInline={menu,before};
+  menu.click();
+  for(let j=0;j<15;j++){
+    await new Promise(r=>setTimeout(r,150));
+    const items=[...document.querySelectorAll('[role="menuitem"]')].filter(e=>visible(e)&&!before.has(e)&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&/^(?:Download|Unduh|Herunterladen|Télécharger|Descargar|Baixar|Descarregar|ダウンロード|다운로드|下载|下載|تنزيل)$/i.test(label(e)));
+    if(items.length===1){items[0].click();return true;}
+    if(items.length>1)return false;
+  }
+  return false;
+}
+function closeGeminiInlineDownload(){
+  const s=window.__kantorGeminiInline;if(!s)return;
+  if(s.menu?.isConnected&&s.menu.getAttribute('aria-expanded')==='true')s.menu.click();
+  delete window.__kantorGeminiInline;
+}
 // Only the currently selected Gemini generated image, and the newly opened viewer.
 // Its More options menu has the provider's official Download action.
 async function openGeminiDownload(url){
@@ -357,19 +394,19 @@ async function openGeminiDownload(url){
   button.click();
   for(let n=0;n<15;n++){
     await new Promise(r=>setTimeout(r,200));
-    const close=[...document.querySelectorAll('button[aria-label="Close"],button[aria-label="Tutup"]')].filter(e=>visible(e)&&!previous.has(e));
+    const close=[...document.querySelectorAll('button[aria-label="Close"],button[aria-label="Tutup"],button[aria-label="Schließen"],button[aria-label="Fermer"],button[aria-label="Cerrar"],button[aria-label="Fechar"],button[aria-label="閉じる"],button[aria-label="닫기"],button[aria-label="关闭"],button[aria-label="關閉"],button[aria-label="إغلاق"]')].filter(e=>visible(e)&&!previous.has(e));
     if(close.length!==1)continue;
     window.__kantorGeminiViewer.close=close[0];
     let menu;
     for(let p=close[0].parentElement,i=0;p&&i<6;i++,p=p.parentElement){
-      const m=[...p.querySelectorAll('button[aria-label="More options"],button[aria-label="Opsi lainnya"]')].filter(e=>visible(e)&&!previous.has(e)&&!e.disabled);
+      const m=[...p.querySelectorAll('button[aria-label="More options"],button[aria-label="Opsi lainnya"],button[aria-label="Weitere Optionen"],button[aria-label="Mehr Optionen"],button[aria-label="Plus d’options"],button[aria-label="Más opciones"],button[aria-label="Mais opções"],button[aria-label="その他のオプション"],button[aria-label="더보기"],button[aria-label="추가 옵션"],button[aria-label="更多选项"],button[aria-label="更多選項"],button[aria-label="المزيد من الخيارات"]')].filter(e=>visible(e)&&!previous.has(e)&&!e.disabled);
       if(m.length===1){menu=m[0];break;}
     }
     if(!menu)continue;
     menu.click();
     for(let j=0;j<10;j++){
       await new Promise(r=>setTimeout(r,150));
-      const items=[...document.querySelectorAll('[role="menuitem"]')].filter(e=>visible(e)&&!previous.has(e)&&!e.disabled&&/^(?:Download|Unduh)$/i.test((e.getAttribute('aria-label')||e.innerText||'').trim()));
+      const items=[...document.querySelectorAll('[role="menuitem"]')].filter(e=>visible(e)&&!previous.has(e)&&!e.disabled&&/^(?:Download|Unduh|Herunterladen|Télécharger|Descargar|Baixar|Descarregar|ダウンロード|다운로드|下载|下載|تنزيل)$/i.test((e.getAttribute('aria-label')||e.innerText||'').trim()));
       if(items.length===1){items[0].click();return true;}
       if(items.length>1)return false;
     }
@@ -405,6 +442,13 @@ function museVideoViewerStatus(){
   const dialogs=[...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')].filter(e=>visible(e)&&!s.old.has(e)&&(e.innerText||'').includes(s.name));
   const dialog=dialogs.find(d=>!dialogs.some(x=>x!==d&&d.contains(x)))||null;
   if(!dialog)return null;s.dialog=dialog;
+  // Hidden WebViews can defer media loading. Request preload/play only for
+  // this verified attachment dialog; never open the native provider window.
+  const players=[...dialog.querySelectorAll('video')].filter(visible);
+  if(document.hidden&&players.length===1&&players[0].readyState<2&&!s.preloadRequested){
+    const player=players[0];s.preloadRequested=true;player.preload='auto';player.muted=true;
+    try{player.play().catch(()=>{});}catch(_){}
+  }
   const vids=[...dialog.querySelectorAll('video')].filter(v=>visible(v)&&v.videoWidth>0&&v.videoHeight>0&&Number.isFinite(v.duration)&&v.duration>0&&!!(v.currentSrc||v.src||v.querySelector('source')?.src));
   if(vids.length!==1)return null;
   const v=vids[0];return {url:v.currentSrc||v.src||v.querySelector('source')?.src,width:v.videoWidth,height:v.videoHeight,duration:v.duration};
@@ -412,7 +456,7 @@ function museVideoViewerStatus(){
 function closeMuseVideo(){
   const s=window.__kantorMuseVideoViewer;if(!s)return;
   const dialog=s.dialog||[...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')].find(e=>!s.old.has(e)&&(e.innerText||'').includes(s.name));
-  const close=[...dialog?.querySelectorAll('button[aria-label="Close"],button[aria-label="Tutup"]')||[]].filter(e=>e.getBoundingClientRect().width>0);
+  const close=[...dialog?.querySelectorAll('button[aria-label="Close"],button[aria-label="Tutup"],button[aria-label="Schließen"],button[aria-label="Fermer"],button[aria-label="Cerrar"],button[aria-label="Fechar"],button[aria-label="閉じる"],button[aria-label="닫기"],button[aria-label="关闭"],button[aria-label="關閉"],button[aria-label="إغلاق"]')||[]].filter(e=>e.getBoundingClientRect().width>0);
   if(close.length===1)close[0].click();
   delete window.__kantorMuseVideoViewer;
 }
@@ -426,6 +470,7 @@ async function verifyMuseVideoFile(destination,metadata,serviceResult){
 async function downloadMuseVideo(wc,media,destination,limit){
   let opened=false;
   try{
+    if(typeof wc.cdp==='function')await wc.cdp('Page.setWebLifecycleState',{state:'active'}).catch(()=>{});
     opened=await wc.executeJavaScript('('+openMuseVideo.toString()+')('+JSON.stringify(media.viewerLabel||'')+')',true);
     if(!opened)throw err('DOWNLOAD_LINK','Kartu video Muse belum dapat dibuka.');
     let result=null;
@@ -451,6 +496,9 @@ async function downloadAttachment(wc,service,media,destination,limit=MAX_FILE){
     try{return await captureDownload(wc,service,media,destination,limit,exp,25000);}catch(e){if(e.code==='FILE_SIZE')throw e;await fs.promises.rm(destination,{force:true}).catch(()=>{});}
   }
   if(service==='gemini'&&media.kind==='image'&&media.url?.startsWith('blob:')){
+    try{return await captureDownload(wc,service,{...media,geminiOpaqueImage:true},destination,limit,'('+openGeminiInlineDownload.toString()+')('+JSON.stringify(media.url)+')',30000);}
+    catch(e){if(e.code==='FILE_SIZE')throw e;await fs.promises.rm(destination,{force:true}).catch(()=>{});}
+    finally{await wc.executeJavaScript('('+closeGeminiInlineDownload.toString()+')()',true).catch(()=>{});}
     try{
       return await captureDownload(wc,service,media,destination,limit,'('+openGeminiDownload.toString()+')('+JSON.stringify(media.url)+')',25000);
     }catch(e){if(e.code==='FILE_SIZE')throw e;await fs.promises.rm(destination,{force:true}).catch(()=>{});}
@@ -486,38 +534,43 @@ async function downloadAttachment(wc,service,media,destination,limit=MAX_FILE){
 }
 // Use only a real file input belonging to or uniquely associated with the current chat.
 // CDP sends file paths to Chromium without loading video bytes into the renderer.
-async function uploadViaInput(wc,files,findInput,checkUpload,openPicker) {
+async function uploadViaInput(wc,files,findInput,checkUpload,openPicker,groups=[files]) {
   if(!files.length)return;
   if(wc.debugger.isAttached())throw err('UPLOAD_BUSY','Debugger browser sedang dipakai. Tutup DevTools anggota.');
   const base=await checkUpload();
   if(base.pending)throw err('UNSENT_ATTACHMENT','Ada lampiran/draf belum terkirim di HP; periksa dahulu.');
-  const names=files.map(f=>f.name);
-  let attached=false, objectId, chooserNode, listening=false;
+  if(!Array.isArray(groups)||groups.flat().length!==files.length||new Set(groups.flat()).size!==files.length||groups.flat().some(f=>!files.includes(f)))throw err('UPLOAD_PLAN','Rencana upload tidak valid.');
+  let attached=false,objectId,chooserNode,listening=false;
   const onChooser=(_e,method,params)=>{if(method==='Page.fileChooserOpened'&&params.backendNodeId)chooserNode=params.backendNodeId;};
+  const uploaded=[];
   try{
     wc.debugger.attach('1.3');attached=true;
-    async function locate(){
-      const expression=await findInput();
-      const {result}=await wc.debugger.sendCommand('Runtime.evaluate',{expression,returnByValue:false});
-      objectId=result?.objectId;
-      return objectId;
+    for(const batch of groups){
+      objectId=null;chooserNode=null;
+      async function locate(){
+        const expression=await findInput(batch);
+        const {result}=await wc.debugger.sendCommand('Runtime.evaluate',{expression,returnByValue:false});
+        objectId=result?.subtype==='null'?null:result?.objectId;
+        return objectId;
+      }
+      if(!await locate()){
+        if(!listening){await wc.debugger.sendCommand('Page.enable');await wc.debugger.sendCommand('Page.setInterceptFileChooserDialog',{enabled:true});wc.debugger.on('message',onChooser);listening=true;}
+        await openPicker();
+        for(let n=0;n<12&&!objectId&&!chooserNode;n++){await pause(300);if(n===3&&!chooserNode){await openPicker();}if(!chooserNode)await locate();}
+      }
+      if(!objectId&&!chooserNode)throw err('UPLOAD_NOT_SUPPORTED','Kontrol upload untuk jenis file ini belum ditemukan. Periksa HP anggota.');
+      await wc.debugger.sendCommand('DOM.setFileInputFiles',{...(chooserNode?{backendNodeId:chooserNode}:{objectId}),files:batch.map(f=>f.path)});
+      uploaded.push(...batch);
+      const names=uploaded.map(f=>f.name);
+      let streak=0,verified=false,lastStatus=null;
+      for(let n=0;n<120;n++){
+        await pause(500);const state=await checkUpload(names);lastStatus=state;
+        if(state.error)throw err('UPLOAD_REJECTED','Layanan menolak lampiran. Periksa jenis/ukuran file di HP.');
+        if(state.confirmed&&!state.loading){if(++streak>=2){verified=true;break;}}else streak=0;
+      }
+      if(!verified)throw err('UPLOAD_UNCONFIRMED','Lampiran belum terverifikasi ('+uploaded.length+'/'+files.length+'; '+batch.map(f=>f.kind).join(',')+'; kartu '+(lastStatus?.count??'unknown')+'; loading '+!!lastStatus?.loading+'). Periksa HP sebelum mengirim lagi.');
+      if(objectId){await wc.debugger.sendCommand('Runtime.releaseObject',{objectId}).catch(()=>{});objectId=null;}
     }
-    if(!await locate()){
-      await wc.debugger.sendCommand('Page.enable');
-      await wc.debugger.sendCommand('Page.setInterceptFileChooserDialog',{enabled:true});
-      wc.debugger.on('message',onChooser);listening=true;
-      await openPicker();
-      for(let n=0;n<12&&!objectId&&!chooserNode;n++){await pause(300);if(n===3&&!chooserNode){await openPicker();}if(!chooserNode)await locate();}
-    }
-    if(!objectId&&!chooserNode)throw err('UPLOAD_NOT_SUPPORTED','Kontrol upload layanan belum ditemukan. Buka HP untuk upload secara manual.');
-    await wc.debugger.sendCommand('DOM.setFileInputFiles',{...(chooserNode?{backendNodeId:chooserNode}:{objectId}),files:files.map(f=>f.path)});
-    for(let n=0;n<120;n++){
-      await pause(500);
-      const state=await checkUpload(names);
-      if(state.error)throw err('UPLOAD_REJECTED','Layanan menolak lampiran. Periksa jenis/ukuran file di HP.');
-      if(state.confirmed&&!state.loading)return;
-    }
-    throw err('UPLOAD_UNCONFIRMED','Lampiran belum terverifikasi. Periksa HP sebelum mengirim lagi.');
   }finally{
     if(attached){if(listening){wc.debugger.removeListener('message',onChooser);await wc.debugger.sendCommand('Page.setInterceptFileChooserDialog',{enabled:false}).catch(()=>{});}if(objectId)await wc.debugger.sendCommand('Runtime.releaseObject',{objectId}).catch(()=>{});try{wc.debugger.detach();}catch(_){}}
   }

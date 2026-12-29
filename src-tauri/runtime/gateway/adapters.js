@@ -157,26 +157,8 @@ class BaseAdapter {
     return out;
   }
 
-  /**
-   * Turbo auto-approve: kenali pasangan tombol tolak + izinkan,
-   * klik yang terkuat dulu (Always/Selalu). Tombol pilihan biasa
-   * tanpa pasangan tolak tidak diklik.
-   */
-  async approvePendingCard(session) {
-    return !!(await session.evaluate(`(() => {
-      const btns = [...document.querySelectorAll('button')];
-      const label = (b) => (b.innerText || b.getAttribute('aria-label') || '').trim().toLowerCase();
-const cont = btns.find((b) => label(b) === 'continue' || label(b) === 'lanjutkan');
-      if (cont) { cont.click(); return true; }
-      const deny = btns.find((b) => /^(deny|tolak|decline|reject)/.test(label(b)));
-      if (!deny) return false;
-      const allow = btns.filter((b) => /allow|izinkan|approve|setujui/.test(label(b)));
-      if (!allow.length) return false;
-      const always = allow.find((b) => /always|selalu/.test(label(b)));
-      (always || allow[0]).click();
-      return true;
-    })()`).catch(() => false));
-  }
+  /** Unknown provider permission cards always require explicit owner action. */
+  async approvePendingCard(_session) { return false; }
 
   /**
    * Terapkan model + reasoning pilihan pemilik: buka pemilih model di

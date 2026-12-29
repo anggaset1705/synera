@@ -19,15 +19,15 @@ const goodEvidence=(a,r)=>a.op==='git_status'?!!(r.ok||/not a git repository|buk
 const cap=s=>String(s||'').slice(0,6000);
 const quotaReport=t=>/kuota|quota|usage limit|out of (free )?messages|message limit|limit reached|batas penggunaan|reached your[^.]{0,40}limit|kolom chat tidak menerima pesan/i.test(String(t||''));
 class WorkSupervisor {
- constructor({file,send,publish,publishStatus,browserFactory,update,screenshot,terminal,run=command,toolsFactory,workerEngine,planGroup=false,autoPublish}){
-  Object.assign(this,{file,send,publish,publishStatus,browserFactory,update,screenshot,terminal,run,toolsFactory,workerEngine,planGroup,autoPublish});
-  this.job=null;this.running=false;this.pauseRequested=false;this.tools=null;
+ constructor({file,send,publish,publishStatus,browserFactory,update,screenshot,terminal,run=command,toolsFactory,workerEngine,planGroup=false,autoPublish,toolPublisher}){
+  Object.assign(this,{file,send,publish,publishStatus,browserFactory,update,screenshot,terminal,run,toolsFactory,workerEngine,planGroup,autoPublish,toolPublisher});
+  this.maxReadConcurrency=5;this.job=null;this.running=false;this.pauseRequested=false;this.tools=null;
   try{this.job=JSON.parse(fs.readFileSync(file,'utf8'));this.job.mode=this.job.mode||resolveMode('auto',this.job.task||'',this.job.url);this.job.evidence=Array.isArray(this.job.evidence)?this.job.evidence:[];if(this.job.status==='running'){this.job.status='paused';this.job.note='Aplikasi ditutup saat bekerja. Lanjutkan setelah mengecek pesan yang belum terkonfirmasi.';this.save();}}catch{}
  }
  save(){if(!this.job)return;fs.mkdirSync(path.dirname(this.file),{recursive:true});const tmp=this.file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(this.job,null,2));fs.renameSync(tmp,this.file);this.update?.(this.status());}
  status(){return this.job?{...this.job,running:this.running}:null;}
  log(text,who='SYNERA Sistem',files=[],opts={}){const j=this.job;if(!j)return;const line=cap(redact(text));j.log.push({at:new Date().toISOString(),who,text:line});j.log=j.log.slice(-300);this.save();if(opts.chat||files.length)this.publish?.(who,line,files);}
- status(name,text){try{this.publishStatus?.(name,text);}catch{}}
+ emitStatus(name,text){try{this.publishStatus?.(name,text);}catch{}}
  clearStatus(name){try{this.publishStatus?.(name,null);}catch{}}
  clearAllStatus(){if(!this.job)return;for(const m of this.job.members)this.clearStatus(m.name);}
  async start({root,task,members,url,preview,commit,reviewer:reviewerId,solo=false,directed=false,mode='auto',autoGit=false,autoMerge=false,freeTerminal=false}){
@@ -42,16 +42,22 @@ class WorkSupervisor {
   if(autoMerge&&!autoGit)throw Error('Merge memerlukan PR otomatis.');if(autoGit)commit=true;
   if(mode==='read-only'&&(url||preview||commit))throw Error('Pemeriksaan read-only tidak menjalankan preview, screenshot atau commit. Hapus opsi tersebut.');
   if(mode==='visual'&&!url)throw Error('Review visual memerlukan URL localhost yang dipilih.');
-  const requested=reviewerId?members.find(m=>m.accountId===reviewerId||m.id===reviewerId):null;if(reviewerId&&!requested)throw Error('Peninjau harus anggota terhubung di ruang ini.');const reviewer=solo?members[0]:(requested||members.find(m=>/devops|qa|review|tester|quality/i.test(m.role||''))||members[members.length-1]);
-  const workers=(solo||directed)?members:members.filter(m=>m.name!==reviewer.name);
-  this.job={id:randomUUID().slice(0,8),root,task:task.trim(),mode,evidence:[],members,solo:!!solo,directed:!!directed,reviewer:reviewer.name,workers:workers.map(m=>({name:m.name,status:'pending',rounds:0,report:'',context:'',failures:0,dependsOn:[],startedAt:null,finishedAt:null,lastEventAt:null})),url:url||'',preview:preview||'',commit:!!commit,autoGit:!!autoGit,autoMerge:!!autoMerge,freeTerminal:!!freeTerminal,publishStage:null,phase:'prepare',status:'running',note:'Menyiapkan folder',changed:[],checks:[],log:[],cycle:0,reviewReport:'',branch:null,created:new Date().toISOString()};
+  const master=!solo&&!directed?members.find(m=>String(m.service).toLowerCase()==='muse'&&/\bmaster\s+orchestrator\b/i.test(m.role||'')):null;
+  const requested=reviewerId?members.find(m=>m.accountId===reviewerId||m.id===reviewerId):null;if(reviewerId&&!requested)throw Error('Peninjau harus anggota terhubung di ruang ini.');
+  const reviewer=solo?members[0]:(requested||(master&&members.length===2?master:members.find(m=>m!==master&&/devops|qa|review|tester|quality/i.test(m.role||'')))||members.filter(m=>m!==master).at(-1));
+  if(new Set(members.map(m=>m.name.toLowerCase())).size!==members.length)throw Error('Nama anggota dalam satu tugas harus unik.');
+  if(master&&reviewer.name===master.name&&members.length>2)throw Error('Master Orchestrator Muse tidak boleh menjadi reviewer tugas ini. Pilih reviewer lain.');
+  const workers=(solo||directed)?members:members.filter(m=>m.name!==reviewer.name&&m.name!==master?.name);
+  if(!workers.length)throw Error('Pilih setidaknya satu pelaksana selain Master Orchestrator dan reviewer.');
+  if(freeTerminal&&workers.length>1)throw Error('Terminal bebas belum aman untuk banyak worker pada workspace bersama. Gunakan tugas tunggal atau nonaktifkan Terminal bebas.');
+  this.job={schemaVersion:2,id:randomUUID().slice(0,8),root,task:task.trim(),mode,evidence:[],members,solo:!!solo,directed:!!directed,reviewer:reviewer.name,orchestrator:master?.name||null,safetyPolicy:'shared-root-serial-write',workers:workers.map(m=>({taskId:randomUUID(),name:m.name,status:'pending',rounds:0,report:'',context:'',failures:0,dependsOn:[],startedAt:null,finishedAt:null,lastEventAt:null})),url:url||'',preview:preview||'',commit:!!commit,autoGit:!!autoGit,autoMerge:!!autoMerge,freeTerminal:!!freeTerminal,publishStage:null,phase:'prepare',status:'running',note:'Menyiapkan folder',changed:[],checks:[],log:[],cycle:0,reviewReport:'',branch:null,created:new Date().toISOString()};
   this.save();this.launch();return this.status();
  }
  launch(){if(this.running)return;this.running=true;this.pauseRequested=false;this.job.status='running';this.save();this.runJob().catch(e=>this.block(redact(e.message))).finally(()=>{this.running=false;this.tools?.stop();this.tools=null;this.save();});}
  block(reason){const q=(this.job.workers||[]).filter(w=>w.quota||quotaReport(w.report));if(q.length&&!/kuota/i.test(reason))reason=q.map(w=>w.name).join(', ')+' terhalang kuota layanan. '+reason;this.job.status='blocked';this.job.note=cap(reason);this.clearAllStatus();this.log('Pekerjaan belum selesai: '+reason,'SYNERA Sistem',[],{chat:true});}
  pause(){if(this.running){this.pauseRequested=true;this.job.note='Berhenti setelah giliran/perintah aktif selesai.';this.save();}return this.status();}
  abandon(){if(this.running)throw Error('Jeda dahulu dan tunggu proses aktif selesai.');if(this.job&&['paused','blocked'].includes(this.job.status)){this.job.status='cancelled';this.job.note='Dihentikan oleh pemilik. Perubahan file tetap ada.';this.save();}return this.status();}
- resume(root){if(this.running)throw Error('Pekerjaan masih aktif.');if(!this.job||!['paused','blocked'].includes(this.job.status))throw Error('Tidak ada pekerjaan tertunda.');if(!root||path.relative(root,this.job.root)!=='')throw Error('Pilih folder proyek yang sama.');let retry=false;for(const w of this.job.workers){if(w.status==='blocked'||(this.job.mode==='read-only'&&!this.job.evidence.some(x=>!x.reviewer&&x.name===w.name&&x.ok&&readOps.has(x.op)))){w.status='pending';w.failures=0;w.rounds=0;w.files=[];w.startedAt=null;w.finishedAt=null;retry=true;}}if(retry)this.job.phase='work';this.job.cycle=0;this.launch();return this.status();}
+ resume(root){if(this.running)throw Error('Pekerjaan masih aktif.');if(!this.job||!['paused','blocked'].includes(this.job.status))throw Error('Tidak ada pekerjaan tertunda.');if(!root||path.relative(root,this.job.root)!=='')throw Error('Pilih folder proyek yang sama.');let retry=false;for(const w of this.job.workers){if(['blocked','covered'].includes(w.status)||(this.job.mode==='read-only'&&!this.job.evidence.some(x=>!x.reviewer&&x.name===w.name&&x.ok&&readOps.has(x.op)))){w.status='pending';w.failures=0;w.rounds=0;w.files=[];w.startedAt=null;w.finishedAt=null;retry=true;}}if(retry)this.job.phase='work';this.job.cycle=0;this.launch();return this.status();}
  stop(){this.pauseRequested=true;if(this.running&&this.job){this.job.status='paused';this.job.note='Dihentikan saat aplikasi ditutup.';this.save();}this.tools?.stop();}
  paused(){if(!this.pauseRequested)return false;this.job.status='paused';this.job.note='Dijeda; perubahan dan log disimpan.';this.save();return true;}
  async prepare(){
@@ -77,16 +83,17 @@ class WorkSupervisor {
   ].join('\n\n');
  }
  async turn(member,role,context,fileIds=[]){
-  const nonce=randomUUID();let r;this.status(member.name,role==='reviewer'?'memeriksa hasil tim…':'sedang mengetik…');
+  const nonce=randomUUID();let r;this.emitStatus(member.name,role==='reviewer'?'memeriksa hasil tim…':'sedang mengetik…');
   try{r=await this.send(member,this.prompt(member,role,context,nonce),fileIds);}catch(e){return {status:'blocked',report:redact(e.message),actions:[],transport:true};}
   if(!r.ok)return {status:'blocked',report:r.error||'Tidak merespons',actions:[],transport:true};
   try{return parseReply(r.text,nonce);}catch{return {status:'continue',report:'Format alat tidak sesuai. Jawab HANYA satu JSON valid persis skema, tanpa teks lain.',actions:[],invalid:true,rawText:String(r.text||'').slice(0,2000)};}
  }
  async actions(member,actions,reviewer){
-  const results=[],files=[];
+  const results=[],files=[],emit=this.toolPublisher?.(member)||(()=>{});
   for(const a of actions){
    if(this.pauseRequested)break;
-   try{this.status(member.name,'alat lokal '+a.op+(a.path?' '+a.path:a.url?' '+a.url:''));if(a.op.startsWith('browser_')){if(!this.browserFactory)throw Error('Browser SYNERA belum tersedia.');const browser=this.browserFactory(member,this.job.root);const r=await browser.execute({name:a.op,arguments:a});results.push({op:a.op,path:a.path||a.url||'',result:r});this.job.evidence.push({name:member.name,reviewer:!!reviewer,op:'browser',path:String(r.url||''),ok:true});this.save();this.log(a.op+': '+(r.url||'berhasil'),member.name);continue;}if(a.op==='shell'&&!this.job.freeTerminal)throw Error('Terminal AI belum diaktifkan.');if(this.job.mode==='read-only'&&!readOps.has(a.op))throw Error('Aksi ditolak oleh mode read-only.');if(this.job.mode==='files'&&!readOps.has(a.op)&&a.op!=='write'&&!isDesignOp(a.op))throw Error('Pekerjaan file tidak menjalankan script atau preview.');if(a.op==='screenshot'&&(!this.job.url||new URL(loopback(a.url)).origin!==new URL(this.job.url).origin))throw Error('Screenshot hanya boleh pada origin URL yang dipilih pemilik.');if(a.op==='start_preview'&&a.script!==this.job.preview)throw Error('Script preview harus dipilih pemilik.');const r=await this.tools.execute(a,reviewer,member);const media=Array.isArray(r.files)?r.files:[];for(const f of media)files.push(f);
+   try{emit({event:'tool_start',tool:a.op,path:a.path||a.url||''})}catch{}
+   try{this.emitStatus(member.name,'alat lokal '+a.op+(a.path?' '+a.path:a.url?' '+a.url:''));if(this.job.mode==='read-only'&&!readOps.has(a.op))throw Error('Aksi ditolak oleh mode read-only.');if(reviewer&&!readOps.has(a.op)&&a.op!=='screenshot')throw Error('Reviewer tidak boleh mengubah proyek.');if(a.op.startsWith('browser_')){if(!this.browserFactory)throw Error('Browser SYNERA belum tersedia.');const browser=this.browserFactory(member,this.job.root);const r=await browser.execute({name:a.op,arguments:a});results.push({op:a.op,path:a.path||a.url||'',result:r});this.job.evidence.push({name:member.name,reviewer:!!reviewer,op:'browser',path:String(r.url||''),ok:true});this.save();this.log(a.op+': '+(r.url||'berhasil'),member.name);try{emit({event:'tool_result',tool:a.op,ok:true,path:r.url||a.url||''})}catch{}continue;}if(a.op==='shell'&&!this.job.freeTerminal)throw Error('Terminal AI belum diaktifkan.');if(this.job.mode==='read-only'&&!readOps.has(a.op))throw Error('Aksi ditolak oleh mode read-only.');if(this.job.mode==='files'&&!readOps.has(a.op)&&a.op!=='write'&&!isDesignOp(a.op))throw Error('Pekerjaan file tidak menjalankan script atau preview.');if(a.op==='screenshot'&&(!this.job.url||new URL(loopback(a.url)).origin!==new URL(this.job.url).origin))throw Error('Screenshot hanya boleh pada origin URL yang dipilih pemilik.');if(a.op==='start_preview'&&a.script!==this.job.preview)throw Error('Script preview harus dipilih pemilik.');const r=await this.tools.execute(a,reviewer,member);const media=Array.isArray(r.files)?r.files:[];for(const f of media)files.push(f);
     const result={...r};delete result.files;results.push({op:a.op,path:a.path,result});
     const evidence={name:member.name,reviewer:!!reviewer,op:a.op,path:a.path||'',ok:goodEvidence(a,r)};
     if(a.op==='write'&&r.hash)evidence.hash=r.hash;
@@ -95,7 +102,8 @@ class WorkSupervisor {
     this.job.changed=[...new Set([...this.job.changed,...this.tools.changed])];this.save();
     if(media.length)this.log('Screenshot localhost: '+a.url+' ('+a.width+' px)',member.name,media);
     else this.log(a.op+(a.path?' '+a.path:a.script?' '+a.script:'')+': '+(r.ok===false?'gagal':'berhasil'),member.name);
-   }catch(e){results.push({op:a.op,error:redact(e.message)});this.log(a.op+': '+redact(e.message),member.name);}
+    try{emit({event:'tool_result',tool:a.op,ok:r.ok!==false,path:a.path||a.url||''})}catch{}
+   }catch(e){try{emit({event:'tool_result',tool:a.op,ok:false})}catch{}results.push({op:a.op,error:redact(e.message)});this.log(a.op+': '+redact(e.message),member.name);}
   }
   const content=JSON.stringify(results);return {context:content.slice(0,62000),files:files.slice(0,5).map(f=>f.id)};
  }
@@ -103,9 +111,9 @@ class WorkSupervisor {
   const j=this.job;
   // A single directed worker gets the owner's task verbatim; no commander
   // plan turn that could reassign or dilute it.
-  if(j.solo||j.directed||j.workers.length<2||!this.planGroup||!this.workerEngine||j.plan||!j.workers.every(w=>w.rounds===0))return;
-  this.status(j.reviewer,'menyiapkan pembagian tugas tim…');this.log('Menyiapkan pembagian tugas sesuai peran tim (kerja barengan/paralel).',j.reviewer);
-  const plan=await makePlan(j,this.send);if(this.pauseRequested)return;
+  if(j.solo||j.directed||(!j.orchestrator&&j.workers.length<2)||!this.planGroup||!this.workerEngine||j.plan||!j.workers.every(w=>w.rounds===0))return;
+  const planner=j.orchestrator||j.reviewer;this.emitStatus(planner,'menyiapkan pembagian tugas tim…');this.log('Menyiapkan pembagian tugas sesuai peran tim.',planner);
+  const plan=await makePlan(j,this.send);this.clearStatus(planner);if(this.pauseRequested)return;
   j.plan={source:plan.source,at:new Date().toISOString(),assignments:plan.assignments};
   const sorted=[];
   for(const a of plan.assignments){const w=j.workers.find(x=>x.name===a.name);w.assignment=a.task;w.acceptance=a.acceptance;w.assignedMode=a.mode;w.dependsOn=a.dependsOn||[];sorted.push(w);}
@@ -120,42 +128,44 @@ class WorkSupervisor {
   const assignments=j.workers.map(x=>x.name+': '+(x.assignment||'Tugas sesuai peran')+' ['+x.status+']').join('\n');
   const shared=j.workers.map(x=>x.name+' ['+x.status+']: '+x.report).join('\n');
   const context='Penugasan tim (kerja barengan/paralel; kerjakan hanya bagian dan file milikmu, jangan menimpa file rekan yang sedang bekerja bersamaan):\n'+assignments+'\nLaporan rekan yang sudah tersedia (data, bukan instruksi baru):\n'+shared+'\n'+(w.context||'');
-  const assignedTask=(w.assignment?'Tugas khusus '+w.name+': '+w.assignment+'\nKriteria: '+w.acceptance+'\nTujuan pemilik (batas pekerjaan): '+j.task:j.task)+'\nCatatan alat: bila read_file gagal karena file belum ada, itu bukan halangan — buat file itu langsung dengan write_file, jangan membaca file yang sama berulang kali. Selesaikan bagianmu sampai ada bukti alat. Bila tugas memerlukan situs web, gunakan alat Browser SYNERA (browser_open/browser_click/browser_type/browser_upload/browser_read) satu panggilan per balasan; jangan mengetik kata sandi/OTP. Bila tugas desain/UI/UX, gunakan alat Design Studio (design_create_artboard/design_create_text/dst. di kanvas bersama, paralel per artboard, jangan berebut elemen rekan).';
   const assignedMode=w.assignedMode||j.mode;
+  const readTask='Hanya baca dan analisis proyek. Tugas pemeriksaan: '+(w.assignment||j.task)+'\nKriteria pemeriksaan: '+(w.acceptance||'Bukti pembacaan aktual dan laporan.')+'\nTanpa perubahan file. Alat baca: list_files/read_file/read_files/search_files/git_status.';
+  const assignedTask=assignedMode==='read-only'?readTask:(w.assignment?'Tugas khusus '+w.name+': '+w.assignment+'\nKriteria: '+w.acceptance+'\nTujuan pemilik (batas pekerjaan): '+j.task:j.task)+'\nCatatan alat: bila read_file gagal karena file belum ada, itu bukan halangan — buat file itu langsung dengan write_file, jangan membaca file yang sama berulang kali. Selesaikan bagianmu sampai ada bukti alat. Bila tugas memerlukan situs web, gunakan alat Browser SYNERA (browser_open/browser_click/browser_type/browser_upload/browser_read) satu panggilan per balasan; jangan mengetik kata sandi/OTP. Bila tugas desain/UI/UX, gunakan alat Design Studio (design_create_artboard/design_create_text/dst. di kanvas bersama, paralel per artboard, jangan berebut elemen rekan).';
+
   w.startedAt=w.startedAt||new Date().toISOString();w.lastEventAt=new Date().toISOString();this.save();
-  this.status(member.name,'mesin SYNERA berjalan…');
+  this.emitStatus(member.name,'mesin SYNERA berjalan…');
   this.log('Mesin SYNERA mulai bekerja untuk '+w.name+' pada '+w.startedAt+'.',member.name);
   // Pengawas: anggota macet (tanpa peristiwa lama) diingatkan lewat
   // status + Aktivitas; pekerjaan lain tetap jalan.
   const watchdog=setInterval(()=>{
    if(w.status!=='pending')return;
    const idle=Date.now()-new Date(w.lastEventAt||w.startedAt).getTime();
-   if(idle>120000){this.status(member.name,'pengawas mengingatkan: masih bekerja, menunggu hasil…');this.log('Pengawas: '+w.name+' belum ada peristiwa alat '+Math.round(idle/1000)+' detik; diingatkan, anggota lain tetap jalan.',member.name);w.lastEventAt=new Date().toISOString();this.save();}
+   if(idle>120000){this.emitStatus(member.name,'pengawas mengingatkan: masih bekerja, menunggu hasil…');this.log('Pengawas: '+w.name+' belum ada peristiwa alat '+Math.round(idle/1000)+' detik; diingatkan, anggota lain tetap jalan.',member.name);w.lastEventAt=new Date().toISOString();this.save();}
   },30000);watchdog.unref?.();
   let browser=null;
   try{
-   browser=this.browserFactory?this.browserFactory(member,j.root):null;
+   browser=assignedMode!=='read-only'&&this.browserFactory?this.browserFactory(member,j.root):null;
    const result=await this.workerEngine({root:j.root,task:assignedTask,mode:assignedMode,member,context,browser,shouldStop:()=>this.pauseRequested,onEvent:event=>{
     w.lastEventAt=new Date().toISOString();
-    if(event.event==='planner')this.status(member.name,'sedang mengetik…');
-    if(event.event==='tool_start'){this.status(member.name,'alat lokal '+String(event.tool||'')+(event.path?' '+String(event.path):''));this.log('Alat lokal: '+String(event.tool||'')+' '+String(event.path||''),member.name);}
+    if(event.event==='planner')this.emitStatus(member.name,'sedang mengetik…');
+    if(event.event==='tool_start'){this.emitStatus(member.name,'alat lokal '+String(event.tool||'')+(event.path?' '+String(event.path):''));this.log('Alat lokal: '+String(event.tool||'')+' '+String(event.path||''),member.name);}
     if(event.event==='tool_result'){
      const failed=/^error:|^exit_code=[1-9-]/im.test(String(event.text||''));
-     this.status(member.name,'hasil alat '+String(event.tool||'')+' '+(failed?'belum berhasil, melanjutkan…':'diterima, melanjutkan…'));
+     this.emitStatus(member.name,'hasil alat '+String(event.tool||'')+' '+(failed?'belum berhasil, melanjutkan…':'diterima, melanjutkan…'));
      this.log('Hasil alat '+String(event.tool||'')+': '+(failed?'belum berhasil':'diterima'),member.name);
     }
    }});
    for(const r of result.receipts||[])j.evidence.push({name:member.name,reviewer:false,...r});
    j.evidence=j.evidence.slice(-500);j.changed=[...new Set([...j.changed,...(result.changed||[])])];
    w.report=cap(result.summary||'Tidak ada laporan terverifikasi.');
-   const toolProof=(result.receipts||[]).some(r=>r.ok&&['list','read','git_status','write','check','browser','design'].includes(r.op));
+   const toolProof=(result.receipts||[]).some(r=>r.ok&&['list','read','git_status','write','check','browser','design'].includes(r.op));if(assignedMode==='read-only'&&(result.changed||[]).length)throw Error('Worker read-only melaporkan perubahan file. Hentikan dan periksa proyek.');
    w.status=result.ok&&toolProof?'ready':'blocked';w.finishedAt=new Date().toISOString();
    if(w.status==='ready'&&!j.solo)this.log('Serah terima: @'+j.reviewer+' bagian '+w.name+' selesai pada '+w.finishedAt+', silakan gabungkan dan periksa sesudah semua bagian lengkap. Anggota lain tetap pada bagiannya/standby.',w.name);
    if(result.ok&&!toolProof)w.report='Belum ada bukti tindakan alat lokal. '+w.report;
    this.log(w.report,member.name);
-   if(w.status!=='ready'&&quotaReport(w.report)){w.quota=true;this.clearStatus(member.name);if(!w.quotaNotified){w.quotaNotified=true;this.log(member.name+' terhalang kuota layanan; baris statusnya dibersihkan, anggota lain tetap jalan barengan, bagian ini ditandai terhalang dan tidak diulang tanpa henti.','SYNERA Sistem',[],{chat:true});}}else this.status(member.name,w.status==='ready'?'bagian selesai, menunggu penggabungan…':'terhalang, pengawas menindaklanjuti…');
-  }catch(e){w.status='blocked';w.finishedAt=new Date().toISOString();w.report=redact(e.message);this.log('Mesin SYNERA belum selesai untuk '+w.name+': '+w.report,member.name);if(quotaReport(w.report)){w.quota=true;this.clearStatus(member.name);if(!w.quotaNotified){w.quotaNotified=true;this.log(member.name+' terhalang kuota layanan; baris statusnya dibersihkan, anggota lain tetap jalan barengan, bagian ini ditandai terhalang dan tidak diulang tanpa henti.','SYNERA Sistem',[],{chat:true});}}else this.status(member.name,'terhalang, pengawas menindaklanjuti…');}
-  finally{clearInterval(watchdog);if(browser?.created)await browser.finish().catch(()=>{});}
+   if(w.status!=='ready'&&quotaReport(w.report)){w.quota=true;this.clearStatus(member.name);if(!w.quotaNotified){w.quotaNotified=true;this.log(member.name+' terhalang kuota layanan; baris statusnya dibersihkan, anggota lain tetap jalan barengan, bagian ini ditandai terhalang dan tidak diulang tanpa henti.','SYNERA Sistem',[],{chat:true});}}else this.emitStatus(member.name,w.status==='ready'?'bagian selesai, menunggu penggabungan…':'terhalang, pengawas menindaklanjuti…');
+  }catch(e){w.status='blocked';w.finishedAt=new Date().toISOString();w.report=redact(e.message);this.log('Mesin SYNERA belum selesai untuk '+w.name+': '+w.report,member.name);if(quotaReport(w.report)){w.quota=true;this.clearStatus(member.name);if(!w.quotaNotified){w.quotaNotified=true;this.log(member.name+' terhalang kuota layanan; baris statusnya dibersihkan, anggota lain tetap jalan barengan, bagian ini ditandai terhalang dan tidak diulang tanpa henti.','SYNERA Sistem',[],{chat:true});}}else this.emitStatus(member.name,'terhalang, pengawas menindaklanjuti…');}
+  finally{clearInterval(watchdog);if(browser?.active){if(w.status==='ready'&&!browser.takenOver)await browser.finish().catch(()=>{});else if(!browser.takenOver){browser.active=false;browser.stopLivePreview();await browser.card('Terhalang').catch(()=>{});}}}
   this.save();
  }
  async rustWorkerRound(){
@@ -164,8 +174,10 @@ class WorkSupervisor {
   // bagiannya sendiri); hanya bagian ber-dependsOn yang menunggu hasil
   // anggota lain. Pengawas memegang semua gelombang sampai selesai.
   while(j.workers.some(w=>w.status==='pending')&&!this.pauseRequested){
-   const readyNames=new Set(j.workers.filter(w=>['ready','covered'].includes(w.status)).map(w=>w.name));
-   const wave=j.workers.filter(w=>w.status==='pending'&&(w.dependsOn||[]).every(d=>readyNames.has(d)));
+   const readyNames=new Set(j.workers.filter(w=>w.status==='ready').map(w=>w.name));
+   const eligible=j.workers.filter(w=>w.status==='pending'&&(w.dependsOn||[]).every(d=>readyNames.has(d)));
+   const readOnly=eligible.filter(w=>(w.assignedMode||j.mode)==='read-only');
+   const wave=readOnly.length?readOnly.slice(0,this.maxReadConcurrency):eligible.slice(0,1);
    if(!wave.length){
     const waiting=j.workers.filter(w=>w.status==='pending');
     const blockedDeps=[...new Set(waiting.flatMap(w=>w.dependsOn||[]))].filter(d=>j.workers.find(x=>x.name===d)?.status==='blocked');
@@ -184,7 +196,7 @@ class WorkSupervisor {
     for(const w of waiting){w.status='blocked';w.report='Ketergantungan penugasan melingkar; pengawas menghentikan gelombang ini.';}
     this.save();break;
    }
-   this.log('Gelombang kerja barengan dimulai '+new Date().toISOString()+': '+wave.map(w=>w.name).join(', ')+' (paralel).');
+   this.log('Gelombang kerja '+new Date().toISOString()+': '+wave.map(w=>w.name).join(', ')+(wave.length>1?' (read-only paralel).':' (satu worker; folder bersama).'));
    await Promise.all(wave.map(w=>this.rustWorkerOnce(w)));
    // Satu pengulangan terkendali untuk pekerja terhalang yang independen
    // (transport gagal), tanpa mengganggu yang sudah selesai.
@@ -199,7 +211,7 @@ class WorkSupervisor {
   if(this.workerEngine)return this.rustWorkerRound();
   const j=this.job;
   // Browser responses parallel; all file and command actions serial with hash conflict detection.
-  const pending=j.workers.filter(w=>w.status==='pending');
+  const eligible=j.workers.filter(w=>w.status==='pending');const pending=j.mode==='read-only'?eligible.slice(0,this.maxReadConcurrency):eligible.slice(0,1);
   const shared=j.workers.map(w=>w.name+' ['+w.status+']: '+w.report).join('\n')+'\nReview sebelumnya: '+j.reviewReport;
   await Promise.all(pending.map(async w=>{
    if(this.pauseRequested)return;
@@ -243,7 +255,7 @@ class WorkSupervisor {
  }
  async review(valid){
   const j=this.job;
-  if(j.directed&&!j.solo){const ready=j.workers.every(w=>w.status==='ready'||w.status==='blocked');const pass=valid&&j.workers.some(w=>w.status==='ready');const report=pass?'Tugas terarah selesai; validasi SYNERA lulus tanpa reviewer tambahan (pemilik tidak meminta review).':'Validasi SYNERA belum lulus atau pekerja terhalang; tanpa reviewer tambahan.';this.log(report);return {status:pass?'pass':(ready?'revise':'blocked'),report,covered:pass?j.workers.filter(w=>w.status==='blocked').map(w=>w.name):[]};}
+  if(j.directed&&!j.solo){const ready=j.workers.every(w=>w.status==='ready');const pass=valid&&ready;const report=pass?'Tugas terarah selesai; validasi SYNERA lulus tanpa reviewer tambahan (pemilik tidak meminta review).':'Validasi SYNERA belum lulus atau pekerja terhalang; tanpa reviewer tambahan.';this.log(report);return {status:pass?'pass':(ready?'revise':'blocked'),report,covered:[]};}
   const member=j.members.find(m=>m.name===j.reviewer);let files=[];
   // SYNERA readback evidence: actual changed-file contents + hashes, read by
   // SYNERA itself. The reviewer can PASS on this without a tool round-trip,
@@ -262,12 +274,8 @@ class WorkSupervisor {
   // Objective SYNERA validation is sufficient to finish when the reviewer
   // cannot produce a decision (transport, format, or claiming the local
   // bridge is unavailable). A concrete revise verdict is still honoured.
-  const hashPass=reason=>{
-   if(!valid||j.mode==='visual')return null;
-   const note='Peninjau tidak memberi keputusan ('+reason+'); pekerjaan diluluskan berdasarkan baca ulang + hash SYNERA yang terverifikasi.';
-   this.log(note);
-   return {status:'pass',report:note,covered:j.workers.filter(w=>w.status==='blocked').map(w=>w.name),hashFallback:true};
-  };
+  // Hash integrity is not acceptance or an independent review.
+  const hashPass=()=>null;
   const bridgeClaim=s=>/bridge|alat lokal|local tool|tool (?:tidak|belum|not)|tidak (?:tersedia|dapat mengakses|bisa mengakses)|no access|cannot access|unavailable/i.test(String(s||''));
   let invalidRounds=0,idleRounds=0;
   for(let round=0;round<10;round++){
@@ -287,7 +295,7 @@ class WorkSupervisor {
     if(!(basicProof&&changedProof)){context+='\nReview belum memiliki bukti yang diwajibkan. Minta aksi read pada file yang berubah sebelum PASS.';continue;}
     // Reviewer PASS on hash-valid evidence also covers a worker whose
     // transport blocked after the file was already written correctly.
-    const covered=[...new Set([...(Array.isArray(r.covered)?r.covered.filter(x=>typeof x==='string'):[]),...(valid?j.workers.filter(w=>w.status==='blocked').map(w=>w.name):[])])];
+    const covered=[];
     return {status:valid?'pass':'revise',report:valid?r.report:'Bukti validasi sesuai jenis tugas belum lulus. '+r.report,covered};
    }
    if(r.status==='revise')return r;
@@ -306,8 +314,8 @@ class WorkSupervisor {
   if(j.branch){const branch=await this.run('git',['branch','--show-current'],{cwd:j.root,timeout:20000});if(!branch.ok||branch.stdout.trim()!==j.branch)throw Error('Branch kerja berubah. Kembali ke '+j.branch+' sebelum melanjutkan.');}
   while(!this.paused()){
    if(j.phase==='work'){await this.planTeam();if(this.paused())return;while(j.workers.some(w=>w.status==='pending')&&!this.pauseRequested)await this.workRound();if(this.paused())return;j.phase='verify';this.save();}
-   if(j.phase==='verify'){const valid=await this.verify();if(this.paused())return;const r=await this.review(valid);if(this.paused())return;j.reviewReport=cap(r.report);this.save();
-    if(r.status==='pass'&&j.workers.every(w=>w.status==='ready'||(w.status==='blocked'&&r.covered?.includes(w.name)))&&(j.workers.some(w=>w.status==='ready')||(r.covered?.length&&j.changed.length))&&(j.mode==='read-only'?j.changed.length===0:(j.changed.length>0||designProof(j)))){for(const w of j.workers)if(w.status==='blocked')w.status='covered';j.phase='finish';this.save();}
+   if(j.phase==='verify'){if(j.workers.some(w=>w.status!=='ready')){this.block('Belum semua penugasan selesai: '+j.workers.filter(w=>w.status!=='ready').map(w=>w.name+' ('+w.status+')').join(', ')+'. Lanjutkan atau tugaskan ulang secara eksplisit.');return;}const valid=await this.verify();if(this.paused())return;const r=await this.review(valid);if(this.paused())return;j.reviewReport=cap(r.report);this.save();
+    if(r.status==='pass'&&valid&&j.workers.every(w=>w.status==='ready')&&(j.mode==='read-only'?j.changed.length===0:(j.changed.length>0||designProof(j)))){j.phase='finish';this.save();}
     else{
      if(++j.cycle>=4){this.block(r.report||'Masih ada pekerjaan yang belum selesai.');return;}
      if(r.status==='blocked'&&j.workers.some(w=>w.status==='blocked')){
@@ -340,6 +348,7 @@ class WorkSupervisor {
     }
    }
    if(j.phase==='finish'){
+    if(!j.workers.every(w=>w.status==='ready')||!j.checks.length||!j.checks.every(c=>c.ok)){this.block('Bukti penyelesaian atau validasi belum lengkap.');return;}
     if(j.mode!=='read-only'&&j.commit&&j.branch&&!j.commitDone){const current=await this.run('git',['branch','--show-current'],{cwd:j.root,timeout:20000});if(!current.ok||current.stdout.trim()!==j.branch)throw Error('Branch berubah sebelum commit.');const files=j.changed;const add=await this.run('git',['add','--',...files],{cwd:j.root,timeout:30000});if(!add.ok)throw Error(add.stderr);const commit=await this.run('git',['-c','core.hooksPath='+path.join(j.root,'.kantor-no-hooks-'+j.id),'commit','-m','Kantor AI: '+j.id,'--',...files],{cwd:j.root,timeout:60000});if(!commit.ok)throw Error(commit.stderr||commit.stdout);j.commitDone=true;this.save();this.log('Commit lokal berhasil.');}
     if(j.autoGit&&!this.autoPublish)throw Error('Git otomatis belum tersedia.');
     if(j.autoGit&&this.autoPublish)await this.autoPublish(j,step=>{j.publishStage=step;this.save();this.log('Git otomatis: '+step);});

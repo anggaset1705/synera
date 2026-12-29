@@ -20,9 +20,9 @@ function parsePlan(text,job,nonce){
  for(const item of obj.assignments){
   const name=item?.member,task=cap(item?.task,1600),acceptance=cap(item?.acceptance,700),mode=item?.mode;
   if(!names.has(name)||seen.has(name)||!task||!acceptance||!['read-only',job.mode].includes(mode))throw Error('Penugasan, anggota, atau izin tidak valid.');
-  const dependsOn=Array.isArray(item?.dependsOn)?[...new Set(item.dependsOn.filter(x=>names.has(x)&&x!==name))]:[];seen.add(name);result.push({name,task,acceptance,mode,dependsOn});
+  const deps=item.dependsOn??[];if(!Array.isArray(deps)||deps.some(x=>!names.has(x)||x===name))throw Error('Dependensi tidak valid.');const dependsOn=[...new Set(deps)];seen.add(name);result.push({name,task,acceptance,mode,dependsOn});
  }
- return result.sort((a,b)=>Number(a.mode==='read-only')-Number(b.mode==='read-only'));
+ const remaining=new Map(result.map(a=>[a.name,a])),done=new Set();while(remaining.size){const ready=[...remaining.values()].filter(a=>a.dependsOn.every(d=>done.has(d)));if(!ready.length)throw Error('Dependensi melingkar.');for(const a of ready){done.add(a.name);remaining.delete(a.name);}}return result.sort((a,b)=>Number(a.mode==='read-only')-Number(b.mode==='read-only'));
 }
 function fallbackPlan(job){
  return job.workers.map(w=>{
@@ -31,8 +31,8 @@ function fallbackPlan(job){
  });
 }
 async function makePlan(job,send){
- const nonce=randomUUID(),leader=job.members.find(m=>m.name===job.reviewer);
+ const nonce=randomUUID(),leader=job.members.find(m=>m.name===(job.orchestrator||job.reviewer));
  try{const reply=await send(leader,planPrompt(job,nonce),[]);if(!reply?.ok)throw Error('Planner tidak merespons.');return {source:'commander',assignments:parsePlan(reply.text,job,nonce)};}
- catch{return {source:'role-fallback',assignments:fallbackPlan(job)};}
+ catch(e){if(job.orchestrator)throw Error('Rencana Master Orchestrator belum terverifikasi: '+String(e.message||e));return {source:'role-fallback',assignments:fallbackPlan(job)};}
 }
 module.exports={planPrompt,parsePlan,fallbackPlan,makePlan};

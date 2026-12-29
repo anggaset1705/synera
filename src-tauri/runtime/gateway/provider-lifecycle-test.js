@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict'),{createAdapter}=require('./adapters');
+const muse=createAdapter('muse');
+const s=(text,count=1,activity='idle',extra={})=>({text,count,userCount:1,userText:'uji',composer:true,composerText:'',generating:false,images:[],media:[],providerActivity:{state:activity,source:'muse-profile',...(activity==='active'?{label:'Opening page'}:{})},...extra});
+const fake=seq=>{let n=0;return {evaluate:async expr=>{new Function('return '+expr);return {...seq[Math.min(n++,seq.length-1)]}},count:()=>n}};
+const clock=(timeoutMs=250)=>{let t=0;return {now:()=>t,delay:async ms=>{t+=ms},timeoutMs,pollMs:10,stableNeeded:2}};
+(async()=>{
+const before=s('lama',1,'idle',{userCount:0,userText:''}),early=s('Saya cek dulu.',2,'active'),final=s('Hasil pemeriksaan.',3,'idle');
+const notices=[],partials=[];
+const sequence=[s('',1,'active',{generating:true}),early,early,early,early,early,early,s('Hasil pemeriksaan.',3,'active'),final,final,final];const f=fake(sequence);
+const r=await muse.waitForReply(f,{baseline:before,prompt:'uji',verifyReply:()=>true,onActivity:a=>notices.push(a.state),onPartial:a=>partials.push(a.text),...clock()});
+assert(r.ok);assert.equal(r.text,final.text);assert.equal(r.displayText,'Saya cek dulu.\n\nHasil pemeriksaan.');assert(f.count()>=sequence.indexOf(final)+2,'must read idle after all active samples');assert(partials.some(x=>x.includes(early.text)));assert(notices.includes('active')&&notices.at(-1)==='idle');
+const unknown=await muse.waitForReply(fake([early,s(early.text,2,'unknown')]),{baseline:before,prompt:'uji',verifyReply:()=>true,...clock(100)});
+assert(!unknown.ok);assert(unknown.providerWorkUnverified);assert.equal(unknown.text,'');
+const timeout=await muse.waitForReply(fake([early]),{baseline:before,prompt:'uji',verifyReply:()=>true,...clock(100)});
+assert(!timeout.ok);assert(timeout.providerWorkUnverified);
+const stopped=await muse.waitForReply(fake([early,s(early.text,2,'stopped')]),{baseline:before,prompt:'uji',verifyReply:()=>true,...clock()});assert(stopped.stopped&&!stopped.ok);
+await assert.rejects(muse.waitForReady(fake([early]),{delay:async()=>{},timeoutMs:20,pollMs:10}),e=>e.code==='GENERATING');
+await assert.rejects(muse.sendMessage(fake([early]),'pesan baru',{delay:async()=>{}}),e=>e.code==='GENERATING');
+const ordinary=await muse.waitForReply(fake([s('Halo',2,'idle')]),{baseline:before,prompt:'uji',verifyReply:()=>true,...clock()});assert(ordinary.ok);assert.equal(ordinary.displayText,'Halo');
+const other=createAdapter('gemini');const g={...final,providerActivity:undefined};assert((await other.waitForReply(fake([g]),{baseline:before,prompt:'uji',...clock()})).ok);
+console.log('PASS Muse early reply while work remains active; preliminary preserved, idle completion, unknown/active timeout, stopped, no second send during activity, ordinary chat and Gemini regression');
+})().catch(e=>{console.error(e);process.exitCode=1});

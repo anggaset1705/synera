@@ -1,0 +1,2 @@
+# Local production workflow example
+Synthetic standalone example. Copy this folder into a new Git repository, confirm your local trusted Docker image ID, and commit the baseline before running. In SYNERA use Isolated parallel files with Project Intelligence and trusted QA consent; ask the team to implement the blueprint. The example is NOT a real production certification. Never enter fake external attestations for a real project. The local image ID below is the tested image on the development PC, replace if needed.

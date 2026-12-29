@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "assertions": [
+    {
+      "op": "contains",
+      "path": "index.html",
+      "value": "SYNERA QA"
+    },
+    {
+      "op": "exists",
+      "path": "style.css"
+    }
+  ],
+  "nodeTests": [
+    "tests/site.test.cjs"
+  ],
+  "nodeBuild": {
+    "script": "tools/build.cjs",
+    "outputs": [
+      "qa-output/index.html",
+      "qa-output/style.css",
+      "qa-output/app.js"
+    ]
+  },
+  "webPreview": {
+    "entry": "qa-output/index.html",
+    "viewports": [
+      {
+        "width": 375,
+        "height": 667
+      },
+      {
+        "width": 1280,
+        "height": 800
+      }
+    ],
+    "selectors": [
+      "main",
+      "h1",
+      "p"
+    ],
+    "maxLoadMs": 10000,
+    "maxAssetBytes": 100000
+  },
+  "webInteraction": {
+    "entry": "qa-output/index.html",
+    "viewport": {
+      "width": 375,
+      "height": 667
+    },
+    "steps": [
+      {
+        "op": "fill",
+        "selector": "#name",
+        "value": "SYNERA"
+      },
+      {
+        "op": "assert-value",
+        "selector": "#name",
+        "value": "SYNERA"
+      },
+      {
+        "op": "click",
+        "selector": "#go"
+      },
+      {
+        "op": "assert-text",
+        "selector": "#result",
+        "value": "Hello SYNERA"
+      }
+    ]
+  },
+  "securityScan": true,
+  "requiredReviews": [
+    "functional",
+    "build",
+    "visual",
+    "performance",
+    "security"
+  ],
+  "production": {
+    "schema": 1,
+    "engine": "docker-node",
+    "image": "sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f"
+  }
+}

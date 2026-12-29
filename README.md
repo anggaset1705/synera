@@ -6,36 +6,57 @@ Add as many members as you like, in any mix: all Muse, all Gemini, all ChatGPT, 
 
 [Download the Windows installer](https://github.com/anggaset1705/synera/releases/latest) · [Bahasa Indonesia](README.id.md) · [Contributing](CONTRIBUTING.en.md) · [Development](DEVELOPMENT.md)
 
-> **Release 0.6.2:** quota-saving auto reasoning for ChatGPT, Gemini, and Claude members — SYNERA reads the model/reasoning options actually shown in each member's web chat and picks a fast option for light tasks, a mid option for normal work, and the strongest only for heavy tasks, stepping down automatically as quota runs low. You can cap the highest tier per member or switch to Manual in Members. Muse members need no model or reasoning picker and are untouched. Also fixed: long member replies no longer arrive truncated and code blocks render cleanly. Proven live on the owner's Gemini member; ChatGPT and Claude use the same generic engine but are not yet live-proven because the owner currently has no accounts for them. Plus 0.6.1: 21 built-in specialist skills ship inside the installer and are installed and active on first run (master orchestrator plus project, architecture, frontend, backend, mobile, desktop, database, UI/UX, AI automation, API, SEO, ASO, DevOps, security, QA, performance, code review, and documentation specialists). Switch any of them off or remove them in the Skills menu; updates never overwrite your changes. The skill pack itself is not in this repository. Plus 0.6.0: Skills — install real SKILL.md skills (folder, ZIP, GitHub search, or ask a member to find and install one; owner approves before activation) and matching skills are picked automatically for each task. Plus Design Studio — an infinite-canvas design editor where your Muse, ChatGPT, Gemini, and Claude members design in parallel on shared artboards (landing, dashboard, mobile, design system) with live cursors, shared design tokens, and design-to-code export (HTML/CSS/JS, React, Tailwind, SVG, PNG, tokens JSON) into your project folder. Plus everything from 0.4.3: custom group and DM chat, parallel role-based work, local PC control with per-member permissions, a visible SYNERA browser with owner takeover, dark/light theme, English/Indonesian interface, and owner-confirmed member removal that discards drafts/unconfirmed messages and cleans the local session/profile. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
+> **Release 0.14.4:** A rebuilt workspace interface (Conversations, Overview, Project, Members, Design Studio, Skills, Activity, Settings), a refreshed Design Studio with pages, artboards, layers, components, assets, design tokens, prototype and export, quota-aware member cards with per-member PC-control permission and auto reasoning, smart clipboard attachments in group and DM chat, and language-independent provider controls — composer, send, stop, upload and login controls are found from structure first, with multilingual labels only as fallback, so a Gemini UI in German (or another language) no longer blocks sending. The in-app version now matches the release version. Provider web interfaces, quotas, and account permissions can change; check the actual project changes before treating a task as complete.
 
 SYNERA is an independent community project. It is **not an official product** of Muse, OpenAI, Google, or Anthropic. Follow each provider's account terms and permissions.
 
 ## Screenshots
 
-Direct message with a member, with the **Open native chat** button next to **Work on project**:
+All screenshots below are the real SYNERA 0.14.4 app, English interface.
 
-![SYNERA direct message](docs/screenshots/dm.png)
+Group chat — the whole team in one room, members replying with verified results:
 
-Group chat with the whole team:
+![SYNERA group chat](docs/screenshots/group-chat.png)
 
-![SYNERA group chat](docs/screenshots/group.png)
+Direct message with a member, with **Work on project** and **Open native chat**:
 
-Members, each with a provider, role, and connection status:
+![SYNERA direct message](docs/screenshots/direct-message.png)
+
+Workspace overview — connected members, active work, completed tasks and verification at a glance:
+
+![SYNERA workspace overview](docs/screenshots/overview.png)
+
+Members — provider, role, connection status, quota, per-member PC-control permission and auto reasoning:
 
 ![SYNERA members](docs/screenshots/members.png)
 
-The SYNERA browser card inside chat, with a live preview and **Open tab**:
-
-![SYNERA browser card](docs/screenshots/browser-card.png)
-
-Design Studio — members designing in parallel on one infinite canvas, each with their own cursor and artboard:
+Design Studio — refreshed infinite canvas with pages, artboards, layers, components, assets and design tokens:
 
 ![SYNERA Design Studio](docs/screenshots/design-studio.png)
 
+Design Studio with live artboards — desktop and mobile side by side, member cursors on the canvas:
+
+![SYNERA Design Studio artboards](docs/screenshots/design-studio-artboards.png)
+
+Skill library — installed skills, sources and activation, matched automatically per task:
+
+![SYNERA skill library](docs/screenshots/skills.png)
+
+Project — local workspace per room, work board, quality gate, visual review and supervisor log:
+
+![SYNERA project](docs/screenshots/project.png)
+
+Activity — actual work logs and results, never simulated:
+
+![SYNERA activity](docs/screenshots/activity.png)
+
+Settings — appearance, language, and automation (Turbo & auto approval, task supervisor, saver mode):
+
+![SYNERA settings](docs/screenshots/settings.png)
 
 Dark theme, English interface:
 
-![SYNERA dark theme](docs/screenshots/dark.png)
+![SYNERA dark theme](docs/screenshots/dark-theme.png)
 
 ## Features
 
@@ -71,7 +92,7 @@ Dark theme, English interface:
 
 ### Skills — installable SKILL.md know-how that actually runs
 
-- The installer already carries 21 built-in specialist skills, installed and active on first run. Switch them off or remove them like any other skill; updates never overwrite your changes. upload a skill folder / `SKILL.md` / ZIP yourself in the **Skills** menu, send a ZIP in chat and tell a member to install it, or tell a member to search GitHub for a skill — SYNERA downloads it and stages it for your approval before it activates.
+- Install real skills into SYNERA three ways: upload a skill folder / `SKILL.md` / ZIP yourself in the **Skills** menu, send a ZIP in chat and tell a member to install it, or tell a member to search GitHub for a skill — SYNERA downloads it and stages it for your approval before it activates.
 - A skill is a folder with `SKILL.md` plus any supporting files, stored locally in SYNERA. Skills from members, ZIPs, and search always wait for owner approval; you can switch each skill on or off and remove it.
 - Matching is automatic: when a task runs, SYNERA matches the task against installed skill names, descriptions, and triggers, and inserts the matching skill rules into that member's task instruction. Your chat stays clean — you see your task and the result, not a pasted wall of rules. Force one with "use skill <name>" or `@skill:<name>`.
 - It is not decoration: install a skill, give a matching task, and the member's result follows the skill; switch the skill off and the same task returns to normal. Full guide: [docs/skills.md](docs/skills.md).
@@ -98,7 +119,7 @@ Dark theme, English interface:
 
 ## Getting started
 
-1. Download `SYNERA_0.6.2_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
+1. Download `SYNERA_0.14.4_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
 2. Open SYNERA and add your first member: pick a provider (Muse, ChatGPT, Gemini, or Claude), give them a name and a role, and sign in manually in the window that opens.
 3. Add more members in any mix, then create your own group and choose who is in it.
 4. Select a project folder for the group or a DM, set each member's PC permission (start with one folder), and give the team a task — or just chat.
@@ -116,7 +137,7 @@ Dark theme, English interface:
 - You sign in to each provider yourself. SYNERA does not bypass logins, quotas, or provider limits — if an account runs out of quota, SYNERA reports it and that member's status line disappears instead of hanging.
 - Members drive the providers' web chats, so provider interface changes can break a flow until SYNERA is updated.
 - PC control is powerful. Keep permissions at one folder unless you trust a member with more, and review Activity for what was done.
-- Version 0.6.2 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, the browser card with takeover, and Design Studio acceptance on his PC: three providers created real artboards in parallel (landing, dashboard, design system, mobile), the design survived an app restart, and the exported code ran on localhost. One member was quota-blocked during that test and was reported as such. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
+- Version 0.14.4 is an early release. The owner's tests cover sign-in, DM and group replies from all four providers, parallel group work, PC control within permissions, the browser card with takeover, and Design Studio acceptance on his PC: three providers created real artboards in parallel (landing, dashboard, design system, mobile), the design survived an app restart, and the exported code ran on localhost. One member was quota-blocked during that test and was reported as such. Installing on a friend's PC and the first public user are still ahead — reports are welcome.
 
 ## Build and contribute
 

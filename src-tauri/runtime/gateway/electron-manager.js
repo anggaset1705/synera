@@ -10,24 +10,25 @@ const SERVICE_URLS = {
 const CHAT_START={muse:'https://muse.ai/thread/new',gemini:'https://gemini.google.com/app',chatgpt:'https://chatgpt.com/',claude:'https://claude.ai/new'};
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 class ElectronBrowserManager {
-  constructor(opts={}) { this.registry=new ConversationRegistry(opts.conversationFile);this.windows = new Map(); this.transportStates=new Map(); this.busy = new Set(); this.closing = false; this.artifactWindows=new Set(); }
+  constructor(opts={}) { this.registry=new ConversationRegistry(opts.conversationFile);this.windows = new Map(); this.transportStates=new Map(); this.busy = new Set(); this.closing = false; this.artifactWindows=new Set();this.hasReceipt=opts.hasReceipt||(()=>false);this.idleSweep=false; }
   async ensureBrowser(id, service, opts = {}) {
     if (!id || !SERVICE_URLS[service]) throw new Error('Identitas/layanan anggota tidak valid.');
     const scope=opts.scope||'login',key=id+'|'+scope;
     const provider=({muse:'Muse',gemini:'Gemini',chatgpt:'ChatGPT',claude:'Claude'})[service];
     const title=scope==='login'?(opts.action==='open'?'Buka ':'Login ')+provider:provider+' - '+(opts.label||'Percakapan');
-    let rec = this.windows.get(key);
+    let rec = this.windows.get(key),cold=false;
     if (rec && rec.service !== service) {
       if (!rec.win.isDestroyed()) rec.win.destroy();
       this.windows.delete(key); rec = null;
     }
     if (!rec || rec.win.isDestroyed()) {
+      cold=true;
       const partition = 'persist:member-' + id; // preserve existing session
       if(!this.transportStates.has(key)||this.transportStates.get(key).service!==service)this.transportStates.set(key,{service,uncertain:null});
       const mapped=scope==='login'?null:this.registry.get(key,service);
       const win = new BrowserWindow({
         width: 1280, height: 900, show: !!opts.visible, skipTaskbar: !opts.visible, focusable: true, authPopup:scope==="login"&&service==="claude",
-        title,
+        title,dockable:scope!=='login',
         webPreferences: { partition, backgroundThrottling: false, contextIsolation: true,
           nodeIntegration: false, sandbox: true, paintWhenInitiallyHidden:true },
       });
@@ -61,14 +62,16 @@ class ElectronBrowserManager {
       }
     }
     return {
-      memberId:id, service, roomContext:rec.roomContext,transportState:this.transportStates.get(key),
+      memberId:id, service, cold, roomContext:rec.roomContext,transportState:this.transportStates.get(key),
+      recoveryHidden:()=>!rec.win.isDestroyed()&&!rec.win.isVisible(),
+      wake:async()=>{if(rec.win.isDestroyed())throw Error('Browser closed');if(!rec.win.isVisible())await wc.cdp('Page.setWebLifecycleState',{state:'active'}).catch(()=>{});},
       evaluate: expr => wc.executeJavaScript(expr,true),
       clickControl: async (x,y) => {
         if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('Invalid control coordinates');
         for(const type of ['mousePressed','mouseReleased'])await wc.cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
       },
       closeMenu: async()=>{for(const type of ['keyDown','keyUp'])await wc.cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});},
-      uploadAttachments: (files,find,check,open) => uploadViaInput(wc,files,find,check,open),
+      uploadAttachments: (files,find,check,open,groups) => uploadViaInput(wc,files,find,check,open,groups),
       downloadAttachment: (media,destination,limit)=>downloadAttachment(wc,service,media,destination,limit),
       page: { evaluate:expr => wc.executeJavaScript(expr,true), navigate:url => wc.loadURL(url),
         send:async method => {
@@ -102,7 +105,7 @@ class ElectronBrowserManager {
   sleepBrowser(id,scope=null) {
     if(this.busy.has(id))return false;
     const entries=[...this.windows.entries()].filter(([,r])=>r.id===id&&(!scope||scope===r.scope));
-    if(entries.some(([k])=>this.transportStates.get(k)?.uncertain||this.transportStates.get(k)?.draftPending))return false;
+    if(entries.some(([k,r])=>this.transportStates.get(k)?.uncertain||this.transportStates.get(k)?.draftPending||this.registry.get(k,r.service)?.pending||this.hasReceipt(k)))return false;
     for(const [k,r] of entries){if(!r.win.isDestroyed())r.win.destroy();this.windows.delete(k);}return true;
   }
   async forceRemove(id) {
@@ -125,11 +128,17 @@ class ElectronBrowserManager {
     if(this.busy.has(id))return false;const key=id+'|'+scope;const r=this.windows.get(key);
     if(r&&!r.win.isDestroyed())r.win.destroy();this.windows.delete(key);this.transportStates.delete(key);this.registry.clear(key);return true;
   }
-  sleepIdle(maxIdleMs) {
-    for (const [key,r] of this.windows) {
-      // Never discard an active unaddressable conversation automatically.
-      if (!r.win.isDestroyed()&&!this.busy.has(r.id)&&!r.win.isVisible()&&Date.now()-r.lastUsed>maxIdleMs&&(!r.roomContext?.started||this.registry.get(key,r.service)))this.sleepBrowser(r.id,r.scope);
-    }
+  async sleepIdle(maxIdleMs) {
+    if(this.idleSweep||this.closing)return;this.idleSweep=true;
+    try{for(const [key,r] of this.windows){
+      const eligible=()=>this.windows.get(key)===r&&!r.win.isDestroyed()&&!this.busy.has(r.id)&&!r.win.isVisible()&&Date.now()-r.lastUsed>maxIdleMs&&(!r.roomContext?.started||this.registry.get(key,r.service))&&!this.registry.get(key,r.service)?.pending&&!this.hasReceipt(key);
+      if(!eligible()||r.scope==='login')continue;
+      const last=r.lastUsed;
+      // Inspect the existing view without waking a new view or touching its timestamp.
+      const state=await require('./adapters').createAdapter(r.service).readReply({evaluate:expr=>r.win.webContents.executeJavaScript(expr,true)}).catch(()=>null);
+      if(!state||!state.composer||require('./session-wake').protectedState(state)||(r.service==='muse'&&state.providerActivity?.state!=='idle'))continue;
+      if(last===r.lastUsed&&eligible())this.sleepBrowser(r.id,r.scope);
+    }}finally{this.idleSweep=false;}
   }
   touch(id) { for(const r of this.windows.values())if(r.id===id)r.lastUsed=Date.now(); }
   status() {

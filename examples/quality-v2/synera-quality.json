@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "assertions": [
+    {
+      "op": "contains",
+      "path": "index.html",
+      "value": "SYNERA QA"
+    },
+    {
+      "op": "exists",
+      "path": "style.css"
+    }
+  ],
+  "nodeTests": [
+    "tests/site.test.cjs"
+  ],
+  "nodeBuild": {
+    "script": "tools/build.cjs",
+    "outputs": [
+      "qa-output/index.html",
+      "qa-output/style.css"
+    ]
+  },
+  "webPreview": {
+    "entry": "qa-output/index.html",
+    "viewports": [
+      {
+        "width": 375,
+        "height": 667
+      },
+      {
+        "width": 1280,
+        "height": 800
+      }
+    ],
+    "selectors": [
+      "main",
+      "h1",
+      "p"
+    ],
+    "maxLoadMs": 10000,
+    "maxAssetBytes": 100000
+  },
+  "securityScan": true,
+  "requiredReviews": []
+}

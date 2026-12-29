@@ -10,7 +10,7 @@ const {createAdapter}=require('./adapters'),{config}=require('./chat-transport')
    matches(s){return s===cfg.send[0];}
   }
   const composer=new El('TEXTAREA');composer.value='';const button=new El('BUTTON','',{ 'aria-label':'Send'}),scope=new El('FORM');scope.contains=x=>x===composer||x===button;composer.closest=s=>s==='form'?scope:null;
-  const user=[];const handlers={};const doc={querySelectorAll(s){if(s==='*')return [composer,button,...user];if(s===cfg.composer[0])return [composer];if(s===cfg.send[0])return [button];if(s===cfg.user[0])return user;return [];},addEventListener(n,fn){handlers[n]=fn;},removeEventListener(n){delete handlers[n];}};
+  const user=[];const handlers={};const doc={querySelectorAll(s){if(s==='*')return [composer,button,...user];if(s===cfg.composer[0])return [composer];if(s===cfg.send[0]||s==='button,[role="button"]')return [button];if(s===cfg.user[0])return user;return [];},addEventListener(n,fn){handlers[n]=fn;},removeEventListener(n){delete handlers[n];}};
   const location={origin:{muse:'https://muse.ai',gemini:'https://gemini.google.com',chatgpt:'https://chatgpt.com',claude:'https://claude.ai'}[service],pathname:'/chat/example'};
   const context=vm.createContext({document:doc,window:{},location,getComputedStyle:()=>({display:'block',visibility:'visible'}),Date,Node:{DOCUMENT_POSITION_FOLLOWING:4}});
   const session={evaluate:async expr=>JSON.parse(JSON.stringify(vm.runInContext(expr,context)))},token='a'.repeat(32);

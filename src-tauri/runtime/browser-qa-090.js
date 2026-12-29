@@ -1,0 +1,33 @@
+
+'use strict';
+// Explicit one-time smoke test using only an isolated local fixture and disposable test profile.
+const fs=require('fs'),path=require('path'),http=require('http'),crypto=require('crypto'),{SyneraBrowser}=require('./gateway/synera-browser');
+module.exports=async(native,root)=>{
+ const out=path.join(root,'browser-qa-090.json'),report={ok:false,tests:[],started:new Date().toISOString()},save=()=>fs.writeFileSync(out,JSON.stringify(report,null,2));
+ let server,b;const ids=new Set(),delay=ms=>new Promise(r=>setTimeout(r,ms));
+ const pass=name=>{report.tests.push(name);save()};
+ try{
+  server=http.createServer((_q,r)=>{r.setHeader('Content-Type','text/html');r.end('<!doctype html><title>SYNERA browser QA</title><h1>Local QA</h1><input id="field"><button id="btn" onclick="document.body.dataset.clicked=1">Click</button>')});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  b=new SyneraBrowser({native:async(op,p)=>{if(op==='browser-create')ids.add(p.id);return native(op,p)},memberName:'QA-'+crypto.randomBytes(4).toString('hex'),root});
+  await b.ensure(url);
+  if((await b.evaluate('document.title'))!=='SYNERA browser QA')throw Error('Fixture did not load');pass('native WebView navigation');
+  const shot=await b.preview();if(!shot||shot.length<1000)throw Error('Native frame missing');pass('native screenshot');
+  await b.evaluate('localStorage.setItem("qa-profile","shared")');
+  b.takenOver=true;b.ownerPreviousStatus='Selesai';
+  await native('browser-dock',{id:b.pageId,rect:{x:100,y:110,width:360,height:260}});pass('native dock');
+  const main=b.pageId,next=await b.ownerControl('new');if(next.tabs.length!==2||next.tabId===main)throw Error('New tab missing');
+  await b.ownerControl('navigate',{url});
+  for(let i=0;i<30;i++){if(await b.evaluate('document.title').catch(()=>null)==='SYNERA browser QA')break;await delay(150)}
+  if(await b.evaluate('localStorage.getItem("qa-profile")')!=='shared')throw Error('Browser profile not shared');
+  pass('real second WebView and shared profile');
+  await b.ownerControl('switch',{tabId:main});await native('browser-dock',{id:main,rect:{x:100,y:110,width:360,height:260}});
+  const xy=await b.evaluate('(()=>{const r=document.getElementById("btn").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+  await native('cdp',{id:main,method:'Input.dispatchMouseEvent',params:{...xy,type:'mousePressed',button:'left',clickCount:1}});
+  await native('cdp',{id:main,method:'Input.dispatchMouseEvent',params:{...xy,type:'mouseReleased',button:'left',clickCount:1}});
+  if(await b.evaluate('document.body.dataset.clicked')!=='1')throw Error('Docked WebView did not accept input');pass('docked page responds to click');
+  await b.ownerControl('close',{tabId:next.tabId});await b.handBack();if(b.takenOver)throw Error('Handback failed');pass('tab close and handback');
+  report.ok=true;
+ }catch(e){report.error=String(e.message||e)}finally{b?.stopLivePreview();for(const id of ids)await native('destroy',{id}).catch(()=>{});server?.close();report.finished=new Date().toISOString();save()}
+};

@@ -1,15 +1,19 @@
 'use strict';
 // Browser DOM transport. No provider APIs, credentials, or network interception.
+const {flat:localeLabels,structural}=require('./provider-locales');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const err = (code, message) => Object.assign(new Error(message), { code });
 const norm = value => String(value || '').replace(/\s+/g, ' ').trim();
 const EXTRA = {
   muse: { composer: ['textarea[aria-label="Message" i]','textarea[placeholder="Message" i]'], reply: ['[data-message-author-role="assistant"]','[data-message-role="assistant"]','[data-role="assistant"]','[data-message-author="assistant"]','.assistant-message','[class*="--hatch-message-narrow-max-width"]'], user: ['[data-message-author="user"]','[class~="group/msg"][class~="ms-auto"]'], send: ['button[data-testid="hatch-composer-send-button"]','button[aria-label="Send" i]','button[title="Send" i]'] },
   chatgpt: { composer: ['#prompt-textarea','[role="textbox"][aria-label="Ask ChatGPT" i]', '[data-testid="composer-text-input"]', '[contenteditable="true"][role="textbox"]'], reply: ['[data-turn-response="answer"]', '[data-message-author-role="assistant"]', '[data-message-role="assistant"]', '[data-role="assistant"]', '[data-turn="assistant"]', '[data-author="assistant"]', '[data-testid*="assistant-message"]', '.assistant-message', 'main .markdown'], user: ['[data-turn-transcript] [class~="group/user-message"]','[data-message-author-role="user"]','[data-message-role="user"]','[data-role="user"]','[data-turn="user"]'], send: ['button[data-testid="send-button"]','button[data-testid="composer-submit-button"]','button[aria-label="Send prompt" i]','button[aria-label="Kirim perintah" i]'] },
-  gemini: { composer: ['[role="textbox"][aria-label="Enter a prompt for Gemini" i]','rich-textarea .ql-editor[contenteditable="true"]','rich-textarea [contenteditable="true"]','[data-placeholder][role="textbox"][contenteditable="true"]'], reply: ['model-response','model-response message-content','[data-message-author-role="assistant"]','[data-message-role="assistant"]'], user: ['user-query','[data-message-author-role="user"]'], send: ['button.send-button','button[aria-label="Send message" i]','button[aria-label="Send" i]','button[aria-label="Kirim pesan" i]'] },
+  gemini: { composer: ['[role="textbox"][aria-label="Enter a prompt for Gemini" i]','rich-textarea .ql-editor[contenteditable="true"]','rich-textarea [contenteditable="true"]','[data-placeholder][role="textbox"][contenteditable="true"]'], reply: ['model-response','model-response message-content','[data-message-author-role="assistant"]','[data-message-role="assistant"]'], user: ['user-query','[data-message-author-role="user"]'], send: ['button.send-button','button[data-testid="send-button"]','button[aria-label="Send message" i]','button[aria-label="Send" i]','button[aria-label="Kirim pesan" i]','button[aria-label="Nachricht senden" i]','button[aria-label="Senden" i]','button[aria-label="Envoyer le message" i]','button[aria-label="Enviar mensaje" i]'] },
   claude: { reply: ['[data-testid="assistant-message"]','[data-is-streaming] .font-claude-response','.font-claude-response','.font-claude-message','[data-message-author-role="assistant"]'], user: ['[data-testid="user-message"]','[data-message-author-role="user"]'], send: ['button[data-testid="send-button"]','button[aria-label="Send message" i]'] },
 };
 function browserProbe(cfg, action, prompt) {
+  const normalized=s=>String(s||'').normalize('NFKC').replace(/[\u200e\u200f\u061c]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
+  const matchesLabel=(el,key)=>[el.getAttribute('aria-label'),el.getAttribute('title'),el.innerText].some(v=>v&&((cfg.labels||{})[key]||[]).some(t=>normalized(t)===normalized(v)));
+  const structuralMatch=(el,key)=>((cfg.controls||{})[key]||[]).some(s=>{try{return el.matches(s)}catch{return false}});
   // A document-start listener persists through SPA re-rendering. It resolves
   // the native composer at the instant a trusted submit occurs, not at polling time.
   if(action==='native-queue-install'){
@@ -26,7 +30,7 @@ function browserProbe(cfg, action, prompt) {
       const chain=event.composedPath?.()||[event.target];
       if(event.type==='click'){
         const b=chain.find(x=>x?.nodeType===1&&(x.tagName==='BUTTON'||x.getAttribute('role')==='button'));
-        if(!b||!cfg.send.some(s=>{try{return b.matches(s);}catch{return false;}})&&!/^(?:send|send message|send prompt|kirim|kirim pesan|kirim perintah|submit)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||'').trim()))return;
+        if(!b||!structuralMatch(b,'send')&&!matchesLabel(b,'send')&&b.type!=='submit')return;
       }else if(event.type==='keydown'){
         if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||!chain.some(x=>x?.nodeType===1&&(x.isContentEditable||x.tagName==='TEXTAREA')))return;
       }else if(event.type!=='submit')return;
@@ -73,10 +77,22 @@ function browserProbe(cfg, action, prompt) {
     return { nodes: [], selector: '' };
   }
   const composer = firstGroup(cfg.composer, el => visible(el) && !el.disabled && !el.readOnly &&
-    !el.closest('[role="dialog"],[role="search"],[aria-label*="search" i],[aria-label*="cari" i]') && !/search|cari/i.test(el.getAttribute('placeholder')||'') &&
+    !el.closest('[role="dialog"],[role="search"],user-query,model-response,[data-message-author-role],[data-message-role]')&&!matchesLabel(el,'search')&&!((cfg.labels||{}).search||[]).some(t=>normalized(t)===normalized(el.getAttribute('placeholder'))) && !/search|cari/i.test(el.getAttribute('placeholder')||'') &&
     (el.tagName === 'TEXTAREA' || el.isContentEditable)).nodes[0];
   const value = el => el ? (typeof el.value === 'string' ? el.value : (el.innerText || el.textContent || '')) : '';
   const clean = t => String(t || '').replace(/\s+/g,' ').trim();
+  // Gemini renders the full user payload as a sequence of query-text-line
+  // paragraphs. Outer query-text includes extra UI/accessibility labels.
+  // Scope to one actual latest user-query; never match a substring or a line alone.
+  function geminiUserLines(root){
+    if(!root||root.tagName!=='USER-QUERY')return null;
+    const boxes=[...root.querySelectorAll('.query-text')];
+    if(boxes.length!==1)return '';
+    const box=boxes[0],lines=[...box.querySelectorAll('p.query-text-line')];
+    if(!lines.length||lines.some(el=>el.closest('.query-text')!==box||el.closest('user-query')!==root))return '';
+    if(lines.some(el=>el.querySelector('p.query-text-line,button,[role="button"],script,style')))return '';
+    return lines.map(el=>String(el.textContent||'')).join('\n');
+  }
   const textOf = el => {
     if (!el) return '';
     const clone = el.cloneNode(true);
@@ -91,7 +107,7 @@ function browserProbe(cfg, action, prompt) {
       pre.replaceWith(document.createTextNode('\n' + fence + lang + '\n' + c.textContent.trim() + '\n' + fence + '\n'));
     });
     // InnerText on detached clone is not layout-aware; keep original line breaks from the original element when no code block.
-    return (el.querySelector('pre') ? clone.textContent : (el.innerText || clone.textContent || '')).trim();
+    return (el.querySelector('pre')||cfg.id==='gemini'&&el.querySelector('generated-image') ? clone.textContent : (el.innerText || clone.textContent || '')).trim();
   };
   let composerScope = composer && (composer.closest('form') ||
     composer.closest('rich-textarea')?.parentElement?.parentElement?.parentElement ||
@@ -104,36 +120,54 @@ function browserProbe(cfg, action, prompt) {
     for(let depth=0;parent&&depth<8;depth++,parent=parent.parentElement){
       const r=parent.getBoundingClientRect();
       if(r.height>Math.max(320,composer.getBoundingClientRect().height+180))break;
-      const own=Array.from(parent.querySelectorAll('button,[role="button"]')).some(b=>visible(b)&&(/^(?:hatch-composer-send-button)$/.test(b.getAttribute('data-testid')||'')||/^(?:send|send message|kirim|kirim pesan)$/i.test((b.getAttribute('aria-label')||b.getAttribute('title')||'').trim())));
+      const own=Array.from(parent.querySelectorAll('button,[role="button"]')).some(b=>visible(b)&&(structuralMatch(b,'send')||matchesLabel(b,'send')));
       if(own){composerScope=parent;break;}
     }
   }
+  // Verified Gemini input-area-v2 owns the editor, upload control, and
+  // attachment tray. Its Send button can be absent in a blank composer.
+  if(cfg.id==='gemini'&&composer){
+    const area=composer.closest('input-area-v2');
+    if(area&&!area.querySelector('user-query,model-response'))composerScope=area;
+  }
   const inComposer = el => !!(composerScope && (composerScope.contains(el) || composerScope.contains(el.getRootNode()?.host)));
-  const knownControl = el => /^(?:send|send message|send prompt|kirim|kirim pesan|kirim perintah|submit)(?:\s*\([^)]*\))?$/i.test((el.getAttribute('aria-label')||el.getAttribute('title')||'').trim()) ||
-    /^(?:send-button|composer-submit-button|hatch-composer-send-button)$/.test(el.getAttribute('data-testid')||'') || el.classList.contains('send-button');
-  const sendGroup = firstGroup(cfg.send, el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' &&
-    (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') &&
-    (inComposer(el) || knownControl(el)) &&
-    !/feedback|share|email|invite|report/i.test((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('title')||'')) &&
-    !(el.type === 'submit' && composer && composer.closest('form') && composer.closest('form') !== el.closest('form')));
-  const stopGroup = firstGroup(cfg.stop, el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' &&
-    !/audio|playback|voice|speaking|membaca/i.test((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('title')||'')) &&
-    (inComposer(el)||/stop generating|stop response|stop generation|stop streaming|hentikan respons|hentikan pembuatan|hatch-composer-stop-button|(?:^|\s)stop-button(?:\s|$)/i.test((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('data-testid')||''))));
+  // Never fall back to a Send or Stop from an unrelated card or form.
+  const enabledControl=el=>visible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&(el.tagName==='BUTTON'||el.getAttribute('role')==='button')&&!el.closest('user-query,model-response,[data-message-role],[data-message-author-role],.assistant-message,[role="dialog"]');
+  const knownControl=el=>structuralMatch(el,'send')||matchesLabel(el,'send');
+  const exactFormSubmit=el=>cfg.id==='claude'&&el.type==='submit'&&composer?.closest('form')&&el.closest('form')===composer.closest('form');
+  const scopedControls=all('button,[role="button"]').filter(el=>enabledControl(el)&&inComposer(el));
+  const pick=(key,extra=()=>false)=>{
+    const nodes=uniq(scopedControls.filter(el=>structuralMatch(el,key)||matchesLabel(el,key)||extra(el)));
+    return {nodes,selector:nodes.length?'scoped-'+key:'',ambiguous:nodes.length>1};
+  };
+  const sendGroup=pick('send',exactFormSubmit);
+  const stopGroup=pick('stop');stopGroup.nodes=stopGroup.nodes.filter(el=>!/(?:audio|playback|voice|speaking|membaca|wiedergabe|vorlesen|lecture audio|reproducci[oó]n|再生|音声|오디오|播放|الصوت)/i.test((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('title')||'')));
   const pageKey=location.origin+location.pathname;
-  const authRequired=!composer && (/\/(?:login|sign-in|signin|auth)(?:\/|$)/i.test(location.pathname)||all('input[type="password"]').some(visible));
+  // Do not accept a provider's legal/rights confirmation on the owner's behalf.
+  // This exact visible modal blocks automated upload/send and requires owner action.
+  const providerActionRequired=cfg.id==='gemini'&&all('mat-dialog-container,[role="dialog"],[aria-modal="true"],dialog[open]').some(d=>{
+    if(!visible(d))return false;
+    const text=String(d.innerText||'');
+    const buttons=[...d.querySelectorAll('button,[role="button"]')].filter(visible).map(b=>String(b.getAttribute('aria-label')||b.innerText||'').trim());
+    return /(?:A reminder about creating videos|Pengingat tentang (?:pembuatan|membuat) video)/i.test(text)&&buttons.some(t=>/^(?:Agree|Setuju)$/i.test(t))&&buttons.some(t=>/^(?:Cancel|Batal)$/i.test(t));
+  })?'gemini-video-rights-confirmation':all('[aria-modal="true"],dialog[open],mat-dialog-container').some(visible)?'provider-modal':null;
+  const authRequired=all('input[type="password"]').some(visible)||/\/(?:login|sign-in|signin|auth|oauth)(?:\/|$)/i.test(location.pathname)||(!composer&&all('button,a').some(e=>visible(e)&&matchesLabel(e,'login')));
+   // Gemini guest chat has a functioning composer but cannot generate images.
+   // Require a visible sign-in control plus the provider's media-specific banner.
+   const mediaAuthRequired=cfg.id==='gemini'&&all('button,a,[role="button"]').some(e=>visible(e)&&/^(?:sign in|masuk)$/i.test((e.getAttribute('aria-label')||e.innerText||'').trim()))&&/(?:sign in to create images|masuk untuk membuat gambar|login untuk membuat gambar)/i.test(document.body?.innerText||'');
   const ownedDraft=()=>!!window.__kantorDraft&&!!composer&&window.__kantorDraft.el===composer && window.__kantorDraft.phase==='filled' && window.__kantorDraft.pageKey===pageKey && clean(value(composer))===window.__kantorDraft.value;
   let replies = firstGroup(cfg.reply, visible);
   const users = firstGroup(cfg.user, visible);
   const lastUser=users.nodes.at(-1);
   if(action==='native-queue-capture'){
     const {event:e,q}=prompt;
-    if(!composer||!composer.isConnected||authRequired||stopGroup.nodes.length||ownedDraft()||(e.type==='submit'&&q.pending&&window.__kantorDraft?.el===composer&&window.__kantorDraft.phase==='clicked'))return;
+    if(!composer||!composer.isConnected||authRequired||providerActionRequired||stopGroup.nodes.length||ownedDraft()||(e.type==='submit'&&q.pending&&window.__kantorDraft?.el===composer&&window.__kantorDraft.phase==='clicked'))return;
     const chain=e.composedPath?.()||[e.target];let submit=false;
     if(e.type==='keydown')submit=chain.some(x=>x===composer||x?.nodeType===1&&composer.contains(x));
     else if(e.type==='submit')submit=chain.some(x=>x===composer.closest('form'));
     else if(e.type==='click'){
       const b=chain.find(x=>x?.nodeType===1&&(x.tagName==='BUTTON'||x.getAttribute('role')==='button'));
-      submit=!!b&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&(inComposer(b)||sendGroup.nodes.includes(b))&&(knownControl(b)||cfg.send.some(s=>{try{return b.matches(s);}catch{return false;}}))&&!/feedback|share|email|invite|report/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''));
+      submit=!!b&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&(inComposer(b)||sendGroup.nodes.includes(b))&&(sendGroup.nodes.length===1&&sendGroup.nodes[0]===b)&&!/feedback|share|email|invite|report/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''));
     }
     const text=value(composer).trim();
     const attachment=attachmentStatus();
@@ -198,7 +232,7 @@ function browserProbe(cfg, action, prompt) {
       if(e.type==='keydown')submit=e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&chain.some(x=>x===composer||x?.nodeType===1&&composer.contains(x));
       else if(e.type==='click'){
         const b=chain.find(x=>x?.nodeType===1&&(x.tagName==='BUTTON'||x.getAttribute('role')==='button'));
-        submit=!!b&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&(inComposer(b)||knownControl(b))&&(knownControl(b)||cfg.send.some(s=>{try{return b.matches(s);}catch{return false;}}))&&!/feedback|share|email|invite|report/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''));
+        submit=!!b&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&(inComposer(b)||(cfg.id!=='gemini'&&knownControl(b)))&&(sendGroup.nodes.length===1&&sendGroup.nodes[0]===b)&&!/feedback|share|email|invite|report/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''));
       }
       const text=value(composer).trim();if(!submit||!text||text.length>8000||/SYNERA-(?:KONTEKS|HASIL)-/i.test(text)||text.includes('\n\n[Proyek SYNERA: '))return;
       // Baseline comes from before submission. No action unless provider
@@ -239,6 +273,13 @@ function browserProbe(cfg, action, prompt) {
     ? (last.querySelector('h4.sr-only + div') || last.querySelector('.group.flex.min-w-0.flex-col') || last)
     : last;
   let replyText = textOf(answerContent);
+  if(cfg.id==='gemini'&&last){
+    const bodies=[...last.querySelectorAll('message-content')].filter(el=>!el.closest('model-thoughts,[class*="thoughts-container"],[class*="thinking-container"]'));
+    if(bodies.length){
+      const text=bodies.map(el=>textOf(el)).filter(Boolean).join('\n\n');
+      replyText=text;
+    }
+  }
   // Claude's assistant-message wraps an accessibility heading, the actual
   // response body, and a separate action/timestamp toolbar. Keep all content
   // blocks in the body (including code/artifacts), never the outer row text.
@@ -276,41 +317,98 @@ function browserProbe(cfg, action, prompt) {
   // Upload controls are restricted to the chat composer or an unambiguous
   // file input on the provider's chat page. No paths originate from the page.
   if (action === 'file-input') {
-    if (!composer || stopGroup.nodes.length) return null;
-    const inputs=all('input[type="file"]').filter(i=>!i.disabled && !i.hasAttribute('webkitdirectory'));
+    if (!composer || authRequired || stopGroup.nodes.length||providerActionRequired) return null;
+    const specs=Array.isArray(prompt)?prompt:[];
+    const accepts=(i,f)=>{
+     const rules=String(i.accept||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);
+     if(!rules.length||rules.includes('*/*'))return true;
+     const name=String(f.name||'').toLowerCase(),ext=name.includes('.')?'.'+name.split('.').pop():'';
+     const mime=f.kind==='image'?'image/'+({'.jpg':'jpeg','.jpeg':'jpeg'}[ext]||ext.slice(1)):f.kind==='video'?'video/'+({'.mov':'quicktime','.m4v':'mp4'}[ext]||ext.slice(1)):({'.txt':'text/plain','.pdf':'application/pdf','.json':'application/json','.csv':'text/csv','.zip':'application/zip'}[ext]||'');
+     return rules.some(x=>x===ext||x===mime||x.endsWith('/*')&&mime.startsWith(x.slice(0,-1)));
+    };
+    const inputs=all('input[type="file"]').filter(i=>!i.disabled&&!i.hasAttribute('webkitdirectory')&&(!specs.length||(specs.length===1||i.multiple)&&specs.every(f=>accepts(i,f))));
     const scoped=inputs.filter(inComposer);
-    const candidates=scoped.length?scoped:inputs;
+    const candidates=scoped;
     if(candidates.length===1)return candidates[0];
+    // The Gemini composer has a second document input outside the active
+    // input area. Prefer a unique closest shared composer ancestor, never
+    // choose an arbitrary duplicate on the page.
+    if(cfg.id==='gemini'&&candidates.length>1){
+     const active=candidates.filter(i=>inComposer(i)&&i.parentElement?.matches('uploader')&&i.closest('.hidden-uploader'));
+     if(active.length===1)return active[0];
+     let parent=composer;for(let depth=0;parent&&depth<10;depth++,parent=parent.parentElement){
+      const local=candidates.filter(i=>parent.contains(i));
+      if(local.length===1)return local[0];if(local.length>1)break;
+     }
+    }
     const broad=candidates.filter(i=>!i.accept||i.accept==='*/*');
     return broad.length===1?broad[0]:null;
   }
   if(action==='open-attachment-menu'){
-    if(!composer||!composerScope)return false;
+    if(!composer||!composerScope||authRequired||providerActionRequired)return false;
     const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('data-testid'),b.innerText].filter(Boolean).join(' ').trim();
     const buttons=all('button,[role="button"],[role="menuitem"]').filter(b=>visible(b)&&!b.disabled&&b.getAttribute('aria-disabled')!=='true');
-    const menu=buttons.find(b=>/^(upload files?|upload from (?:device|computer)|add files?|unggah file|upload gambar|tambahkan file)(?:\s+.*)?$/i.test(label(b)) && (inComposer(b)||!!b.closest('[role="menu"],[role="dialog"],[role="menuitem"]')));
-    if(menu){menu.click();return true;}
-    const control=buttons.find(b=>inComposer(b)&&/attach files?|add (?:photos|files|attachments)|upload files?|attachment|composer-plus-btn|open upload menu|tambahkan lampiran|lampirkan file|unggah file|add images/i.test(label(b)));
-    if(control){control.click();return true;}return false;
+    const menuItems=buttons.filter(b=>!!b.closest('[role="menu"],[role="menuitem"]'));
+    const ownMenu=window.__syneraAttachmentMenu;
+    if(ownMenu?.scope===composerScope&&ownMenu.pageKey===pageKey){
+      const menuCandidates=menuItems.filter(b=>!ownMenu.before.has(b)&&matchesLabel(b,'upload'));
+      if(menuCandidates.length===1){delete window.__syneraAttachmentMenu;menuCandidates[0].click();return true;}
+      if(menuCandidates.length>1)return false;
+    }
+    if(menuItems.length)return false;
+    const controls=buttons.filter(b=>inComposer(b)&&(matchesLabel(b,'upload')||/^(?:composer-plus-btn|composer-attachment-button|hatch-composer-attachment-button)$/.test(b.getAttribute('data-testid')||'')));
+    if(controls.length===1){window.__syneraAttachmentMenu={scope:composerScope,pageKey,before:new Set(menuItems)};controls[0].click();return true;}return false;
   }
   function attachmentStatus(names=[]){
     if(!composer||!composerScope)return {pending:false,confirmed:false,loading:false};
-    const relevant=all('button,[role="button"],[title],[aria-label],[data-testid],[role="progressbar"]').filter(el=>inComposer(el)&&visible(el));
+    const relevant=all('button,[role="button"],[title],[aria-label],[data-testid],[role="progressbar"],[aria-busy="true"]').filter(el=>inComposer(el)&&visible(el));
     const labels=relevant.map(e=>[(e.getAttribute('aria-label')||''),(e.getAttribute('title')||''),(e.getAttribute('data-testid')||'')].join(' '));
-    const removes=labels.filter(s=>/remove (?:file|attachment|image|photo)|delete (?:file|attachment|image)|hapus (?:file|lampiran|gambar)|remove-file|remove-attachment/i.test(s)).length;
+    const removes=relevant.filter(e=>(e.tagName==='BUTTON'||e.getAttribute('role')==='button')&&(matchesLabel(e,'remove')||/^(?:remove-file|remove-attachment)$/.test(e.getAttribute('data-testid')||''))).length;
     const fileChips=labels.filter(s=>/attached-file|file-chip|attachment-preview|file-preview|attachment-chip/i.test(s)).length;
     const images=all('img').filter(el=>inComposer(el)&&visible(el)&&/^(blob:|data:image\/)/i.test(el.currentSrc||el.src)&&!!el.closest('[data-testid*="attachment" i],[class*="attachment" i],[class*="file-preview" i],[class*="file-chip" i]')).length;
     const scopedText=(composerScope.innerText||'')+'\n'+labels.join('\n');
-    const loading=relevant.some(el=>el.getAttribute('role')==='progressbar'||/uploading|upload-in-progress|sedang mengunggah/i.test((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('data-testid')||'')));
-    const error=all('[role="alert"]').filter(visible).some(el=>/upload failed|file too large|unsupported file|failed to upload|gagal mengunggah|file terlalu besar|jenis file tidak didukung/i.test(el.innerText||''));
-    const pending=!!(removes||fileChips||images||loading||all('input[type="file"]').some(i=>inComposer(i)&&i.files?.length));
-    const namesFound=names.length>0&&names.every(n=>scopedText.toLowerCase().includes(String(n).toLowerCase()));
-    const count=Math.max(removes,fileChips,images);
-    return {pending,confirmed:!!(names.length&&(namesFound||count>=names.length)),loading,error};
+    const loading=relevant.some(el=>el.getAttribute('role')==='progressbar'||el.getAttribute('aria-busy')==='true'||/uploading|upload-in-progress|sedang mengunggah|wird hochgeladen|téléversement|cargando archivos|アップロード中|업로드 중|正在上传|正在上傳|جارٍ التحميل/i.test((el.getAttribute('aria-label')||'')+' '+(el.getAttribute('data-testid')||'')));
+    const error=all('[role="alert"]').filter(visible).some(el=>/upload failed|file too large|unsupported file|failed to upload|gagal mengunggah|file terlalu besar|jenis file tidak didukung|datei zu groß|dateityp nicht unterstützt|hochladen fehlgeschlagen|fichier trop volumineux|archivo demasiado grande|ファイルが大きすぎます|파일이 너무 큽니다|文件过大|檔案過大|الملف كبير جدًا/i.test(el.innerText||''));
+    const gemTiles=cfg.id==='gemini'?all('gem-attachment.gem-attachment-tile').filter(el=>inComposer(el)&&visible(el)):[];
+    const gemDocs=gemTiles.map(el=>({
+      el,
+      stem:String(el.querySelector('.gem-attachment-text')?.innerText||'').trim().toLowerCase(),
+      ext:String(el.querySelector('.gem-attachment-extension-label')?.innerText||'').trim().toLowerCase().replace(/^\./,'')
+    })).filter(x=>x.stem&&x.ext);
+    const pending=!!(removes||fileChips||images||gemTiles.length||loading||all('input[type="file"]').some(i=>inComposer(i)&&i.files?.length));
+    const namesFound=names.length>0&&new Set(names.map(n=>String(n).toLowerCase())).size===names.length&&names.every(n=>scopedText.toLowerCase().includes(String(n).toLowerCase()));
+    const count=Math.max(removes,images,gemTiles.length);
+    const media=/\.(?:png|jpe?g|webp|gif|bmp|heic|heif|avif|mp4|mov|m4v|webm|avi|mkv|mpeg|mpg|3gp)$/i;
+    if(cfg.id==='gemini'&&gemTiles.length){
+      const wanted=names.map(n=>String(n).toLowerCase());
+      const available=gemDocs.slice(),documents=wanted.filter(n=>!media.test(n));
+      const exactDocs=documents.every(n=>{
+        const dot=n.lastIndexOf('.'),stem=dot>0?n.slice(0,dot):n,ext=dot>0?n.slice(dot+1):'';
+        const at=available.findIndex(x=>x.ext===ext&&(x.stem===stem||x.stem===n));
+        if(at<0)return false;
+        available.splice(at,1);return true;
+      });
+      const visualTiles=gemTiles.filter(el=>!gemDocs.some(d=>d.el===el));
+      const mediaPreviews=all('img,video').filter(el=>inComposer(el)&&visible(el)&&!gemDocs.some(d=>d.el.contains(el))&&/^(?:blob:|data:(?:image|video)\/)/i.test(el.currentSrc||el.src||el.querySelector('source')?.src||''));
+      const mediaCount=Math.max(visualTiles.length,mediaPreviews.length);
+      const total=gemDocs.length+mediaCount;
+      const confirmed=!!(wanted.length&&total===wanted.length&&exactDocs&&gemDocs.length===documents.length&&mediaCount===wanted.length-documents.length);
+      return {pending,confirmed,loading,error,count:total,namesFound:exactDocs&&documents.length>0};
+    }
+    const geminiDocument=cfg.id==='gemini'&&names.some(n=>!media.test(String(n)));
+    return {pending,confirmed:!!(names.length&&!geminiDocument&&((namesFound&&pending)||count===names.length)),loading,error,count,namesFound};
+  }
+  if(action==='stop-turn'){
+    // Match the current accepted user turn again inside the click operation.
+    if(!prompt||pageKey!==prompt.pageKey||users.nodes.length!==prompt.userCount||textOf(users.nodes.at(-1))!==prompt.userText||authRequired)return {ok:false,code:'CONTEXT_MISMATCH'};
+    if(stopGroup.nodes.length!==1)return {ok:false,code:'STOP_CONTROL_UNAVAILABLE'};
+    const el=stopGroup.nodes[0],label=(el.getAttribute('aria-label')||el.getAttribute('title')||'').trim(),test=el.getAttribute('data-testid')||'';
+    if(!structuralMatch(el,'stop')&&!matchesLabel(el,'stop'))return {ok:false,code:'STOP_CONTROL_UNAVAILABLE'};
+    el.click();return {ok:true};
   }
   if(action==='attachment-status')return attachmentStatus(Array.isArray(prompt)?prompt:[]);
   if (action === 'clear-context-draft') {
-    if(!composer||authRequired||stopGroup.nodes.length||attachmentStatus().pending||pageKey!==prompt.pageKey||value(composer).trim()!==String(prompt.text||'').trim())return false;
+    if(!composer||authRequired||providerActionRequired||stopGroup.nodes.length||attachmentStatus().pending||pageKey!==prompt.pageKey||value(composer).trim()!==String(prompt.text||'').trim())return false;
     composer.focus();
     if(typeof composer.value==='string'){
       const proto=composer.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
@@ -320,7 +418,7 @@ function browserProbe(cfg, action, prompt) {
     return !clean(value(composer));
   }
   if (action === 'clear-automation-draft') {
-    if(!composer||authRequired||stopGroup.nodes.length||attachmentStatus().pending||pageKey!==prompt.pageKey||value(composer)!==prompt.text||!/^\[(?:Grup SYNERA: kamu |Hasil proyek SYNERA \| SYNERA-HASIL-[a-f0-9]+\])/.test(String(prompt.text)))return false;
+    if(!composer||authRequired||providerActionRequired||stopGroup.nodes.length||attachmentStatus().pending||pageKey!==prompt.pageKey||value(composer)!==prompt.text||!/^\[(?:Grup SYNERA: kamu |Hasil proyek SYNERA \| SYNERA-HASIL-[a-f0-9]+\])/.test(String(prompt.text)))return false;
     composer.focus();
     if(typeof composer.value==='string'){
       const proto=composer.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
@@ -343,7 +441,7 @@ function browserProbe(cfg, action, prompt) {
     }
     return !clean(value(composer));
   }
-  if (action === 'fill') {
+  if (action === 'fill') {if(authRequired)return {ok:false,code:'LOGIN_REQUIRED'};if(providerActionRequired)return {ok:false,code:'PROVIDER_ACTION_REQUIRED'};
     if (!composer) return { ok: false, code: 'COMPOSER_NOT_FOUND' };
     if (stopGroup.nodes.length) return { ok: false, code: 'GENERATING' };
     const existing = clean(value(composer));
@@ -393,11 +491,11 @@ function browserProbe(cfg, action, prompt) {
     }
     return { ok, owned:ok&&canOwn, code: 'COMPOSER_REJECTED' };
   }
-  if (action === 'send') {
+  if (action === 'send') {if(authRequired)return {ok:false,code:'LOGIN_REQUIRED'};if(providerActionRequired)return {ok:false,code:'PROVIDER_ACTION_REQUIRED'};
     if(prompt?.groupGuard===true){if(prompt.pageKey!==pageKey)return {ok:false,code:'CONTEXT_MISMATCH'};prompt=prompt.text;}
     if (!composer || clean(value(composer)) !== clean(prompt)) return { ok:false, code:'COMPOSER_CHANGED' };
     if (stopGroup.nodes.length) return { ok:false, code:'GENERATING' };
-    const button = sendGroup.nodes[0];
+    const button = sendGroup.nodes.length===1?sendGroup.nodes[0]:null;
     if (!button) return { ok:false, code:'SEND_BUTTON_NOT_FOUND' };
     if(window.__kantorDraft?.el===composer&&window.__kantorDraft.value===clean(prompt))window.__kantorDraft.phase='clicked';
     const q=window.__syneraNativeQueue;if(q)q.bypass=true;
@@ -427,7 +525,7 @@ function browserProbe(cfg, action, prompt) {
       addMedia(u,'image',(title||'Claude Artifact')+'.png',{viewer:'claude-artifact',artifactTitle:title||'Claude Artifact'});
     }
   }
-  const mediaRoots=last?[last]:[];
+  const mediaRoots=currentReplies.length?currentReplies:[...(last?[last]:[])];
 
   // Live provider markup (verified on user-owned accounts):
   // ChatGPT image-only turns use generated-image-gallery, NOT answer containers.
@@ -507,7 +605,19 @@ function browserProbe(cfg, action, prompt) {
   for(const a of scoped('a[download],a[href^="sandbox:"]'))if(visible(a))addMedia(a.href,'file',a.getAttribute('download')||a.innerText);
   const unsupportedMedia=scoped('a[href^="sandbox:"]').some(a=>visible(a)&&!media.some(m=>m.url===a.href));
   const images=media.filter(m=>m.kind==='image'&&m.url).map(m=>m.url);
-  if(images.length&&/^(?:Edit|Download|Unduh|Image created|Gambar dibuat)$/i.test(replyText.trim()))replyText='';
+  if(cfg.id==='gemini'&&images.length){
+  // Exact UI labels only, and only if an actual image belongs to this turn.
+  // Keep real prose intact, even if it contains the word Edit or Download.
+  const chrome=/^(?:(?:Gemini said:?|You can also:|Gemini berkata:?|Anda juga dapat:|Your image is ready[.!]?|Edit|Download|Unduh|Image created|Gambar dibuat|Gambar Anda siap[.!]?)\s*)+$/i;
+  const lines=replyText.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  if(lines.length&&lines.every(x=>chrome.test(x)))replyText='';
+  else if(last?.querySelector('generated-image')&&!last.querySelector('message-content')){
+    const copy=last.cloneNode(true);
+    copy.querySelectorAll('generated-image,button,[role="button"],[role="toolbar"],[aria-hidden="true"],.sr-only,script,style').forEach(n=>n.remove());
+    const cleanText=textOf(copy);
+    replyText=chrome.test(cleanText.trim())?'':cleanText;
+  }
+}
   const mediaPending=scoped('img,video,[aria-busy="true"],[role="progressbar"],[data-testid*="image-generat" i],[data-testid*="video-generat" i]').some(el=>{
     if(!visible(el))return false;
     if(el.tagName==='IMG')return !el.closest('[data-testid="hatch-chat-attachment-presentation-image"] button[aria-label^="Open generated image" i]')&&el.getBoundingClientRect().width>128&&el.getBoundingClientRect().height>128&&!el.complete;
@@ -515,31 +625,53 @@ function browserProbe(cfg, action, prompt) {
     return true;
   })||uniqueRoots.some(root=>root.matches('[data-testid="generated-image-gallery"]')&&!root.querySelector('img')&&!root.querySelector('video'));
   const mediaTurn=uniqueRoots.at(-1);
+  const providerActivity=(()=>{
+    if(cfg.id!=='muse')return null;
+    const status=all('span.text-body-status').filter(el=>visible(el)&&el.parentElement?.classList.contains('max-w-full')&&el.parentElement?.parentElement?.classList.contains('items-center')&&!el.closest('[data-message-role],[data-message-author-role],[data-message-author]'));
+        // Muse also exposes the same work state in the top chat pill when the
+    // profile pane is closed. Accept unambiguous visible status spans outside
+    // message content, not status words in chat messages or old activity rows.
+    const pill=all('span.text-body-status').filter(el=>visible(el)&&!el.closest('[data-message-role],[data-message-author-role],[data-message-author],button,[role="button"],[role="list"],[role="listitem"]')&&el.getBoundingClientRect().top<160);
+    const labels=[...new Set([...status,...pill].map(el=>String(el.innerText||'').trim()).filter(Boolean))];
+    const localizedActivity=x=>/^(?:arbeitet|denkt nach|erstellt|verarbeitet|sucht|liest|schreibt|generiert|réfléchit|travaille|génère|analyse|procesando|pensando|generando|creando|trabalhando|gerando|考え中|生成中|作成中|処理中|검색 중|생성 중|처리 중|正在思考|正在生成|正在处理|正在處理|جارٍ التفكير|جارٍ الإنشاء|قيد المعالجة)/iu.test(x);
+    const localizedWait=x=>/^(?:wartet|pausiert|en attente|esperando|aguardando|待機中|대기 중|等待中|正在等待|قيد الانتظار)/iu.test(x);
+    const activeLabels=labels.filter(x=>localizedActivity(x)||localizedWait(x)||/^(?:checking|searching|reading|opening|running|browsing|working|thinking|analyzing|writing|editing|building|testing|executing|processing|creating|generating|using|looking|fetching|reviewing|inspecting|updating|preparing|loading|downloading|uploading|memeriksa|mencari|membaca|membuka|menjalankan|bekerja|berpikir|menganalisis|menulis|mengedit|menguji|memproses|membuat|menggunakan|meninjau|menyiapkan|mengunduh|waiting|menunggu|paused|dijeda)\b/i.test(x));
+    if(activeLabels.length===1) return {state:(localizedWait(activeLabels[0])||/^(?:waiting|menunggu|paused|dijeda)\b/i.test(activeLabels[0]))?'waiting':'active',source:'muse-profile',label:activeLabels[0].slice(0,160)};
+    if(status.length!==1)return {state:'unknown',source:'muse-profile'};
+    const label=String(status[0].innerText||'').trim().slice(0,160);
+    if(/^(?:connected|terhubung|idle|standby|ready|siap|verbunden|bereit|connecté|prêt|conectado|listo|pronto|接続済み|準備完了|연결됨|준비 완료|已连接|已連線|准备就绪|متصل|جاهز)$/i.test(label))return {state:'idle',source:'muse-profile'};
+    if(/^(?:sleeping|asleep|offline|disconnected|tidur|terputus|tidak terhubung|getrennt|déconnecté|desconectado|オフライン|오프라인|离线|離線|غير متصل)$/i.test(label))return {state:'dormant',source:'muse-profile',label};
+    if(/^(?:stopped|cancelled|canceled|dihentikan|dibatalkan)$/i.test(label))return {state:'stopped',source:'muse-profile'};
+    if(/^(?:checking|searching|reading|opening|running|browsing|working|thinking|analyzing|writing|editing|building|testing|executing|processing|creating|generating|using|looking|fetching|reviewing|inspecting|updating|preparing|loading|downloading|uploading|memeriksa|mencari|membaca|membuka|menjalankan|bekerja|berpikir|menganalisis|menulis|mengedit|menguji|memproses|membuat|menggunakan|meninjau|menyiapkan|mengunduh)\b/i.test(label))return {state:'active',source:'muse-profile',label};
+    if(/^(?:waiting|menunggu|paused|dijeda)\b/i.test(label))return {state:'waiting',source:'muse-profile',label};
+    return {state:'unknown',source:'muse-profile'};
+  })();
   // Log only structural data, never page bodies or prompt/reply content.
   const diagnostic = {
     composer: !!composer, send: sendGroup.selector || 'none', reply: replies.selector || 'none',
     replyCount: replies.nodes.length, currentReplyCount:currentReplies.length, textPresent:!!replyText, userCount: users.nodes.length, mediaRoots:uniqueRoots.length, mediaCount:media.length, mediaPending, fullSizeControls:scoped('button,[role=button],a').filter(b=>/download|unduh/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''))).map(b=>(b.getAttribute('aria-label')||b.getAttribute('title')||'').slice(0,70)).slice(0,8),
     stop: stopGroup.selector || 'none',
+    museAfterUser:cfg.id==='muse'&&lastUser?all('[class~="group/msg"],[data-message-role],[data-message-author],[data-message-author-role],[class*="--hatch-message-narrow-max-width"]').filter(el=>visible(el)&&afterUser(el)&&!el.contains(lastUser)).slice(-12).map(el=>({role:el.getAttribute('data-message-role')||el.getAttribute('data-message-author')||el.getAttribute('data-message-author-role')||'',cls:String(el.className||'').slice(0,160),chars:(el.innerText||'').length})):undefined,
     candidates: [...new Set(all('[data-message-author-role],[data-message-role],[data-role],[data-turn],[data-turn-response],[data-testid]').map(n => {
       const a = ['data-message-author-role','data-message-role','data-role','data-turn','data-turn-response','data-testid'].map(k => n.getAttribute(k)).filter(Boolean).join(':');
       return a.replace(/[0-9a-f]{8,}/gi,'#').replace(/\d+/g,'#').slice(0,100);
     }).filter(v => /message|turn|assistant|composer|send|stop|response/i.test(v)))].slice(0,25),
   };
   return {
-    text: stopped ? '' : replyText, count: replies.nodes.length,
-    userCount: users.nodes.length, userText: textOf(users.nodes.at(-1)), userTextFull: (()=>{const bubble=lastUser?.querySelector?.('.query-text,.user-query-text,[data-testid="user-message-content"]')||lastUser;const copy=bubble?.cloneNode(true);copy?.querySelectorAll('button,[role="button"],time,.sr-only,[aria-hidden="true"],script,style').forEach(n=>n.remove());return copy?.textContent||textOf(bubble);})(), composerText: value(composer),
-    composer: !!composer, quotaLimited: /you(?:'|’)ve reached[^.]{0,60}limit|usage limit reached|out of (free )?messages|message limit reached|limit will reset|kuota[^.]{0,30}(habis|tercapai)|batas penggunaan tercapai/i.test(document.body?.innerText||''), generating: !!stopGroup.nodes.length, stopped, images, media, mediaPending, unsupportedMedia, pendingAttachment:attachmentStatus().pending, ownedDraft:ownedDraft(),pageKey,authRequired, diagnostic,
+    text: stopped ? '' : replyText, turnTexts:cfg.id==='muse'?currentReplies.map(textOf).filter(Boolean):[], count: replies.nodes.length,
+    userCount: users.nodes.length, userTextCanonical: cfg.id==='gemini'?geminiUserLines(lastUser):null, userText: textOf(users.nodes.at(-1)), userTextVariants:(()=>{if(!lastUser)return [];const selector='.query-text,.user-query-text,[data-testid="user-message-content"],[data-message-role="user"],[data-message-author-role="user"],p,[class~="whitespace-pre-wrap"]';return [...lastUser.querySelectorAll(selector)].filter(el=>!el.closest('button,[role="button"],[aria-hidden="true"]')).slice(0,20).map(el=>{const cp=el.cloneNode(true);cp.querySelectorAll('button,[role="button"],time,.sr-only,[aria-hidden="true"],script,style').forEach(n=>n.remove());return String(cp.textContent||'');}).filter(Boolean);})(), userTextFull: (()=>{const bubble=lastUser?.querySelector?.('.query-text,.user-query-text,[data-testid="user-message-content"]')||lastUser;const copy=bubble?.cloneNode(true);copy?.querySelectorAll('button,[role="button"],time,.sr-only,[aria-hidden="true"],script,style').forEach(n=>n.remove());return copy?.textContent||textOf(bubble);})(), composerText: value(composer),
+    composer: !!composer, quotaLimited: all('[role="alert"],[role="status"],[data-testid="usage-limit"],[data-testid="rate-limit"]').filter(e=>visible(e)&&!e.closest('user-query,model-response,[data-message-author-role],[data-message-role]')).some(e=>/you(?:'|’)ve reached[^.]{0,60}limit|usage limit reached|out of (free )?messages|message limit reached|limit will reset|kuota[^.]{0,30}(habis|tercapai)|batas penggunaan tercapai|(?:nutzungs|nachrichten)limit erreicht|limit für nachrichten erreicht|limite d’utilisation atteinte|limite de mensajes alcanzado|limite de uso atingido|利用上限に達|メッセージの上限|사용 한도에 도달|已达到使用上限|已達到使用上限|تم بلوغ حد الاستخدام/i.test(e.innerText||'')), generating: !!stopGroup.nodes.length, providerActivity, stopped, images, media, mediaPending, unsupportedMedia, pendingAttachment:attachmentStatus().pending, ownedDraft:ownedDraft(),pageKey,authRequired,mediaAuthRequired,providerActionRequired, diagnostic,
     messageId: (last||mediaTurn) ? ((last||mediaTurn).getAttribute('data-message-id') || (last||mediaTurn).getAttribute('data-turn-id') || (cfg.id === 'chatgpt' ? (last||mediaTurn).closest('[data-turn-key]')?.getAttribute('data-turn-key') : '') || '') : ''
   };
 }
 
 function config(adapter) {
   const id = adapter.service.id, x = EXTRA[id];
-  return { id,
+  return { id,labels:localeLabels,controls:structural[id]||{},
     composer: [...new Set([...(x.composer || []),...adapter.sel.composer])],
     send: [...new Set([...(x.send || []),...adapter.sel.send])],
     reply: x.reply, user: x.user,
-    stop: [...new Set([...adapter.sel.stop, 'button[data-testid="stop-button"]','button[aria-label="Stop generating" i]','button[aria-label="Hentikan pembuatan respons" i]'])]
+    stop: [...new Set([...adapter.sel.stop, 'button[data-testid="stop-button"]','button[aria-label="Stop generating" i]','button[aria-label="Hentikan pembuatan respons" i]',...(id==='gemini'?['button.stop-button','button[aria-label="Antwort stoppen" i]','button[aria-label="Generierung stoppen" i]','button[aria-label="Antwort anhalten" i]','button[aria-label="Stoppen" i]']:[])])]
   };
 }
 function evaluate(adapter, session, action, prompt = '') {
@@ -550,8 +682,24 @@ async function pollNativeQueue(adapter,session,token){return evaluate(adapter,se
 async function ackNativeQueue(adapter,session,request){return evaluate(adapter,session,'native-queue-ack',{id:request.id,token:request.token});}
 async function setProjectInputMode(adapter,session,active){return evaluate(adapter,session,'project-input-mode',active);}
 async function watchNativeInput(adapter,session,token,binding){return evaluate(adapter,session,'local-watch',{token,binding});}
+function stripGeminiMediaChrome(text){
+ let t=String(text||'').trim();
+ const labels=/^(?:(?:Gemini said:?|You can also:|Gemini berkata:?|Anda juga dapat:|Your image is ready[.!]?|Edit|Download|Unduh|Image created|Gambar dibuat|Gambar Anda siap[.!]?)\s*)+$/i;
+ if(labels.test(t))return '';
+ return t.split(/\r?\n/).filter(line=>!labels.test(line.trim())).join('\n').trim();
+}
+function stripMuseMediaChrome(r){
+ if(!(r.media||[]).length&&!(r.images||[]).length)return r;
+ const chrome=/^(?:(?:Video duration|Durasi video|Duration|Durasi)\s*:\s*)?\d{1,2}:\d{2}(?::\d{2})?$/i;
+ const clean=t=>String(t||'').split(/\r?\n/).filter(line=>!chrome.test(line.trim())).join('\n').trim();
+ const latest=clean(r.text),turns=[...new Set((r.turnTexts||[]).map(clean).filter(Boolean))];
+ r.turnTexts=turns;r.text=latest||turns.at(-1)||'';
+ return r;
+}
 async function readReply(adapter, session) {
-  return await evaluate(adapter, session, 'probe');
+  const r=await evaluate(adapter,session,'probe');
+  if(adapter.service.id==='gemini'&&((r.images||[]).length||(r.media||[]).some(m=>m.kind==='image')))r.text=stripGeminiMediaChrome(r.text);if(adapter.service.id==='muse')stripMuseMediaChrome(r);
+  return r;
 }
 async function isLoggedIn(adapter, session) {
   try {
@@ -561,8 +709,8 @@ async function isLoggedIn(adapter, session) {
         const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};
         const controls=[...document.querySelectorAll('button,a,[role=button]')].filter(visible);
         const label=e=>[(e.getAttribute('aria-label')||''),(e.getAttribute('title')||''),(e.innerText||'')].join(' ').trim();
-        const signIn=controls.some(e=>/^(?:sign in|log in|masuk|login)$/i.test((e.innerText||'').trim())||e.href?.includes('accounts.google.com/ServiceLogin'));
-        const profile=controls.some(e=>/google account|akun google|manage your google account/i.test(label(e)));
+        const signIn=controls.some(e=>/^(?:sign in|log in|masuk|login|anmelden|einloggen|se connecter|iniciar sesión|entrar|ログイン|サインイン|로그인|登录|登入|تسجيل الدخول)$/i.test((e.innerText||e.getAttribute('aria-label')||'').trim())||e.href?.includes('accounts.google.com/ServiceLogin'));
+        const profile=controls.some(e=>/google account|akun google|manage your google account|google-konto|compte google|cuenta de google|conta do google|google アカウント|google 계정|google 帐号|google 帳戶|حساب google/i.test(label(e)));
         const composer=[...document.querySelectorAll('rich-textarea [contenteditable=true], [role=textbox][contenteditable=true]')].some(visible);
         return !signIn&&(profile||composer);
       }).toString()+')()'));
@@ -579,7 +727,7 @@ async function isLoggedIn(adapter, session) {
         }catch(_){}
         const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
         const controls=[...document.querySelectorAll('button,a')].filter(visible);
-        const loginBtn=controls.some(e=>/^(?:log in|sign up|masuk|daftar)$/i.test((e.innerText||'').trim()));
+        const loginBtn=controls.some(e=>/^(?:log in|sign up|masuk|daftar|anmelden|registrieren|se connecter|iniciar sesión|entrar|ログイン|로그인|登录|登入|تسجيل الدخول)$/i.test((e.innerText||e.getAttribute('aria-label')||'').trim()));
         const profile=!!document.querySelector('[data-testid="profile-button"],[data-testid="accounts-profile-button"]');
         return profile&&!loginBtn;
       }).toString()+')()'));
@@ -589,7 +737,7 @@ async function isLoggedIn(adapter, session) {
         if(location.hostname!=='claude.ai'||/\/(?:login|oauth|auth)(?:\/|$)/i.test(location.pathname))return false;
         const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
         const controls=[...document.querySelectorAll('button,a')].filter(visible);
-        const loginBtn=controls.some(e=>/continue with google|continue with apple|continue with email/i.test(e.innerText||''));
+        const loginBtn=controls.some(e=>/continue with google|continue with apple|continue with email|mit google fortfahren|mit apple fortfahren|continuer avec google|continuar con google|continuar com google|google で続行|google로 계속|使用 google 继续|使用 google 繼續|المتابعة باستخدام google/i.test(e.innerText||''));
         const composer=[...document.querySelectorAll('[contenteditable=true],textarea')].some(visible);
         return composer&&!loginBtn;
       }).toString()+')()'));
@@ -599,22 +747,26 @@ async function isLoggedIn(adapter, session) {
 }
 // Wait for an actual provider composer, not a generic search box. Do not reload
 // a conversation, close a dialog, or log in automatically.
+const providerActionError=()=>err('PROVIDER_ACTION_REQUIRED','Provider menampilkan dialog yang memerlukan tindakan pemilik. Buka HP anggota, baca pemberitahuan dan tentukan pilihan sendiri. SYNERA tidak menyetujui atau mengirim ulang otomatis.');
 async function waitForReady(adapter,session,opts={}){
   const wait=opts.delay||delay,poll=opts.pollMs||1000,timeout=opts.timeoutMs??60000;
   let last=null,errors=0;
   for(let elapsed=0;elapsed<=timeout;elapsed+=poll){
     try{last=await readReply(adapter,session);errors=0;}catch(_){errors++;}
-    if(last?.authRequired)throw err('LOGIN_REQUIRED','Sesi layanan meminta login. Buka HP anggota dan login manual.');
-    if(last?.composer&&!last.generating&&!last.mediaPending)return last;
+    if(last?.providerActionRequired)throw providerActionError();if(last?.authRequired)throw err('LOGIN_REQUIRED','Sesi layanan meminta login. Buka HP anggota dan login manual.');
+    if(last?.quotaLimited)throw err('QUOTA_LIMIT','Kuota layanan anggota terbatas.');
+    if(last?.composer&&!last.generating&&!last.mediaPending&&!providerBusy(last)&&last.providerActivity?.state!=='dormant')return last;
     if(elapsed<timeout)await wait(poll);
   }
-  if(last?.generating||last?.mediaPending)throw err('GENERATING','Layanan masih menyelesaikan respons sebelumnya. Pesan berikutnya belum dikirim.');
+  if(last?.providerActivity?.state==='dormant')throw err('PROVIDER_DORMANT','Provider masih tidak aktif; pesan belum dikirim.');
+  if(last?.generating||last?.mediaPending||providerBusy(last))throw err('GENERATING','Layanan masih menyelesaikan respons sebelumnya. Pesan berikutnya belum dikirim.');
   if(global.__kantorLog)global.__kantorLog('readiness '+adapter.service.id+' timeout composer='+!!last?.composer+' generating='+!!last?.generating+' diagnostic='+JSON.stringify(last?.diagnostic||{}));
   throw err('COMPOSER_NOT_FOUND',errors?'Halaman layanan belum stabil. Buka HP jika masalah berulang.':'Kolom chat belum siap setelah menunggu. Buka HP untuk memeriksa halaman atau login.');
 }
+function providerBusy(cur){return ['active','waiting'].includes(cur?.providerActivity?.state)}
 function mediaRequested(text){
   const p=String(text||'');
-  return /\b(?:buat(?:kan)?|bikin|hasilkan|generate|create|draw|render|ciptakan|gambar(?:kan)?)\b[\s\S]{0,80}\b(?:gambar|foto|ilustrasi|poster|video|image|picture|photo|illustration|animation)\b/i.test(p) ||
+  return /\b(?:buat(?:kan)?|buarkan|buatkn|bikinkan|bikin|hasilkan|generate|create|draw|render|ciptakan|gambarkan)\b[\s\S]{0,80}\b(?:gambar|foto|ilustrasi|poster|video|image|picture|photo|illustration|animation)\b/i.test(p) ||
     /\b(?:image|video|gambar|foto)\s+(?:generation|generator|creation)\b/i.test(p);
 }
 function userTurnConfirmed(cur,before,prompt){
@@ -663,9 +815,12 @@ async function sendMessageOnce(adapter, session, text, opts = {}, shared={}) {
   const before=opts.readyTimeoutMs!=null
     ?await waitForReady(adapter,session,{delay:wait,timeoutMs:opts.readyTimeoutMs})
     :await readReply(adapter,session);
+  if(before.providerActionRequired)throw providerActionError();if(before.mediaAuthRequired&&mediaRequested(prompt))throw err('LOGIN_REQUIRED','Gemini meminta login untuk membuat gambar. Buka HP anggota Gemini terkait, lalu login manual. Pesan belum dikirim.');
   if(before.quotaLimited)throw err('QUOTA_LIMIT','Kuota layanan habis/terbatas untuk anggota ini. Anggota lain tetap jalan; tidak diulang tanpa henti.');
-  if(before.generating)throw err('GENERATING','Anggota masih menghasilkan balasan. Tunggu sampai selesai.');
+  if(before.providerActivity?.state==='dormant')throw err('PROVIDER_DORMANT','Provider belum siap menerima pesan.');
+  if(before.generating||providerBusy(before))throw err('GENERATING','Anggota masih menghasilkan balasan. Tunggu sampai selesai.');
   if(!before.composer)throw err('COMPOSER_NOT_FOUND','Kolom chat tidak ditemukan. Buka HP dan periksa halaman/login anggota.');
+  if(opts.cancel?.requested)throw err('STOPPED','Pengiriman dibatalkan sebelum dikirim.');
   if(opts.verifyBeforeFill)await opts.verifyBeforeFill(before);
   const state=session.transportState;
   if(state&&!before.ownedDraft)state.draftPending=false;
@@ -683,37 +838,41 @@ async function sendMessageOnce(adapter, session, text, opts = {}, shared={}) {
   if(attachments.length&&!shared.uploaded){
     if(norm(before.composerText)&&!/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER)/.test(norm(before.composerText))&&!(norm(before.composerText).includes('LOCAL EXECUTOR')&&norm(before.composerText).includes('tool_calls')))throw Object.assign(err('UNSENT_DRAFT','Ada draf belum terkirim di HP. Periksa sebelum mengirim lagi.'),{draftText:before.composerText});
     if(!session.uploadAttachments)throw err('UPLOAD_NOT_SUPPORTED','Browser belum mendukung upload lampiran.');
-    const expression='('+browserProbe.toString()+')('+JSON.stringify(config(adapter))+',"file-input","")';
-    await session.uploadAttachments(attachments,()=>expression,
+    const expression=batch=>'('+browserProbe.toString()+')('+JSON.stringify(config(adapter))+',"file-input",'+JSON.stringify((batch||attachments).map(f=>({name:f.name,kind:f.kind})))+')';
+    const groups=adapter.service.id==='gemini'?[attachments.filter(f=>['image','video'].includes(f.kind)),attachments.filter(f=>!['image','video'].includes(f.kind))].filter(x=>x.length):[attachments];
+    await session.uploadAttachments(attachments,expression,
       names=>evaluate(adapter,session,'attachment-status',names||[]),
-      ()=>evaluate(adapter,session,'open-attachment-menu'));
+      ()=>evaluate(adapter,session,'open-attachment-menu'),groups);
     shared.uploaded=true;
   }
+  if(opts.cancel?.requested)throw err('STOPPED','Pengiriman dibatalkan sebelum dikirim. Lampiran/draf layanan dipertahankan.');
   const filled=await evaluate(adapter,session,'fill',opts.nativeRequest?{text:prompt,original:opts.nativeRequest.text,id:opts.nativeRequest.id,token:opts.nativeRequest.token}:{text:prompt,automation:!!opts.automation,...(opts.verifyBeforeFill?{groupGuard:true,pageKey:before.pageKey}:{})});
-  if(!filled.ok)throw Object.assign(err(filled.code,filled.code==='UNSENT_DRAFT'?'Ada draf lama di HP yang bukan milik pengiriman ini. Kosongkan hanya jika tidak diperlukan.':filled.code==='SEND_UNCONFIRMED'?'Draf ini berkaitan dengan pengiriman yang belum terverifikasi. Periksa HP dahulu.':'Kolom chat tidak menerima pesan. Buka HP untuk memeriksa.'),{draftText:before.composerText});
+  if(filled.code==='PROVIDER_ACTION_REQUIRED')throw providerActionError();if(!filled.ok)throw Object.assign(err(filled.code,filled.code==='UNSENT_DRAFT'?'Ada draf lama di HP yang bukan milik pengiriman ini. Kosongkan hanya jika tidak diperlukan.':filled.code==='SEND_UNCONFIRMED'?'Draf ini berkaitan dengan pengiriman yang belum terverifikasi. Periksa HP dahulu.':'Kolom chat tidak menerima pesan. Buka HP untuk memeriksa.'),{draftText:before.composerText});
   if(state&&filled.owned)state.draftPending=true;
   let clicked=false,possiblyClicked=false;
+  if(opts.beforeClick)await opts.beforeClick();
   const sendPoll=opts.sendPollMs||500,sendTimeout=opts.sendButtonTimeoutMs??(opts.readyTimeoutMs!=null?30000:4500);
   for(let elapsed=0;elapsed<=sendTimeout;elapsed+=sendPoll){
     await wait(sendPoll);
+    if(opts.cancel?.requested){if(opts.afterNoClick)await opts.afterNoClick();throw err('STOPPED','Pengiriman dibatalkan sebelum klik kirim. Draf layanan dipertahankan.');}
     // If the script itself crashes during the operation, a click may already
     // have happened. In that case proceed only to observation, never click again.
     let result;
     try{result=await evaluate(adapter,session,'send',opts.verifyBeforeFill?{groupGuard:true,pageKey:before.pageKey,text:prompt}:prompt);}
     catch(_){possiblyClicked=true;break;}
-    if(result.ok){clicked=true;break;}
-    if(result.code!=='SEND_BUTTON_NOT_FOUND')throw err(result.code,'Pesan belum terkirim: '+result.code);
+    if(result.ok){clicked=true;break;}if(result.code==='PROVIDER_ACTION_REQUIRED'){if(opts.afterNoClick)await opts.afterNoClick();throw providerActionError();}
+    if(result.code!=='SEND_BUTTON_NOT_FOUND'){if(['COMPOSER_CHANGED','CONTEXT_MISMATCH','GENERATING'].includes(result.code)&&opts.afterNoClick)await opts.afterNoClick();throw err(result.code,'Pesan belum terkirim: '+result.code);}
   }
-  if(!clicked&&!possiblyClicked)throw err('SEND_BUTTON_NOT_FOUND','Tombol kirim belum aktif. Draf aplikasi dipertahankan untuk pemulihan aman.');
+  if(!clicked&&!possiblyClicked){if(opts.afterNoClick)await opts.afterNoClick();throw err('SEND_BUTTON_NOT_FOUND','Tombol kirim belum aktif. Draf aplikasi dipertahankan untuk pemulihan aman.');}
   if(state){state.draftPending=false;state.uncertain={before,prompt};}
   const confirmPoll=opts.confirmPollMs||500,confirmTimeout=opts.confirmTimeoutMs??(opts.readyTimeoutMs!=null?90000:12000);
-  let cleared=false,last=null;
+  let cleared=false,last=null,readFailures=0,wakes=0;
   for(let elapsed=0;elapsed<=confirmTimeout;elapsed+=confirmPoll){
     await wait(confirmPoll);
-    try{last=await readReply(adapter,session);}catch(_){continue;}
-    if(opts.strictUserTurn?(!last?.authRequired&&(last.userCount>before.userCount||last.pageKey!==before.pageKey)&&[last.userTextFull,last.userText].some(t=>norm(t).replace(/\s/g,'').includes(norm(prompt).replace(/\s/g,'')))):opts.confirmMarker?(!last?.authRequired&&String(last?.userText||'').includes(opts.confirmMarker)):confirmedAfterClick(last,before,prompt)){
+    try{last=await readReply(adapter,session);readFailures=0;}catch(_){if(++readFailures>=2&&wakes<2){wakes++;try{await session.wake?.()}catch{}}continue;}
+    if(last?.providerActionRequired){const e=providerActionError();e.before=before;e.prompt=prompt;throw e;}if(opts.verifyConfirmed?await opts.verifyConfirmed(last,before,prompt):opts.strictUserTurn?(!last?.authRequired&&(last.userCount>before.userCount||last.pageKey!==before.pageKey)&&[last.userTextFull,last.userText].some(t=>norm(t).replace(/\s/g,'').includes(norm(prompt).replace(/\s/g,'')))):opts.confirmMarker?(!last?.authRequired&&String(last?.userText||'').includes(opts.confirmMarker)):confirmedAfterClick(last,before,prompt)){
       if(state)state.uncertain=null;
-      return {before,prompt};
+      return {before,prompt,confirmedState:last};
     }
     if(last.composer&&!norm(last.composerText))cleared=true;
   }
@@ -750,44 +909,94 @@ function stripPromptEcho(text,prompt){
   const tail=t.slice(idx).replace(/\u2026|\.\.\.$/,'').trim();
   return p.startsWith(tail)?t.slice(0,idx).trim():t;
 }
+function deferredReply(text){
+ const t=String(text||'').trim();
+ if(!t||/^(?:[\x60]{3}(?:json)?\s*)?\{/.test(t)||/\b(?:sudah|telah)\s+(?:selesai|jadi|dibuat|dikirim)|\b(?:completed|finished|here is|here's)\b/i.test(t))return false;
+ return /(?:lagi|sedang|tengah)\s+(?:saya\s+|kami\s+|gue\s+)?(?:buat|bikin|kerjakan|proses|render|generate|siapkan|unduh|membuat|mengerjakan|memproses|menyiapkan)|(?:nanti|begitu|setelah|kalau)\s+(?:langsung\s+|saya\s+|kami\s+|gue\s+|akan\s+|sudah\s+|hasilnya\s+){0,5}(?:kirim|selesai|jadi|siap|bagikan)|(?:akan|bakal)\s+(?:saya\s+|kami\s+|langsung\s+){0,3}(?:kirim|bagikan)\b|(?:i(?:'m| am)|we(?:'re| are))\s+(?:currently\s+)?(?:working on|creating|generating|preparing|rendering|processing)|(?:i(?:'ll| will)|we(?:'ll| will))\s+(?:send|share|deliver)\b.{0,90}\b(?:once|when|as soon as|later|ready|finished|done)/i.test(t);
+}
+function requestedKind(prompt){
+ if(!mediaRequested(prompt))return '';
+ return /\b(?:video|animation|animasi)\b/i.test(prompt)?'video':'image';
+}
+function mediaRefused(text){
+  return /(?:tidak (?:bisa|dapat)|gagal|cannot|can't|unable to)\s+(?:(?:\w+)\s+){0,5}(?:gambar|foto|image|video|animasi|animation)|(?:gambar|foto|image|video|animasi|animation|fitur)(?:nya)?(?:\s+(?:mp4|webm|mov|Muse)(?:-nya)?)?\s+(?:tidak (?:bisa|dapat) dibuat|gagal dibuat|tidak tersedia|belum tersedia|cannot be (?:created|generated)|is (?:not available|unavailable)|failed)|sign in to create|masuk untuk membuat|login untuk membuat|limit reached|kuota habis/i.test(String(text||''));
+}
 async function waitForReply(adapter, session, opts = {}) {
   const wait = opts.delay || delay, now = opts.now || Date.now;
   const isMedia=opts.media??mediaRequested(opts.prompt);
-  const museVideo=isMedia&&adapter.service.id==='muse'&&/\b(?:video|animation|animasi)\b/i.test(opts.prompt||'');
-  const started = now(), timeout = opts.timeoutMs || (isMedia?20:10) * 60 * 1000, poll = opts.pollMs || 1500;
-  let candidate = null, key = '', stable = 0, lastLog = -Infinity, diagnostic = null, quietSince=0, unverifiedIdleSince=null;
+  const expected=isMedia?requestedKind(opts.prompt||''):'';const museVideo=expected==='video';
+  const started = now();let timeout=opts.timeoutMs || (isMedia?20:10)*60*1000; const poll = opts.pollMs || 1500;
+  let candidate = null, key = '', stable = 0, lastLog = -Infinity, diagnostic = null, quietSince=0, unverifiedIdleSince=null, lastPartial='',observedProviderWork=false,activityKey='',blockedByProvider=false;
+  const preliminary=[];let priorStable=null,readFailures=0,reconnects=0,stopClicked=false,stopQuiet=0;
+    const displayText=cur=>{const text=stripPromptEcho(cur.text,opts.prompt),earlier=[...(cur.turnTexts||[]).map(t=>stripPromptEcho(t,opts.prompt)),...preliminary.filter(x=>x.count!==cur.count||x.id&&cur.messageId&&x.id!==cur.messageId).map(x=>x.text)].filter(x=>x&&x!==text&&!text.includes(x));return [...new Set(earlier),text].filter(Boolean).join('\n\n');};
   while (now() - started < timeout) {
     let cur;
-    try{cur=await readReply(adapter,session);}catch(_){await wait(poll);continue;}
+    try{cur=await readReply(adapter,session);readFailures=0;}catch(_){stable=0;key='';candidate=null;priorStable=null;quietSince=now();if(++readFailures>=2&&reconnects<2){reconnects++;try{await opts.onActivity?.({state:'reconnecting'})}catch{}try{await session.wake?.()}catch{}activityKey='';}await wait(poll);continue;}
     diagnostic = cur.diagnostic;
+    if(opts.verifyReply&&!await opts.verifyReply(cur)){candidate=null;key='';stable=0;quietSince=now();unverifiedIdleSince=null;await wait(poll);continue;}
     if (global.__kantorLog && now() - lastLog >= 15000) {
       global.__kantorLog('transport ' + adapter.service.id + ' generating=' + !!cur.generating + ' ' + JSON.stringify(diagnostic || {}));
       lastLog = now();
     }
+    if(cur.providerActionRequired)throw providerActionError();
+    const pa=cur.providerActivity,seenActive=providerBusy(cur);
+    if(opts.cancel?.requested&&opts.verifyReply){
+      if(!stopClicked&&cur.generating&&!opts.cancel.attempted){
+        opts.cancel.attempted=true;
+        try{const result=await evaluate(adapter,session,'stop-turn',{pageKey:cur.pageKey,userCount:cur.userCount,userText:cur.userText});stopClicked=result?.ok===true;opts.cancel.clicked=stopClicked;}catch{}
+        if(!stopClicked)opts.cancel.unavailable=true;
+        await wait(poll);continue;
+      }
+      if(stopClicked){
+        // Provider UI must actually become idle; a click alone is not proof.
+        const idle=!cur.generating&&!cur.mediaPending&&!seenActive&&!['unknown','dormant'].includes(pa?.state);
+        if(idle&&++stopQuiet>=2)return {ok:false,stopped:true,stopVerified:true,text:'',images:[],diagnostic};
+        if(!idle)stopQuiet=0;
+        await wait(poll);continue;
+      }
+    }
+    if(seenActive)observedProviderWork=true;
+    blockedByProvider=seenActive||pa?.state==='dormant'||(observedProviderWork&&pa?.state!=='idle'&&pa?.state!=='stopped');
+    const typedOutput=expected==='video'?(cur.media||[]).some(m=>m.kind==='video'):expected==='image'?((cur.media||[]).some(m=>m.kind==='image')||(cur.images||[]).length>0):(cur.media||[]).length>0;
+    // If the profile badge is absent, a verified final media asset and a quiet
+    // turn are completion evidence. Never override a visible active status.
+    if(observedProviderWork&&pa?.state==='unknown'&&typedOutput&&!cur.generating&&!cur.mediaPending&&!deferredReply(cur.text))blockedByProvider=false;
+    const awaiting=deferredReply(cur.text)&&!typedOutput&&!mediaRefused(cur.text);if(awaiting&&!opts.now)timeout=Math.max(timeout,20*60*1000); const notice=seenActive?pa:awaiting?{state:'waiting',source:'reply-acknowledgement'}:blockedByProvider?{state:'unknown',source:'muse-profile'}:{state:cur.generating?'typing':cur.mediaPending?'media':'idle'};
+    const nextActivity=JSON.stringify(notice);if(nextActivity!==activityKey){activityKey=nextActivity;if(typeof opts.onActivity==='function'){try{await opts.onActivity(notice)}catch{}}}
+    if(observedProviderWork&&pa?.state==='stopped'&&opts.baseline?.providerActivity?.state!=='stopped')return {ok:false,stopped:true,text:'',images:[],diagnostic};
     if (cur.stopped && (!opts.baseline?.stopped || cur.count !== opts.baseline.count || cur.messageId !== opts.baseline.messageId)) return {ok:false, stopped:true, text:'', images:[], diagnostic};
     if (isNewReply(cur, opts.baseline, opts.prompt)&&(!museVideo||!cur.userText||norm(cur.userText).includes(norm(opts.prompt)))) {
       candidate = cur;
+      // Only a freshly observed, user-confirmed reply may be shown as partial.
+      // Never synthesize token deltas from the final answer or expose tool prompts.
+      if(typeof opts.onPartial==='function'&&(cur.generating||blockedByProvider||awaiting||cur.mediaPending)&&!cur.authRequired&&(opts.verifyReply||userTurnConfirmed(cur,opts.baseline,opts.prompt))&&((cur.messageId&&opts.baseline?.messageId&&cur.messageId!==opts.baseline.messageId)||(Number.isInteger(cur.count)&&Number.isInteger(opts.baseline?.count)&&cur.count>opts.baseline.count))){
+        const text=displayText(cur);
+        if(text&&text!==lastPartial){try{await opts.onPartial({text,pageKey:cur.pageKey});lastPartial=text}catch{}}
+      }
       const k = JSON.stringify([cur.text, cur.images, cur.media, cur.unsupportedMedia, cur.messageId,cur.count]);
-      const active=cur.generating||cur.mediaPending;
+      const active=cur.generating||cur.mediaPending||blockedByProvider||awaiting;
+      if((seenActive||awaiting)&&!cur.generating&&!cur.mediaPending){const txt=stripPromptEcho(cur.text,opts.prompt);const marker=JSON.stringify([cur.messageId,cur.count,txt]);if(priorStable?.marker===marker&&txt&&preliminary.length<12&&!preliminary.some(x=>x.marker===marker))preliminary.push({marker,text:txt,count:cur.count,id:cur.messageId});priorStable={marker};}else priorStable=null;
       if(k===key&&!active)stable++;
       else {key=k;stable=0;quietSince=now();}
       const hasMedia=(cur.media||[]).length||(cur.images||[]).length||cur.unsupportedMedia;
       // A media request often first produces a short caption before its asset.
       // Give it a longer quiet period, but do not invent an attachment.
-      const quietMs=opts.stableNeeded!=null?0:(isMedia?(hasMedia?12000:45000):0);
+      const quietMs=opts.stableNeeded!=null?0:(isMedia?(hasMedia?12000:45000):(adapter.service.id==='muse'?5000:0));
       const hasVideo=(cur.media||[]).some(m=>m.kind==='video');
-      const videoRefused=/(?:tidak bisa|tidak dapat|gagal|cannot|can't|unable to)\s+(?:\w+\s+){0,3}(?:video|animasi)|(?:video|animasi)\s+(?:gagal dibuat|tidak dapat dibuat|failed)/i.test(cur.text||'');
-      if(!active&&stable>=(opts.stableNeeded??4)&&now()-quietSince>=quietMs&&(!museVideo||hasVideo||videoRefused))return {...cur,text:stripPromptEcho(cur.text,opts.prompt),ok:true,timeout:false,mediaMissing:museVideo&&!hasVideo};
+      const videoRefused=/(?:tidak bisa|tidak dapat|gagal|cannot|can't|unable to)\s+(?:\w+\s+){0,3}(?:video|animasi)|(?:video|animasi)(?:nya)?(?:\s+(?:mp4|webm|mov)(?:-nya)?)?\s+(?:gagal dibuat|tidak (?:bisa|dapat) dibuat|belum (?:bisa|dapat) dibuat|failed|(?:is |was )?unavailable|cannot be (?:created|generated))|(?:fitur (?:pembuatan |generasi )?(?:video|animasi)(?:\s+Muse)?|video generation)\s+(?:tidak tersedia|belum tersedia|is (?:not available|unavailable))/i.test(cur.text||'');
+            const hasExpected=expected==='video'?hasVideo:expected==='image'?((cur.media||[]).some(m=>m.kind==='image')||(cur.images||[]).length>0):!!hasMedia;
+      const refused=videoRefused||mediaRefused(cur.text);
+      if(!active&&stable>=(opts.stableNeeded??4)&&now()-quietSince>=quietMs&&(!isMedia||hasExpected||refused))return {...cur,text:stripPromptEcho(cur.text,opts.prompt),displayText:displayText(cur),ok:true,timeout:false,mediaMissing:isMedia&&!hasExpected};
     } else { key = ''; stable = 0; candidate = null; quietSince=now(); }
     // Do not show typing for 10 minutes after a completed, confirmed text
     // turn with no readable response. Fail closed, never resend or use old text.
-    if(adapter.service.id==='muse'&&!isMedia&&!cur.generating&&!cur.mediaPending&&!candidate&&cur.userCount>Number(opts.baseline?.userCount||0)){
+    if(adapter.service.id==='muse'&&!isMedia&&!cur.generating&&!cur.mediaPending&&!blockedByProvider&&!candidate&&cur.userCount>Number(opts.baseline?.userCount||0)){
       if(unverifiedIdleSince===null)unverifiedIdleSince=now();
       if(now()-unverifiedIdleSince>=(opts.unverifiedIdleMs??45000))return {ok:false,timeout:true,unverifiedIdle:true,text:'',images:[],diagnostic};
     }else unverifiedIdleSince=null;
     await wait(poll);
   }
-  if(museVideo&&candidate?.text&&!(candidate.media||[]).some(m=>m.kind==='video'))return {...candidate,ok:true,timeout:true,mediaMissing:true,media:[],images:[]};
-  return {ok:false, timeout:true, text:'', images:[], partial:!!candidate, diagnostic};
+  if(candidate&&(deferredReply(candidate.text)||isMedia))return {ok:false,timeout:true,providerWorkUnverified:true,partial:true,text:'',images:[],diagnostic};
+  return {ok:false, timeout:true, providerWorkUnverified:blockedByProvider, text:'', images:[], partial:!!candidate, diagnostic};
 }
-module.exports = {stripPromptEcho, clearAutomationDraft,clearContextDraft,clearArchivedGroupDraft, nativeQueueScript, pollNativeQueue, ackNativeQueue, setProjectInputMode, watchNativeInput, readReply, isLoggedIn, waitForReady, sendMessage, waitForReply, isNewReply, config, mediaRequested, confirmedAfterClick, userTurnConfirmed };
+module.exports = {stripPromptEcho, clearAutomationDraft,clearContextDraft,clearArchivedGroupDraft, nativeQueueScript, pollNativeQueue, ackNativeQueue, setProjectInputMode, watchNativeInput, readReply, isLoggedIn, waitForReady, sendMessage, waitForReply, isNewReply, config, mediaRequested, confirmedAfterClick, userTurnConfirmed, deferredReply, requestedKind, stripGeminiMediaChrome, stripMuseMediaChrome };

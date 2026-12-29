@@ -3,7 +3,7 @@ const {conversationUrl,fingerprint,blank,contextError}=require('./conversations'
 const START={muse:'https://muse.ai/thread/new',gemini:'https://gemini.google.com/app',chatgpt:'https://chatgpt.com/',claude:'https://claude.ai/new'};
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const draft=s=>String(s?.composerText||'').trim();
-const safe=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!s.pendingAttachment;
+const safe=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!['active','waiting','dormant'].includes(s.providerActivity?.state)&&!s.pendingAttachment;
 function startRoute(service,value){try{const u=new URL(value),v=new URL(START[service]);return u.origin===v.origin&&u.pathname.replace(/\/$/,'')===v.pathname.replace(/\/$/,'');}catch{return false;}}
 function protectedRoute(c,s,dm){const url=conversationUrl(c.service,s?.pageKey);return c.registry.foreign(c.service,s?.pageKey,c.key)||!!(url&&url===dm());}
 async function prepareGroupContext(session,adapter,ready,{dm=()=>null,wait=delay,log=()=>{},polls=16,allowAutomationDraft=false}={}){

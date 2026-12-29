@@ -177,53 +177,51 @@ function openThread(key) {
  switchWorkspace(key);
 }
 
-function highlightCode(code) {
-  // Satu lintasan dari teks MENTAH: tiap token di-escape sendiri. Cara lama
-  // menumpuk regex di atas HTML ter-escape sehingga &#39; dan class="tok-com"
-  // ikut tertangkap pola string/kata kunci dan tampil rusak.
-  const token = /(--[^\n]*|#[^\n]*|\/\/[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(def|return|if|elif|else|while|for|in|not|and|or|True|False|None|function|const|let|var|new|class|import|from|async|await|try|except|break|continue|print|SELECT|UPDATE|INSERT|DELETE|WHERE|SET|AND|OR|NOT|NULL|CREATE|TABLE|PRIMARY|KEY|VALUES|JOIN|LEFT|RIGHT|GROUP|ORDER|BY|LIMIT)\b|\b(\d+(?:\.\d+)?)\b/g;
-  let out = '', last = 0, m;
-  const src = String(code || '');
-  while ((m = token.exec(src))) {
-    out += esc(src.slice(last, m.index));
-    const cls = m[1] ? 'tok-com' : m[2] ? 'tok-str' : m[3] ? 'tok-kw' : 'tok-num';
-    out += '<span class="' + cls + '">' + esc(m[0]) + '</span>';
-    last = m.index + m[0].length;
-  }
-  return out + esc(src.slice(last));
+function highlightCode(code,language) {return window.SyneraSyntax.tokenize(code,language);}
+function chatIcon(name){
+ const paths={download:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>',forward:'<path d="m15 4 7 7-7 7v-5H9c-3 0-5 2-6 5 0-7 4-10 9-10h3z"/>',expand:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',file:'<path d="M14 2H5v20h14V7zM14 2v5h5M8 12h8m-8 4h8"/>',code:'<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>'};
+ return '<svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(paths[name]||paths.file)+'</svg>';
 }
+function iconAction(cls,attrs,label,ico){return '<button type="button" class="'+cls+'" '+attrs+' title="'+esc(label)+'" aria-label="'+esc(label)+'">'+chatIcon(ico)+'</button>'}
 function richText(text) {
-  // Heuristik: blok diawali nama bahasa + baris kode -> jadikan kartu kode.
-  if (!String(text).includes('```')) {
-    const m = String(text).match(/^([\s\S]*?)\n+(python|javascript|typescript|bash|html|css|json)\n([\s\S]*)$/i);
-    if (m && /(def |function |const |class |import |print\()/.test(m[3])) {
-      text = m[1] + '\n```' + m[2].toLowerCase() + '\n' + m[3] + '\n```';
-    }
+ let source=String(text||'');
+ if(!source.includes('\x60\x60\x60')){
+  const named=source.match(/^([\s\S]*?)\n+(python|javascript|typescript|bash|html|css|json|sql|rust|powershell)\s*\n([\s\S]*)$/i);
+  if(named&&window.SyneraSyntax.lang(named[2],named[3])!=='text')source=named[1]+'\n\x60\x60\x60'+named[2]+'\n'+named[3]+'\n\x60\x60\x60';
+ }
+ const parts=source.split(/\x60\x60\x60([\w.+#-]*)[ \t]*\r?\n?([\s\S]*?)\x60\x60\x60/g);
+ const en=localStorage.getItem('synera-lang')==='en';let out='';
+ for(let i=0;i<parts.length;i+=3){
+  if(parts[i])out+=esc(parts[i]).replace(/\n/g,'<br>');
+  if(parts[i+2]!==undefined){
+   const code=parts[i+2].replace(/\r?\n$/,''),lang=window.SyneraSyntax.lang(parts[i+1],code),attrs='data-code="'+esc(code)+'" data-lang="'+esc(lang)+'"';
+   out+='<div class="code-block"><div class="code-head"><span>'+chatIcon('code')+esc(lang)+'</span><span class="code-actions">'+iconAction('code-copy',attrs,en?'Copy code':'Salin kode','copy')+iconAction('code-dl',attrs,en?'Download code':'Unduh kode','download')+iconAction('code-open',attrs,en?'Open in Workspace':'Buka Workspace','expand')+'</span></div><div class="syntax-body" tabindex="0">'+window.SyneraSyntax.lines(code,lang)+'</div></div>';
   }
-  const parts = String(text || '').split(/```(\w*)\n?([\s\S]*?)```/g);
-  let out = '';
-  for (let i = 0; i < parts.length; i += 3) {
-    if (parts[i]) out += esc(parts[i]).replace(/\n/g, '<br>');
-    if (parts[i + 2] !== undefined) {
-      out += `<div class="code-block"><div class="code-head"><span>${esc(parts[i + 1] || 'kode')}</span><span><button class="code-copy" data-code="${esc(parts[i + 2])}" title="Salin kode">⧉ Salin</button> <button class="code-dl" data-code="${esc(parts[i + 2])}" data-lang="${esc(parts[i + 1] || 'txt')}" title="Download script">⬇ Download</button></span></div><pre>${highlightCode(parts[i + 2].replace(/\n$/, ''))}</pre></div>`;
-    }
-  }
-  return out;
+ }
+ return out;
 }
 const draftFiles=new Map();
 const draftFor=key=>draftFiles.get(key)||[];
 const fileSize=n=>n>=1024*1024?(n/(1024*1024)).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 function mediaHtml(files){
-  return (files||[]).map(f=>{
-    const preview=typeof f.preview==='string'&&f.preview.startsWith('file:')?esc(f.preview):'';
-    const image=f.kind==='image'&&preview?'<img class="chat-img" src="'+preview+'" alt="'+esc(f.name)+'" loading="lazy">':'';
-    const video=f.kind==='video'&&preview?'<video class="chat-video" src="'+preview+'" controls preload="metadata"></video>':'';
-    const dimensions=f.width&&f.height?' · '+f.width+' × '+f.height+' px':'';
-    const quality=f.quality==='original'?' · Unduhan asli':f.quality==='display'?' · Versi tampilan layanan':f.quality==='display-reencoded'?' · PNG dari tampilan Gemini':f.quality==='claude-export'?' · Ekspor PNG Claude':f.quality==='claude-preview'?' · Preview Artifact (bukan file asli)':'';
-    const open=f.artifact?'<button type="button" class="attachment-open-artifact" data-file-id="'+esc(f.id)+'">Buka</button>':'';
-    const stored=f.kind!=='artifact';
-    return '<div class="attachment-card">'+image+video+'<div class="attachment-details"><span class="attachment-name" title="'+esc(f.name)+'">'+esc(f.name)+'</span><small>'+esc(stored?fileSize(f.size)+dimensions+quality:'Artifact Claude · akses akun asli')+'</small></div><div class="attachment-actions">'+open+(stored?'<button type="button" class="attachment-save" data-file-id="'+esc(f.id)+'">↓ Simpan</button><button type="button" class="attachment-forward" data-file-id="'+esc(f.id)+'">↪ Teruskan</button>':'')+'</div></div>';
-  }).join('');
+ return (files||[]).map(f=>{
+  const preview=typeof f.preview==='string'&&/^(?:file:\/\/\/|asset:\/\/localhost\/|http:\/\/asset\.localhost\/)/i.test(f.preview)?esc(f.preview):'';
+  const en=localStorage.getItem('synera-lang')==='en',view=en?'Open in Workspace':'Buka di Workspace',id=esc(f.id),isMedia=['image','video'].includes(f.kind)&&preview;
+  const w=Number(f.width),h=Number(f.height),valid=w>0&&h>0&&Number.isFinite(w)&&Number.isFinite(h);
+  const width=valid?Math.min(640,440*w/h):f.kind==='video'?480:320;
+  const cls='attachment-card '+(isMedia?'attachment-visual':'attachment-document'),sizing=isMedia?' style="--media-width:'+Math.round(width)+'px"':'';
+  const image=f.kind==='image'&&preview?'<button type="button" class="media-open" data-act="media-preview" data-id="'+id+'" title="'+view+'" aria-label="'+view+'"><img class="chat-img" src="'+preview+'" alt="'+esc(f.name)+'" loading="lazy"></button>':'';
+  const video=f.kind==='video'&&preview?'<video class="chat-video" src="'+preview+'" controls preload="metadata" playsinline></video>':'';
+  const dimensions=valid?' · '+w+' × '+h+' px':'';
+  const quality=f.quality==='original'?(en?' · Original':' · Unduhan asli'):f.quality==='display'?(en?' · Provider display':' · Versi tampilan layanan'):f.quality==='display-reencoded'?(en?' · Gemini preview':' · Pratinjau Gemini'):f.quality==='claude-export'?' · Claude PNG':f.quality==='claude-preview'?' · Artifact preview':'';
+  const stored=f.kind!=='artifact';
+  const meta=esc(stored?fileSize(f.size)+dimensions+quality:'Claude Artifact · '+(en?'Account access':'Akses akun'));
+  const info='<div class="attachment-details"><span class="attachment-name" title="'+esc(f.name)+'">'+esc(f.name)+'</span><small title="'+meta+'">'+meta+'</small></div>';
+  const head=isMedia?image+video+info:'<button type="button" class="attachment-file-open" data-act="media-preview" data-id="'+id+'" title="'+view+'"><span class="attachment-file-symbol">'+chatIcon('file')+'</span>'+info+'</button>';
+  const attrs='data-file-id="'+id+'"';
+  const actions=(f.artifact?iconAction('attachment-open-artifact',attrs,en?'Open original artifact':'Buka artifact asli','expand'):'')+(stored?iconAction('attachment-save',attrs,en?'Download':'Unduh','download')+iconAction('attachment-forward',attrs,en?'Forward':'Teruskan','forward'):'')+(isMedia?iconAction('media-preview-link','data-act="media-preview" data-id="'+id+'"',view,'expand'):'');
+  return '<div class="'+cls+'"'+sizing+'>'+head+'<div class="attachment-actions">'+actions+'</div></div>';
+ }).join('');
 }
 function attachmentNotice(message){
   const hint=$('route-hint');hint.hidden=false;hint.textContent=message;
@@ -243,12 +241,12 @@ function renderAttachmentDraft(){
     const note=document.createElement('small');note.className='attachment-route';note.textContent='Tanpa @nama atau sapaan terarah, lampiran dikirim ke semua anggota grup.';box.appendChild(note);
   }
 }
-function addDraftFiles(key,files){
+function addDraftFiles(key,files){if(!roomKeys().includes(key))return false;
   const all=[...draftFor(key),...(files||[])].filter((f,i,a)=>a.findIndex(x=>x.id===f.id)===i);
   if(all.length>5||all.reduce((n,f)=>n+f.size,0)>150*1024*1024){
-    attachmentNotice('Maksimal 5 lampiran dan total 150 MB per pesan. Buang lampiran sebelum menambah lagi.');return;
+    attachmentNotice('Maksimal 5 lampiran dan total 150 MB per pesan. Buang lampiran sebelum menambah lagi.');return false;
   }
-  draftFiles.set(key,all);if(thread===key)renderAttachmentDraft();
+  draftFiles.set(key,all);if(thread===key)renderAttachmentDraft();return true;
 }
 async function chooseFiles(dropped){
   const key=thread,button=$('attach-btn');if(!key)return;button.disabled=true;
@@ -345,6 +343,7 @@ function directedTarget(text) {
 }
 
 // Real chat only. A failed provider appears as a system message, never a fake AI reply.
+const browserPersistAt=new Map();
 const seenReplies = new Set();
 const endedTyping=new Set();
 function endTyping(room,name,jobId){if(jobId){endedTyping.add(jobId);if(endedTyping.size>5000)endedTyping.delete(endedTyping.values().next().value);}typingState[room]=(typingState[room]||[]).filter(m=>jobId?m.jobId!==jobId:m.name!==name);}
@@ -353,7 +352,7 @@ function displayReply(key, reply) {
   if (!reply) return;
   if(reply.kind==='browser-card'&&reply.browser){
     const list=threads[key]=threads[key]||[];
-    let existing=list.find(m=>m.historyId===reply.id);
+    let existing=list.find(m=>m.historyId===reply.id);const previous=existing?.browser;if(Number.isFinite(previous?.revision)&&Number.isFinite(reply.browser.revision)&&reply.browser.revision<previous.revision)return;const changed=!existing||previous?.status!==reply.browser.status||previous?.url!==reply.browser.url||previous?.title!==reply.browser.title;
     if(existing){existing.browser=reply.browser;existing.name=reply.name;}
     else{existing={name:reply.name,text:'',at:nowTime(),historyId:reply.id,browser:reply.browser};list.push(existing);}
     // Satu gelembung per tugas browser: buang duplikat id yang sama dan
@@ -361,19 +360,19 @@ function displayReply(key, reply) {
     // dari id lama; kartu yang hidup berubah di tempat.
     const normUrl=u=>String(u||'').replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'');
     threads[key]=list.filter(m=>m===existing||!(m.browser&&(m.historyId===reply.id||(m.name===reply.name&&normUrl(m.browser.url)===normUrl(reply.browser.url)&&/Menyiapkan browser/.test(m.browser.step||'')&&!/Menyiapkan browser/.test(reply.browser.step||'')))));
-    if(['Selesai','Terhalang'].includes(reply.browser.status)){endTyping(key,reply.name,null);const mm=members.find(x=>x.name===reply.name);if(mm)mm.status=stillTyping(reply.name)?'Bekerja':'Standby';}
-    persistMessage(key,existing);
-    if(thread===key)renderMessages();
+    // Manual frames are live-only. Avoid rewriting IndexedDB every frame.
+    if(!reply.browser.transient&&(changed||Date.now()-(browserPersistAt.get(reply.id)||0)>4000)){browserPersistAt.set(reply.id,Date.now());persistMessage(key,existing);}
+    if(thread===key&&changed)renderMessages();
     return;
   }
   if (reply.id && seenReplies.has(reply.id)) return;
-  if(reply.jobId)endTyping(key,reply.name,reply.jobId);
+  if(reply.jobId&&reply.kind!=='browser-progress')endTyping(key,reply.name,reply.jobId);
   if (reply.id) {
     seenReplies.add(reply.id);
     if(seenReplies.size>5000) seenReplies.delete(seenReplies.values().next().value);
   }
   const member=members.find(m=>m.name===reply.name);
-  if(reply.kind!=='work-log'&&!['BUSY','QUEUE_FULL'].includes(reply.code)) {
+  if(!['work-log','browser-progress'].includes(reply.kind)&&!['BUSY','QUEUE_FULL'].includes(reply.code)) {
     if(!reply.jobId)endTyping(key,reply.name,null);
     if(member) {
       member.status=stillTyping(member.name)?'Bekerja':'Standby';
@@ -381,21 +380,10 @@ function displayReply(key, reply) {
       else {member.task='Perlu diperiksa: '+(reply.error||'Komunikasi gagal');if(reply.needsLogin){member.connected=false;saveMembers();}}
     }
   }
-  if(!reply.ok&&reply.code==='CONTEXT_MISMATCH'){
-    // Pemulihan riwayat adalah urusan internal SYNERA: tampil sebagai
-    // status proses anggota, bukan gelembung SYNERA Sistem.
-    if(member){
-      const jobId='context-sync-'+member.name;
-      typingState[key]=[...(typingState[key]||[]).filter(x=>x.jobId!==jobId),{...member,stage:'work',jobId,statusText:member.name+' menyinkronkan riwayat chat…',at:Date.now()}];
-      setTimeout(()=>{endTyping(key,member.name,jobId);member.status=stillTyping(member.name)?'Bekerja':'Standby';renderMembers();renderThreadList();if(thread===key)renderMessages();},4000);
-    }
-    renderMembers();renderThreadList();if(thread===key)renderMessages();
-    return;
-  }
-  if(reply.ok && (reply.text || (reply.images||[]).length || (reply.files||[]).length || (reply.warnings||[]).length)) {
-    pushMessage(key,{name:reply.name,text:reply.text||'',at:nowTime(),image:reply.images?.[0],files:reply.files||[],warnings:reply.warnings||[]});
+  if(reply.ok && (reply.displayText || reply.text || (reply.images||[]).length || (reply.files||[]).length || (reply.warnings||[]).length)) {
+    pushMessage(key,{historyId:reply.id||undefined,name:reply.name,text:reply.displayText||reply.text||'',at:nowTime(),image:reply.images?.[0],files:reply.files||[],warnings:reply.warnings||[],replyId:reply.id||'',jobId:reply.jobId||'',workJobId:reply.workJobId||'',kind:reply.kind||'',workStatus:reply.workStatus||''});
   } else {
-    pushMessage(key,{name:'SYNERA',text:'⚠️ '+(reply.name?reply.name+': ':'')+(reply.error||'Balasan belum terverifikasi.'),at:nowTime()});
+    pushMessage(key,{name:'SYNERA',text:(reply.code==='STOPPED'?'':'⚠️ ')+(reply.name?reply.name+': ':'')+(reply.error||'Balasan belum terverifikasi.'),at:nowTime(),replyId:reply.id||'',jobId:reply.jobId||'',kind:'error'});
   }
   renderMembers();renderThreadList();
   if(thread===key) renderMessages();
@@ -408,7 +396,7 @@ if(window.kantor?.onChatTyping) {
     if(jobId&&(seenReplies.has(jobId)||endedTyping.has(jobId)))return;
     const current=(typingState[t]||[]).find(x=>jobId?x.jobId===jobId:x.name===name);
     if(stage==='queued'&&current&&current.stage!=='queued')return;
-    typingState[t]=[...(typingState[t]||[]).filter(x=>jobId?x.jobId!==jobId:x.name!==name),{...m,stage,jobId,statusText:statusText||null,at:Date.now()}];
+    typingState[t]=[...(typingState[t]||[]).filter(x=>!(x.name===name&&String(x.jobId||'').startsWith('dispatch-'))&&(jobId?x.jobId!==jobId:x.name!==name)),{...m,stage,jobId,statusText:statusText||null,at:Date.now()}];
     m.status='Bekerja';renderMembers();renderThreadList();
     if(thread===t) renderMessages();
   });
@@ -433,8 +421,8 @@ async function sendReal(text,key,files=[]) {
       // Pekerjaan proyek berjalan: proses tampil sebagai status hidup
       // per anggota, bukan gelembung SYNERA Sistem.
     }else if(!(res.replies||[]).length) {
-      hint.hidden=false; hint.textContent=res.error||'Tidak ada anggota penerima.';
-      displayReply(key,{ok:false,error:hint.textContent});
+      const message=res.error||'Tidak ada anggota penerima.';if(hint){hint.hidden=false;hint.textContent=message;}
+      displayReply(key,{ok:false,error:message});
     }
   } catch(err) {
     displayReply(key,{ok:false,error:'Gateway gagal: '+String(err.message||err)});
@@ -755,8 +743,8 @@ async function roomHp(room,task=false,reset=false){
  if(task){const j=roomJobs.get(room);if(!j){alert('Belum ada tugas di ruang ini.');return;}options=options.filter(m=>j.members.some(x=>x.accountId?x.accountId===m.accountId:x.name===m.name));}
  if(!options.length)return alert('Belum ada anggota.');
  let member=options[0];if(options.length>1){const name=prompt('Pilih nama anggota: '+options.map(m=>m.name).join(', '),member.name);if(name===null)return;member=options.find(m=>m.name.toLowerCase()===name.trim().toLowerCase());if(!member)return alert('Anggota tidak ditemukan.');}
- if(reset&&!confirm('Mulai ulang konteks browser khusus ruang/tugas ini? Login tetap tersimpan, riwayat lama tidak dihapus dari layanan.'))return;
- const r=await window.kantor.roomHp({room,member,task,reset});if(!r.ok)alert(r.error);else if(reset)alert('Konteks direset. Pengiriman berikutnya menggunakan percakapan baru.');
+ if(reset&&!confirm('Pulihkan sesi ruang ini dengan percakapan baru? Penunjuk sesi lama diarsipkan. Login dan histori layanan tetap tersimpan; pesan sebelumnya tidak dikirim ulang.'))return;
+ const r=await window.kantor.roomHp({room,member,task,reset});if(!r.ok)alert(r.error);else if(reset)alert('Sesi lama diarsipkan. Pengiriman berikutnya menggunakan percakapan baru; pesan lama tidak dikirim ulang.');
 }
 $('room-reset-btn').onclick=()=>roomHp(thread,false,true);
 $('work-hp').onclick=()=>roomHp(workspaceRoom,true);
@@ -787,7 +775,7 @@ if(window.kantor?.onTerminalOutput)window.kantor.onTerminalOutput(({room,text})=
 });
 $('terminal-stop').onclick=()=>window.kantor?.stopTerminal(workspaceRoom);
 function renderWork(j){
- const labels={running:'Bekerja',paused:'Dijeda',blocked:'Perlu tindakan',completed:'Terverifikasi',cancelled:'Dibatalkan'};
+ const labels={review_ready:'Siap ditinjau pemilik',running:'Bekerja',paused:'Dijeda',blocked:'Perlu tindakan',completed:'Terverifikasi',cancelled:'Dibatalkan'};
  $('work-badge').textContent=j?labels[j.status]||j.status:'Siap';
  $('work-note').textContent=j?(j.note||'')+(j.branch?' • Branch '+j.branch:'')+' • '+(j.changed||[]).length+' file • '+(j.checks||[]).filter(c=>c.ok).length+'/'+(j.checks||[]).length+' validasi lulus':'Pilih folder, lalu masukkan tugas.';
  $('work-members').textContent=j?(j.workers||[]).map(w=>w.name+': '+w.status).join(' · ')+' · '+(j.solo?'Review mandiri':'Peninjau: '+j.reviewer):'';
@@ -801,8 +789,8 @@ function renderWork(j){
  $('work-hp').disabled=!j;$('work-reset').disabled=!j||!!j?.running;
 }
 async function workCall(method,p,room=workspaceRoom){
- try{const r=method==='workStart'?await window.kantor.workStart({...p,room}):await window.kantor[method](room);
- if(!r.ok){if(workspaceRoom===room)$('work-note').textContent=r.error;else alert(roomLabel(room)+': '+r.error);return;}
+ try{const r=['workStart','workApprove','workOwnerEvidence','workDeliver'].includes(method)?await window.kantor[method]({...p,room}):await window.kantor[method](room);
+ if(!r.ok){if(p?.mode==='isolated-files'||['workApprove','workOwnerEvidence','workDeliver'].includes(method)){alert(r.error);return;}if(workspaceRoom===room)$('work-note').textContent=r.error;else alert(roomLabel(room)+': '+r.error);return;}
  roomJobs.set(room,r.job);if(workspaceRoom===room){refreshRoot(room,r.root);renderWork(r.job);}
  }catch(e){if(workspaceRoom===room)$('work-note').textContent=String(e.message||e);}
 }
@@ -1020,12 +1008,13 @@ void restoreHistory();
 window.syneraEngine={
  syncDmContext:(id,room,claimToken,poll)=>window.kantor.dmContext({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,claimToken,poll}),
  sendNativeProject:(id,room,text)=>window.kantor.dmSend({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,text}),
+ originalDm:(id,room,rect)=>id?window.kantor.originalView({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,rect}):window.kantor.originalView(null),
  nativeDm:(id,room,rect,projectMode)=>id?window.kantor.dmView({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,rect,projectMode}):window.kantor.dmView(null), snapshot:()=>({members,groups,thread,threads,typingState,quotaCache,quotaPending:[...quotaPending],quotaAttempts:[...quotaAttempts],roomJobs:[...roomJobs.entries()],roomRoots:[...roomRoots.entries()],workspaceRoom,terminal:$('terminal-out').textContent,gitBranch:$('git-branch').textContent,gitRemote:$('git-remote').textContent,gitHostStatus,gitHostMeta,draftFiles:[...draftFiles.entries()],workDraft:draftSnapshot()}),
- getMember,richText,mediaHtml,fileSize,
+ getMember,richText,mediaHtml,fileSize,chatIcon,highlightCode,
  async openRoom(key){if(roomKeys().includes(key)){openThread(key);await switchWorkspace(key);}},
  page(name){const map={dashboard:'chat',chat:'chat',team:'anggota',project:'proyek',terminal:'terminal',git:'git',settings:'chat'},screen=map[name]||'chat';document.querySelector('#legacy-engine [data-screen="'+screen+'"]')?.click();},
- async send(text,key){if(thread!==key)openThread(key);let files=draftFor(key);if(!text.trim()&&!files.length)return;draftFiles.delete(key);renderAttachmentDraft();pushMessage(key,{me:true,text,files,at:nowTime()});await sendReal(text,key,files);},
- attach:chooseFiles,removeFile(key,id){draftFiles.set(key,draftFor(key).filter(x=>x.id!==id));renderAttachmentDraft();},
+ async send(text,key){if(thread!==key)openThread(key);let files=draftFor(key);if(!text.trim()&&!files.length)return;draftFiles.delete(key);renderAttachmentDraft();pushMessage(key,{me:true,text,files,at:nowTime()});const target=membersFor(key);const local='dispatch-'+Date.now()+'-'+Math.random();if(target.length===1){const t=target[0];typingState[key]=[...(typingState[key]||[]),{...t,stage:'ready',jobId:local,statusText:null,at:Date.now()}];renderMessages();}try{await sendReal(text,key,files);}finally{typingState[key]=(typingState[key]||[]).filter(x=>x.jobId!==local);renderMessages();}},
+ addDraftFiles, attach:chooseFiles,removeFile(key,id){draftFiles.set(key,draftFor(key).filter(x=>x.id!==id));renderAttachmentDraft();},
  forwardFile:(key,file)=>addDraftFiles(key,[file]),
  async saveAgent(id,values){const m=getMember(id);openMemberModal(m||null);$('new-name').value=values.name;$('new-role').value='lainnya';$('new-role-custom').value=values.role;$('new-service').value=values.provider;pendingProfilePhoto=typeof values.photo==='string'&&values.photo.length<=120000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(values.photo)?values.photo:'';await $('member-save').onclick();return {ok:$('member-modal').hidden,error:$('member-error').textContent};},
  async deleteAgent(id){openMemberModal(getMember(id));await $('member-delete').onclick();const error=$('member-error').textContent;const ok=$('member-modal').hidden;if(!ok&&!error)$('member-modal').hidden=true;return {ok,error,cancelled:!ok&&!error};},
@@ -1034,10 +1023,10 @@ window.syneraEngine={
  async account(id){const m=getMember(id);if(!m)throw Error('Anggota tidak ditemukan');const res=await window.kantor.openHp({...memberPayload(m),action:m.connected?'open':'login'});if(!res.ok)throw Error(res.error);if(res.loggedIn)markConnected(m,res.model,res.models);else if(!(m.service==='Muse'&&res.loginUnknown)){m.connected=false;saveMembers();renderMembers();renderThreadList();}},
  async quota(id){return refreshMemberQuota(getMember(id),true);}, async allQuotas(){await Promise.all(members.filter(m=>m.connected).map(m=>refreshMemberQuota(m,true)));},
  model(id,key,value){const m=getMember(id);if(m){m[key]=value;saveMembers()}},
- project:async()=>{await $('pick-folder-btn').onclick();}, resetRoom:()=>roomHp(thread,false,true), openRoomBrowser:()=>roomHp(thread,false,false),
+ project:async()=>{await $('pick-folder-btn').onclick();}, async recoverRoom(key){const roster=membersFor(key).filter(m=>m.connected);if(!roster.length)return {ok:false,error:'Tidak ada anggota terhubung.'};const results=await Promise.all(roster.map(async member=>{try{return {name:member.name,...await window.kantor.roomHp({room:key,member:memberPayload(member),task:false,reset:true})}}catch(e){return {name:member.name,ok:false,error:String(e.message||e)}}}));return {ok:results.every(r=>r.ok),results,error:results.filter(r=>!r.ok).map(r=>r.name+': '+r.error).join(' · ')};}, resetRoom:()=>roomHp(thread,false,true), openRoomBrowser:()=>roomHp(thread,false,false),
  workDraftSet(d){applyDraft(d);if(workspaceRoom)workDrafts.set(workspaceRoom,d);},
- async startWork(d){applyDraft(d);const room=workspaceRoom; const roster=membersFor(room).filter(m=>m.connected);if(!d.task.trim())throw Error('Isi tugas proyek.');if(!confirm('Mulai kerja otomatis di '+roomLabel(room)+'? Isi file yang dibaca dikirim ke layanan AI anggota. Script berjalan dengan hak pengguna PC. Gunakan proyek tepercaya.'))return;workDrafts.set(room,d);return workCall('workStart',{...d,members:roster.map(memberPayload)},room);},
- workAction(method){return workCall(method);},
+ async startWork(d){applyDraft(d);const room=workspaceRoom; const roster=membersFor(room).filter(m=>m.connected);if(!d.task.trim())throw Error('Isi tugas proyek.');if(d.mode==='isolated-files'&&d.projectIntelligence&&d.trustedNodeTests&&!confirm('Allow configured owner Node tests/build scripts to execute candidate project code and configured local browser QA on this PC? Legacy QA uses a separate copy and Node permission restrictions, not a complete OS sandbox. An explicitly committed production policy uses a pinned local offline Docker container; it never falls back to host execution. Only enable for a trusted project. / Izinkan eksekusi kode proyek melalui tes Node pemilik? Gunakan hanya untuk proyek tepercaya.'))return;if(!confirm(d.mode==='isolated-files'?(d.projectIntelligence?'Start isolated project? Canonical tracked README/roadmap/architecture/specification/standards/decisions and quality documents may be sent to connected AI providers, along with file reads and dependency handoffs. Configured checks run on isolated copies; source stays unchanged unless explicitly applied after review. No AI-selected scripts or terminal. / Mulai proyek terisolasi? Dokumen Git yang dipilih otomatis, pembacaan file dan handoff dikirim ke akun AI tim. Source asli tidak diubah; tidak ada script atau terminal.':'Mulai tugas file terisolasi? File yang dibaca dikirim ke akun AI tim. Hasil disimpan di salinan Git terpisah, tidak diterapkan ke source. Tidak ada script atau terminal.'):'Mulai kerja otomatis di '+roomLabel(room)+'? Isi file yang dibaca dikirim ke layanan AI anggota. Script berjalan dengan hak pengguna PC. Gunakan proyek tepercaya.'))return;workDrafts.set(room,d);return workCall('workStart',{...d,members:roster.map(memberPayload)},room);},
+ workAction(method,p){return workCall(method,p);},
  clearTerminal(){ $('terminal-out').textContent=''; },
  stopTerminal:()=>window.kantor.stopTerminal(workspaceRoom),
  async refreshRooms(){await Promise.all(roomKeys().map(async r=>{try{const s=await window.kantor.workStatus(r);if(s.ok){roomRoots.set(r,s.root);roomJobs.set(r,s.job);}}catch{}}));},

@@ -16,13 +16,15 @@ const until=async fn=>{for(let i=0;i<300;i++){if(fn())return;await sleep(10);}th
   await manager.setView({id,room,service:'muse',rect:{x:0,y:0,width:600,height:600}});await until(()=>!manager.records.get(id).syncing);
   assert.equal(manager.contextState.get(id).state,'foreign');const token=manager.contextState.get(id).claimToken;
   const submit=async text=>{draft=text;const t=manager.records.get(id).queueToken;pending={id:t+'-'+Date.now(),token:t,text,pageKey:page,at:Date.now()};manager.pollActive();await until(()=>!manager.records.get(id).syncing);assert.equal(pending,null);};
-  await submit('Sekarang proyek apa?');assert.equal(sends,0);assert.equal(claims,0);assert.equal(draft,'Sekarang proyek apa?');
+  await submit('Halo, balas singkat saja: OK');assert.equal(sends,0);assert.equal(claims,0);assert.equal(draft,'Halo, balas singkat saja: OK');assert.equal(manager.contextState.get(id).state,'foreign');
   await assert.rejects(manager.claimCurrent(id,room,'wrong'));
   await manager.claimCurrent(id,room,token);
-  assert.equal(sends,0);assert.equal(claims,1);assert.equal(draft,'Sekarang proyek apa?');assert.equal(reg.get(oldOwner,'muse'),null);assert.equal(reg.get(dest,'muse').url,original);assert.equal(reg.get(other,'muse').url,original);assert(reg.foreign('muse',original,oldOwner));assert.equal(reg.get(taskOwner,'muse').url,task);
+  assert.equal(sends,0);assert.equal(claims,1);assert.equal(draft,'Halo, balas singkat saja: OK');assert.equal(reg.get(oldOwner,'muse'),null);assert.equal(reg.get(dest,'muse').url,original);assert.equal(reg.get(other,'muse').url,original);assert(reg.foreign('muse',original,oldOwner));assert.equal(reg.get(taskOwner,'muse').url,task);
   const archive=fs.readdirSync(dir).find(x=>x.startsWith('registry.json.native-reassigned-'));assert(archive);const audit=JSON.parse(fs.readFileSync(path.join(dir,archive),'utf8'));assert.equal(audit.displaced[oldOwner].url,original);assert.equal(audit.displaced[dest].url,oldDm);
-  await submit('Sekarang proyek apa?');assert.equal(sends,1);assert(body.includes(root));assert.equal(work,0);
-  page=task;allowAuto=true;await submit('Sekarang proyek apa?');assert.equal(sends,2);assert.equal(claims,2);assert(!allowAuto);assert.equal(reg.get(taskOwner,'muse'),null);assert(reg.foreign('muse',task,taskOwner));
+  // Context questions are answered locally; use an ordinary DM for route-claim coverage.
+  await submit('Sekarang proyek apa?');assert.equal(sends,0);assert.equal(work,0);assert.equal(manager.contextState.get(id).state,'context-answer');
+  await submit('Halo, balas singkat saja: OK');assert.equal(sends,1);assert.equal(body,'Halo, balas singkat saja: OK');assert.equal(work,0);
+  page=task;allowAuto=true;await submit('Halo, balas singkat saja: SIAP');assert.equal(sends,2);assert.equal(body,'Halo, balas singkat saja: SIAP');assert.equal(work,0);assert.equal(claims,2);assert(!allowAuto);assert.equal(reg.get(taskOwner,'muse'),null);assert(reg.foreign('muse',task,taskOwner));
   const restored=new ConversationRegistry(reg.file);assert.equal(restored.get(dest,'muse').url,task);assert.equal(restored.get(other,'muse').url,original);
   // A subsequent automated room is forced to use a clean new route instead of the reassigned one.
   let ready={composer:true,userCount:1,count:1,userText:'prior',pageKey:task},newChats=0;

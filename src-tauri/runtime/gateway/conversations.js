@@ -10,7 +10,7 @@ const fingerprint=s=>{
  const v=String(s?.userText||s?.text||'').trim();return v?crypto.createHash('sha256').update(v).digest('hex'):null;
 };
 const museFresh=s=>{try{const u=new URL(s?.pageKey);return u.origin==='https://muse.ai'&&u.pathname.replace(/\/$/,'')==='/thread/new';}catch{return false;}};
-const blank=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!s.pendingAttachment&&!String(s.composerText||'').trim()&&!s.count&&!s.userCount&&!String(s.text||'').trim()&&!(s.media||[]).length;
+const blank=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!['active','waiting','dormant'].includes(s.providerActivity?.state)&&!s.pendingAttachment&&!String(s.composerText||'').trim()&&!s.count&&!s.userCount&&!String(s.text||'').trim()&&!(s.media||[]).length;
 function contextError(msg){return Object.assign(Error(msg),{code:'CONTEXT_MISMATCH'});}
 class ConversationRegistry{
  constructor(file){this.file=file;this.records=new Map();if(file)try{for(const [key,v] of Object.entries(JSON.parse(fs.readFileSync(file,'utf8'))))if(v?.service&&conversationUrl(v.service,v.url))this.records.set(key,v);}catch{}}
@@ -31,7 +31,7 @@ class ConversationRegistry{
   for(const k of owners)this.records.delete(k);this.records.set(key,{service,url,mark});
   try{this.save();}catch(e){this.records=old;throw e;}return true;
  }
- set(key,service,url,mark){url=conversationUrl(service,url);if(!url||!mark)return false;if(this.foreign(service,url,key))throw contextError('Percakapan layanan milik ruang lain. Pengiriman diblokir.');this.records.set(key,{service,url,mark});this.save();return true;}
+ set(key,service,url,mark,pending=null){url=conversationUrl(service,url);if(!url||!mark)return false;if(this.foreign(service,url,key))throw contextError('Percakapan layanan milik ruang lain. Pengiriman diblokir.');this.records.set(key,{service,url,mark,...(pending?{pending}:{})});this.save();return true;}
  archiveGroup(key,service,state){
   if(!/^[^|]+|(?:chat-(?:global|grp-[a-f0-9]{32})|task-(?:global|grp-[a-f0-9]{32})-[a-z0-9-]+)$/.test(key))throw contextError('Ruang pemulihan tidak valid.');
   if(!this.file)throw contextError('Arsip lokal tidak tersedia; pemulihan dibatalkan.');
@@ -58,7 +58,7 @@ async function ensureContext(session,adapter,ready,opts={}){
   return s;
  };
  const draft=s=>String(s?.composerText||'').trim();
- const safeToMove=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!s.pendingAttachment&&!draft(s)&&!session.transportState?.uncertain&&!session.transportState?.draftPending;
+ const safeToMove=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!['active','waiting','dormant'].includes(s.providerActivity?.state)&&!s.pendingAttachment&&!draft(s)&&!session.transportState?.uncertain&&!session.transportState?.draftPending;
  const bindFresh=s=>{c.registry.clear(c.key);c.started=true;c.restored=false;c.lastMark=null;c.lastPage=s.pageKey;return s;};
  const resetFresh=async current=>{
   // Riwayat berbeda ditangani SYNERA sendiri: arsipkan penunjuk lama,
@@ -88,6 +88,7 @@ async function ensureContext(session,adapter,ready,opts={}){
  if(c.started||c.restored){
   if(session.transportState?.uncertain)throw Object.assign(Error('Pesan sebelumnya belum terkonfirmasi. Tidak dikirim ulang.'),{code:'SEND_UNCONFIRMED'});
   const mapped=c.registry.get(c.key,c.service);let url=conversationUrl(c.service,ready.pageKey);
+  if((c.registry.foreign(c.service,ready.pageKey,c.key)||(mapped&&mapped.url!==url))&&!safeToMove(ready))throw contextError('Percakapan berbeda masih memiliki draf, lampiran, atau proses aktif. Tidak ada pesan dikirim.');
   if(mapped&&mapped.url!==url&&opts.recoverMapped&&session.page?.navigate&&safeToMove(ready)&&!c.registry.foreign(c.service,mapped.url,c.key)){
    // Pulihkan percakapan yang sudah terikat bila halamannya bergeser.
    await session.page.navigate(mapped.url);await pause(700);ready=await read();url=conversationUrl(c.service,ready.pageKey);
@@ -135,9 +136,9 @@ async function ensureContext(session,adapter,ready,opts={}){
  }
  c.started=true;c.lastMark=null;c.lastPage=ready.pageKey;return ready;
 }
-async function recordContext(session,adapter){
+async function recordContext(session,adapter,verify=null){
  const c=session.roomContext;if(!c)return;
- const state=await adapter.readReply(session);const mark=fingerprint(state);
+ const state=await adapter.readReply(session);if(verify&&!verify(state))throw contextError('Identitas balasan berubah sebelum hasil disimpan.');const mark=fingerprint(state);
  if(c.registry.foreign(c.service,state.pageKey,c.key))throw contextError('Balasan berada di percakapan ruang lain.');
  c.lastPage=state.pageKey;if(mark){c.lastMark=mark;c.registry.set(c.key,c.service,state.pageKey,mark);}
 }

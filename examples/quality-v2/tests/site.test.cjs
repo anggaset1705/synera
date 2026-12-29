@@ -1,0 +1,1 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');test('title',()=>assert.match(read('index.html'),/SYNERA QA/));test('CSS link',()=>assert.match(read('index.html'),/style\.css/));test('stylesheet',()=>assert.ok(read('style.css').trim()));

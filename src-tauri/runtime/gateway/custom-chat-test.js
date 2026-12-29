@@ -25,16 +25,16 @@ assert.equal(group.selected.length,2);assert.notEqual(group.reviewerId,'a-gemini
 assert.throws(()=>localIntent({text:'@Unknown buat file test.txt',root,roster,thread:'global',group:true}),/mention/);
 console.log('PASS group mention directed-only routing, reviewer only on explicit review request');
 const src=fs.readFileSync(path.join(__dirname,'../../../renderer/app.js'),'utf8');
-const page=src.slice(src.indexOf('function nativeDmMarkup(cr){'),src.indexOf('function renderPage()'))+'\n'+src.slice(src.indexOf('function chatPage(){'),src.indexOf('function teamPage()'));
+const page=src.slice(src.indexOf('function nativeDmMarkup(cr){'),src.indexOf('let skillState='))+'\n'+src.slice(src.indexOf('function baseChatPage(){'),src.indexOf('function autoControls('));
 for(const m of [null,...roster]){
  const groups=[{id:'global',name:'Grup Kantor',project:'QA',memberIds:roster.map(m=>m.id)}],room=m?.dmRoom||'global';
- const context={dmContextStates:new Map(),dmProjectDrafts:new Map(),dmProjectSending:new Set(),dmProjectErrors:new Map(),dmInlineStatus:()=>'',dmContextMarkup:()=>'',room,groups,team:roster,contextOpen:true,projectPath:root,projectName:'QA',projectStatus:'Siap',projectPct:0,settingState:{supervisor:true},messages:new Map([[room,[{text:'Pesan asli pemilik'}]]]),sessionFiles:new Map(),drafts:new Map(),typingByRoom:new Map(),mentionOpen:false,nativeOpenRoom:null,e:String,icon:()=>'',button:(label,action)=>'<button data-act="'+action+'">'+label+'</button>',ib:(icon,action)=>'<button data-act="'+action+'"></button>',avatar:()=>'',profileAvatar:()=>'',groupAvatar:()=>'',progress:()=>'',badge:()=>'',messageMarkup:m=>m.text,mentionMarkup:()=>'',chatRow:()=>'',currentRoom:()=>m||groups[0],roster:()=>m?[m]:roster};
- const html=vm.runInNewContext(page+'\nchatPage()',context);
+ const context={uiLang:'id',dmContextStates:new Map(),dmProjectDrafts:new Map(),dmProjectSending:new Set(),dmProjectErrors:new Map(),dmInlineStatus:()=>'',dmContextMarkup:()=>'',room,groups,team:roster,contextOpen:true,projectPath:root,projectName:'QA',projectStatus:'Siap',projectPct:0,settingState:{supervisor:true},messages:new Map([[room,[{text:'Pesan asli pemilik'}]]]),sessionFiles:new Map(),clipboardDraftHtml:()=>"",drafts:new Map(),typingByRoom:new Map(),mentionOpen:false,nativeOpenRoom:null,e:String,icon:()=>'',button:(label,action)=>'<button data-act="'+action+'">'+label+'</button>',ib:(icon,action)=>'<button data-act="'+action+'"></button>',avatar:()=>'',profileAvatar:()=>'',groupAvatar:()=>'',progress:()=>'',badge:()=>'',messageMarkup:m=>m.text,mentionMarkup:()=>'',chatRow:()=>'',currentRoom:()=>m||groups[0],roster:()=>m?[m]:roster};
+ const html=vm.runInNewContext(page+'\nbaseChatPage()',context);
  if(m){
   assert.equal((html.match(/id="compose-form"/g)||[]).length,1);
   assert(html.includes('data-act="open-native"'));
   assert(!html.includes('id="native-dm-host"'));
-  context.nativeOpenRoom=room;const native=vm.runInNewContext(page+'\nchatPage()',context);
+  context.nativeOpenRoom=room;const native=vm.runInNewContext(page+'\nbaseChatPage()',context);
   assert(native.includes('id="native-dm-host"'));assert(native.includes('data-act="close-native"'));
  }else{
   assert.equal((html.match(/id="compose-form"/g)||[]).length,1);

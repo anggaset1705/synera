@@ -9,7 +9,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  const job={mode:'files',workers:[{name:'Roland'},{name:'SOUKLE'}]};
  const plan=parsePlan(JSON.stringify({nonce:'n',assignments:[
   {member:'Roland',task:'frontend file sendiri',acceptance:'file',mode:'files',dependsOn:[]},
-  {member:'SOUKLE',task:'backend file sendiri',acceptance:'file',mode:'files',dependsOn:['Roland','Hantu']},
+  {member:'SOUKLE',task:'backend file sendiri',acceptance:'file',mode:'files',dependsOn:['Roland']},
  ]}),job,'n');
  assert.deepStrictEqual(plan.find(x=>x.name==='SOUKLE').dependsOn,['Roland']);
 
@@ -72,12 +72,12 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  for(let i=0;i<100&&sup.job.status==='running';i++)await wait(200);
  assert.strictEqual(sup.job.status,'completed',JSON.stringify(sup.job.log.slice(-5)));
  const a=spans.Roland,b=spans.SOUKLE;
- assert.ok(a&&b&&a.start<b.end&&b.start<a.end,'waktu pekerja tumpang tindih: '+JSON.stringify(spans));
+ assert.ok(a&&b&&(a.end<=b.start||b.end<=a.start),'shared-root writes must not overlap: '+JSON.stringify(spans));
  assert.ok(statuses.some(x=>x.includes('mesin SYNERA berjalan')),'status mesin SYNERA');
  assert.ok(statuses.some(x=>x.includes('alat lokal write_file')),'status alat lokal');
  assert.ok(!chat.some(x=>/Mesin|Alat lokal|Hasil alat/.test(x)),'log proses bukan gelembung: '+chat.join(' | '));
  assert.ok(chat.some(x=>x.includes('Pekerjaan terverifikasi')),'hasil akhir gelembung');
  assert.ok(sup.job.workers.every(w=>w.startedAt&&w.finishedAt),'cap waktu tiap anggota');
  assert.ok(!JSON.stringify(chat).includes('Muse CLI'));
- console.log('PASS parallel overlap, status satu baris, log Aktivitas, browser OTP pause, dependsOn');
+ console.log('PASS serial shared-root writes, status satu baris, log Aktivitas, browser OTP pause, dependsOn');
 })().catch(e=>{console.error(e);process.exit(1);});

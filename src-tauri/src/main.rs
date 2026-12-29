@@ -7,7 +7,7 @@ use base64::{Engine,engine::general_purpose::STANDARD};
 use tauri_plugin_dialog::DialogExt;
 
 mod dm; type Reply = Result<Value,String>;
-struct Download { service:String, expected:String, token:String, path:PathBuf, limit:u64, claimed:bool, cancelled:bool }
+struct Download { service:String, expected:String, token:String, path:PathBuf, limit:u64, claimed:bool, cancelled:bool, opaque_image:bool }
 fn allowed_download(service:&str,url:&tauri::Url)->bool {
  let suffixes:&[&str]=match service{
  "chatgpt"=>&["chatgpt.com","openai.com","oaiusercontent.com","blob.core.windows.net"],
@@ -16,6 +16,44 @@ fn allowed_download(service:&str,url:&tauri::Url)->bool {
  "muse"=>&["muse.ai","muse.com","museai.com"], _=>return false};
  if url.scheme()=="blob"{return tauri::Url::parse(url.path()).ok().map(|u|allowed_download(service,&u)).unwrap_or(false)}
  url.scheme()=="https"&&url.username().is_empty()&&url.password().is_none()&&url.port().is_none()&&url.host_str().map(|h|suffixes.iter().any(|s|h==*s||h.ends_with(&format!(".{s}")))).unwrap_or(false)
+}
+// The Gemini inline download action can create a sandbox-origin blob.
+ // Only an explicitly armed image action in the verified Gemini page may
+ // accept a single well-formed opaque blob. Other providers remain unchanged.
+fn opaque_blob_image(url:&tauri::Url)->bool{
+ if url.scheme()!="blob"||url.query().is_some()||url.fragment().is_some(){return false}
+ let Some(id)=url.path().strip_prefix("null/") else{return false};
+ id.len()==36&&id.bytes().enumerate().all(|(i,c)|if [8,13,18,23].contains(&i){c==b'-'}else{c.is_ascii_hexdigit()})
+}
+fn allowed_armed_download(d:&Download,url:&tauri::Url)->bool{
+ allowed_download(&d.service,url)||(d.opaque_image&&d.service=="gemini"&&opaque_blob_image(url))
+}
+// Compare existing files by their canonical Windows path, not separator/casing
+// differences in the WebView2 result. Never accept an absent path or symlink.
+fn opaque_image_signature(path:&Path)->bool{
+ let Ok(mut f)=std::fs::File::open(path) else{return false};
+ let mut b=[0u8;32];
+ let Ok(n)=std::io::Read::read(&mut f,&mut b) else{return false};
+ let b=&b[..n];
+ b.starts_with(b"\x89PNG\r\n\x1a\n")&&b.get(12..16)==Some(b"IHDR")||
+ b.starts_with(b"\xff\xd8\xff")||
+ b.starts_with(b"RIFF")&&b.get(8..12)==Some(b"WEBP")||
+ b.starts_with(b"GIF87a")||b.starts_with(b"GIF89a")||b.starts_with(b"BM")||
+ b.get(4..8)==Some(b"ftyp")&&(b.get(8..12)==Some(b"avif")||b.get(8..12)==Some(b"avis"))
+}
+fn same_download_path(actual:Option<&PathBuf>,expected:&PathBuf)->bool{
+ let Some(actual)=actual else{return false};
+ let Ok(a)=actual.canonicalize() else{return false};
+ let Ok(e)=expected.canonicalize() else{return false};
+ a==e && std::fs::symlink_metadata(expected).map(|m|m.is_file()&&!m.file_type().is_symlink()).unwrap_or(false)
+}
+fn log_download_gate(root:&PathBuf,service:&str,stage:&str,url:&tauri::Url,detail:&str){
+ if std::env::var("SYNERA_DOWNLOAD_QA").ok().as_deref()!=Some("1"){return}
+ use std::io::Write;
+ if let Ok(mut f)=std::fs::OpenOptions::new().create(true).append(true).open(root.join("download-gate.log")){
+  let embedded=if url.scheme()=="blob"{tauri::Url::parse(url.path()).ok().map(|u|u.origin().ascii_serialization()).unwrap_or_else(||if url.path().starts_with("null/"){"opaque-null".into()}else{"unparseable".into()})}else{"none".into()};
+  let _=writeln!(f,"{service} {stage} scheme={} host={} blob_origin={embedded} {detail}",url.scheme(),url.host_str().unwrap_or("(none)"));
+ }
 }
 struct Bridge { downloads: Mutex<HashMap<String,Download>>, input: Mutex<ChildStdin>, child: Mutex<Child>, pending: Mutex<HashMap<String,oneshot::Sender<Reply>>>, seq: std::sync::atomic::AtomicU64, root: PathBuf }
 impl Bridge {
@@ -36,10 +74,91 @@ fn layout_browser(app:&AppHandle,id:&str){
   if let Ok(size)=w.inner_size(){
    let scale=w.scale_factor().unwrap_or(1.0);
    let width=size.width as f64/scale;let height=size.height as f64/scale;
+   let bar_height=if id.starts_with("agent-synera-browser-"){BROWSER_BAR_H}else{0.0};
    if let Some(bar)=app.get_webview(&format!("{id}-bar")){let _=bar.set_bounds(Rect{position:Position::Logical(LogicalPosition::new(0.0,0.0)),size:Size::Logical(LogicalSize::new(width,BROWSER_BAR_H))});}
-   if let Some(page)=app.get_webview(id){let _=page.set_bounds(Rect{position:Position::Logical(LogicalPosition::new(0.0,BROWSER_BAR_H)),size:Size::Logical(LogicalSize::new(width,(height-BROWSER_BAR_H).max(50.0)))});}
+   if let Some(page)=app.get_webview(id){if page.window().label()=="main"{return;}let _=page.set_bounds(Rect{position:Position::Logical(LogicalPosition::new(0.0,bar_height)),size:Size::Logical(LogicalSize::new(width,(height-bar_height).max(50.0)))});}
   }
  }
+}
+
+fn undock_browser(app:&AppHandle,id:&str)->Result<(),String>{
+ if let Some(page)=app.get_webview(id){
+  if page.window().label()=="main"{
+   page.hide().map_err(|e|e.to_string())?;
+   let home=browser_window(app,id).ok_or("Original browser window unavailable")?;
+   page.reparent(&home).map_err(|e|e.to_string())?;
+   layout_browser(app,id);
+   page.show().map_err(|e|e.to_string())?;
+  }
+ }
+ Ok(())
+}
+fn park_browser(app:&AppHandle,id:&str)->Reply{
+ if !id.starts_with("agent-synera-browser-")||!valid_label(id){return Err("Invalid browser panel".into())}
+ let page=app.get_webview(id).ok_or("Browser session is unavailable")?;
+ // Keep the child attached to its current parent. A hidden controller may stop
+ // producing frames. Park a docked child fully outside the parent client area,
+ // so it is clipped and cannot overlap the main UI, but remains renderable.
+ if page.window().label()=="main"{
+  page.set_bounds(Rect{position:Position::Physical(tauri::PhysicalPosition::new(-1216,0)),size:Size::Physical(tauri::PhysicalSize::new(1180,760))}).map_err(|e|e.to_string())?;
+  page.show().map_err(|e|e.to_string())?;
+  if let Some(main)=app.get_window("main"){let _=main.set_focus();}
+ }else{
+  if let Some(home)=browser_window(app,id){let _=home.hide();}
+ }
+ Ok(json!(true))
+}
+fn dock_browser(app:&AppHandle,id:&str,rect:&Value)->Reply{
+ if !id.starts_with("agent-synera-browser-")||!valid_label(id){return Err("Invalid browser panel".into())}
+ if rect.is_null(){return park_browser(app,id)}
+ dock_view(app,id,rect)
+}
+fn dock_provider(app:&AppHandle,id:&str,rect:&Value)->Reply{
+ if !valid_label(id)||id.starts_with("agent-synera-browser-")||browser_window(app,id).is_none(){return Err("Invalid provider panel".into())}
+ if rect.is_null(){undock_browser(app,id)?;if let Some(home)=browser_window(app,id){home.hide().map_err(|e|e.to_string())?;}return Ok(json!(true))}
+ let result=dock_view(app,id,rect);if result.is_err(){let _=undock_browser(app,id);if let Some(home)=browser_window(app,id){let _=home.hide();}}result
+}
+fn dock_view(app:&AppHandle,id:&str,rect:&Value)->Reply{
+ let page=app.get_webview(id).ok_or("Browser session is unavailable")?;
+ let main=app.get_window("main").ok_or("Main window unavailable")?;
+ let size=main.inner_size().map_err(|e|e.to_string())?;
+ let n=|k:&str|rect[k].as_u64().ok_or_else(||format!("Invalid browser bounds: {k}"));
+ let x=n("x")?;let y=n("y")?;let w=n("width")?;let h=n("height")?;
+ if x>=size.width as u64||y>=size.height as u64||w<120||h<100{return Err("Browser panel too small".into())}
+ let w=w.min(size.width as u64-x);let h=h.min(size.height as u64-y);
+ if w<120||h<100{return Err("Browser panel too small".into())}
+ if page.window().label()!="main"{
+  let home=browser_window(app,id).ok_or("Original browser window unavailable")?;
+  let _=home.hide();let _=home.set_skip_taskbar(true);
+  page.hide().map_err(|e|e.to_string())?;
+  if let Err(err)=page.reparent(&main){let _=page.reparent(&home);let _=page.show();return Err(err.to_string())}
+ }
+ // Apply complete physical bounds atomically. Wry 0.57 child reparent retains
+ // the old parent in bounds(), so separate set_size/set_position can offset it.
+ page.set_bounds(Rect{position:Position::Physical(tauri::PhysicalPosition::new(x as i32,y as i32)),size:Size::Physical(tauri::PhysicalSize::new(w as u32,h as u32))}).map_err(|e|e.to_string())?;
+ page.show().map_err(|e|e.to_string())?;
+ Ok(json!(true))
+}
+
+async fn browser_qa_bounds(app:&AppHandle,id:&str)->Reply{
+ if !((std::env::var("SYNERA_BROWSER_QA").ok().as_deref()==Some("1")&&id.starts_with("agent-synera-browser-qa-"))||(std::env::var("SYNERA_ORIGINAL_QA").ok().as_deref()==Some("1")&&id.starts_with("agent-provider-qa-"))){return Err("QA only".into())}
+ let page=app.get_webview(id).ok_or("QA page missing")?;
+ let main=app.get_window("main").ok_or("Main missing")?;
+ let main_hwnd=main.hwnd().map_err(|e|e.to_string())?;
+ let raw=main_hwnd.0 as isize;
+ let (tx,rx)=oneshot::channel();
+ page.with_webview(move|wv|unsafe{
+  use windows::Win32::Foundation::{HWND,RECT,POINT};
+  #[link(name="user32")] extern "system" {fn GetWindowRect(h:isize,r:*mut RECT)->i32;fn ClientToScreen(h:isize,p:*mut POINT)->i32;}
+  let result=(||->Reply{
+   let ctl=wv.controller();let mut child=HWND::default();ctl.ParentWindow(&mut child).map_err(|e|e.to_string())?;
+   let mut r=RECT::default();let mut p=POINT::default();let mut bounds=RECT::default();
+   if GetWindowRect(child.0 as isize,&mut r)==0||ClientToScreen(raw,&mut p)==0{return Err("Native geometry unavailable".into())}
+   ctl.Bounds(&mut bounds).map_err(|e|e.to_string())?;
+   Ok(json!({"x":r.left-p.x,"y":r.top-p.y,"width":r.right-r.left,"height":r.bottom-r.top,"controllerWidth":bounds.right-bounds.left,"controllerHeight":bounds.bottom-bounds.top}))
+  })();let _=tx.send(result);
+ }).map_err(|e|e.to_string())?;
+ tokio::time::timeout(Duration::from_secs(5),rx).await.map_err(|_|"QA geometry timeout".to_owned())?.map_err(|e|e.to_string())?
 }
 async fn cdp(w:WebviewWindow,method:String,params:Value)->Reply{cdp_webview(w.as_ref().clone(),method,params).await} async fn cdp_webview(w:tauri::Webview,method:String,params:Value)->Reply{
  let (tx,rx)=oneshot::channel(); let slot=Arc::new(Mutex::new(Some(tx)));
@@ -58,7 +177,7 @@ async fn cdp(w:WebviewWindow,method:String,params:Value)->Reply{cdp_webview(w.as
  tokio::time::timeout(Duration::from_secs(65),rx).await.map_err(|_|"Browser operation timed out".to_string())?.map_err(|_|"Browser callback closed".to_string())?
 }
 fn account_url(s:&str)->bool{tauri::Url::parse(s).map(|u|u.scheme()=="https"&&u.host_str().is_some()&&u.username().is_empty()&&u.password().is_none()).unwrap_or(false)}
-async fn account_events(w:&WebviewWindow,b:Arc<Bridge>,id:String)->Result<(),String>{
+async fn account_events(w:&tauri::Webview,b:Arc<Bridge>,id:String)->Result<(),String>{
  let(tx,rx)=oneshot::channel();
  w.with_webview(move|wv|unsafe{
   use webview2_com::{DevToolsProtocolEventReceivedEventHandler,take_pwstr,DownloadStartingEventHandler,BytesReceivedChangedEventHandler};
@@ -81,9 +200,18 @@ async fn account_events(w:&WebviewWindow,b:Arc<Bridge>,id:String)->Result<(),Str
     if let Some(a)=args{
      let op=a.DownloadOperation()?;
      let mut uri=PWSTR::null();op.Uri(&mut uri)?;let uri=take_pwstr(uri);
-     let rule={let map=dl_bridge.downloads.lock().unwrap();map.get(&dl_id).map(|d|(d.service.clone(),d.limit,d.token.clone()))};
-     let Some((service,limit,token))=rule else{a.SetCancel(true)?;return Ok(())};
-     if !tauri::Url::parse(&uri).ok().map(|u|allowed_download(&service,&u)).unwrap_or(false){a.SetCancel(true)?;return Ok(())}
+     let parsed=tauri::Url::parse(&uri).ok();
+     // Both download callbacks must enforce the same narrowly scoped rule.
+     let rule={let map=dl_bridge.downloads.lock().unwrap();map.get(&dl_id).and_then(|d|{
+      let u=parsed.as_ref()?;
+      if d.cancelled||!allowed_armed_download(d,u)||(!d.expected.is_empty()&&u.as_str()!=d.expected){return None}
+      Some((d.limit,d.token.clone(),d.opaque_image&&opaque_blob_image(u)))
+     })};
+     let Some((limit,token,opaque_image))=rule else{a.SetCancel(true)?;return Ok(())};
+     if opaque_image{
+      let mut mime=PWSTR::null();op.MimeType(&mut mime)?;let mime=take_pwstr(mime).to_ascii_lowercase();
+      if !mime.is_empty()&&mime!="application/octet-stream"&&!matches!(mime.as_str(),"image/png"|"image/jpeg"|"image/webp"|"image/gif"|"image/avif"|"image/bmp"){a.SetCancel(true)?;return Ok(())}
+     }
      let mut size=0i64;op.TotalBytesToReceive(&mut size)?;if size>limit as i64{a.SetCancel(true)?;return Ok(())}
      let check_b=dl_bridge.clone();let check_id=dl_id.clone();let check_token=token.clone();
      let progress=BytesReceivedChangedEventHandler::create(Box::new(move|sender,_|{
@@ -173,9 +301,50 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
  "create"=>{
   let id=text(&p,"id")?.to_owned();let profile=text(&p,"profile")?;
   if !valid_label(&id)||!valid_profile(profile){return Err("Invalid profile".into())}
-  let url=text(&p,"url")?; if !account_url(url){return Err("Only HTTPS service pages allowed".into())}
+  let url=text(&p,"url")?; let local_qa=std::env::var("SYNERA_ORIGINAL_QA").ok().as_deref()==Some("1")&&id.starts_with("agent-provider-qa-")&&profile.starts_with("qa-original-")&&url=="about:blank";if !account_url(url)&&!local_qa{return Err("Only HTTPS service pages allowed".into())}
   let dir=b.root.join("profiles").join(profile);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
   let u=tauri::Url::parse(url).map_err(|e|e.to_string())?;
+  // Only conversation windows are dockable. Login windows retain their existing
+  // top-level authentication and popup handling. Reparenting an ordinary child
+  // preserves the controller, navigation, JS state, and account profile.
+  if p["dockable"].as_bool().unwrap_or(false)&&!p["authPopup"].as_bool().unwrap_or(false){
+   let width=num(&p,"width",1280) as f64;let height=num(&p,"height",900) as f64;
+   let home=WindowBuilder::new(&app,format!("{id}-win")).title(p["title"].as_str().unwrap_or("SYNERA account")).inner_size(width,height).visible(false).skip_taskbar(true).build().map_err(|e|e.to_string())?;
+   let download_bridge=b.clone();let download_id=id.clone();
+   let builder=WebviewBuilder::new(&id,WebviewUrl::External("about:blank".parse().unwrap())).data_directory(dir.clone()).on_navigation(|u|u.scheme()=="https"||u.as_str()=="about:blank").on_new_window(|_,_|tauri::webview::NewWindowResponse::Allow)
+   .on_download(move |_view,event|{
+    use tauri::webview::DownloadEvent;
+    let mut map=download_bridge.downloads.lock().unwrap();
+    match event {
+     DownloadEvent::Requested{url,destination}=>{
+      let Some(d)=map.get_mut(&download_id) else{return false};
+      let allowed=allowed_armed_download(d,&url);let expected=d.expected.is_empty()||url.as_str()==d.expected;
+      log_download_gate(&download_bridge.root,&d.service,"requested",&url,&format!("allowed={allowed} expected={expected} claimed={} cancelled={}",d.claimed,d.cancelled));
+      if d.claimed||d.cancelled||!allowed||!expected{return false}
+      d.claimed=true;d.expected=url.as_str().to_owned();*destination=d.path.clone();true
+     }
+     DownloadEvent::Finished{url,path,success}=>{
+      if let Some(d)=map.remove(&download_id){
+       let len=std::fs::metadata(&d.path).map(|m|m.len()).unwrap_or(0);
+       let allowed=allowed_armed_download(&d,&url)&&url.as_str()==d.expected;let same=same_download_path(path.as_ref(),&d.path);
+       let ok=success&&d.claimed&&!d.cancelled&&allowed&&same&&len>0&&len<=d.limit&&(!opaque_blob_image(&url)||opaque_image_signature(&d.path));
+       log_download_gate(&download_bridge.root,&d.service,"finished",&url,&format!("success={success} claimed={} cancelled={} allowed={allowed} same_path={same} bytes={len} limit={} ok={ok}",d.claimed,d.cancelled,d.limit));
+       if !ok{let _=std::fs::remove_file(&d.path);}
+       let _=download_bridge.send(json!({"type":"download-event","token":d.token,"ok":ok,"size":len}));
+      }true
+     }
+     _=>false
+    }
+   });
+   let page=match home.add_child(builder,LogicalPosition::new(0.,0.),LogicalSize::new(width,height)){Ok(page)=>page,Err(e)=>{let _=home.destroy();return Err(e.to_string())}};
+   if let Err(e)=set_webview_guards(&page,None).await{let _=home.destroy();return Err(e)}
+   if let Err(e)=account_events(&page,b.clone(),id.clone()).await{let _=home.destroy();return Err(e)}
+   if let Err(e)=page.navigate(u){let _=home.destroy();return Err(e.to_string())}
+   let ww=home.clone();let resize_app=app.clone();let resize_id=id.clone();let close_id=id.clone();let close_bridge=b.clone();
+   home.on_window_event(move |event|match event{WindowEvent::CloseRequested{api,..}=>{api.prevent_close();let _=ww.hide();let _=ww.set_skip_taskbar(true);let _=close_bridge.send(json!({"type":"window-hidden","id":close_id}));},WindowEvent::Resized(_)=>layout_browser(&resize_app,&resize_id),_=>{}});
+   layout_browser(&app,&id);if p["visible"].as_bool().unwrap_or(false){let _=home.set_skip_taskbar(false);home.show().map_err(|e|e.to_string())?;}
+   return Ok(json!({"id":id}));
+  }
   let download_bridge=b.clone();let download_id=id.clone();
   let auth_popup=p["authPopup"].as_bool().unwrap_or(false);let popup_app=app.clone();let popup_dir=dir.clone();let parent_id=id.clone();let popup_seq=Arc::new(std::sync::atomic::AtomicU64::new(0));
   let w=WebviewWindowBuilder::new(&app,&id,WebviewUrl::External(tauri::Url::parse("about:blank").unwrap()))
@@ -185,13 +354,17 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
     match event {
      DownloadEvent::Requested{url,destination}=>{
       let Some(d)=map.get_mut(&download_id) else{return false};
-      if d.claimed||d.cancelled||!allowed_download(&d.service,&url)||(!d.expected.is_empty()&&url.as_str()!=d.expected){return false}
-      d.claimed=true;*destination=d.path.clone();true
+      let allowed=allowed_armed_download(d,&url);let expected=d.expected.is_empty()||url.as_str()==d.expected;
+      log_download_gate(&download_bridge.root,&d.service,"requested",&url,&format!("allowed={allowed} expected={expected} claimed={} cancelled={}",d.claimed,d.cancelled));
+      if d.claimed||d.cancelled||!allowed||!expected{return false}
+      d.claimed=true;d.expected=url.as_str().to_owned();*destination=d.path.clone();true
      }
      DownloadEvent::Finished{url,path,success}=>{
       if let Some(d)=map.remove(&download_id){
        let len=std::fs::metadata(&d.path).map(|m|m.len()).unwrap_or(0);
-       let ok=success&&d.claimed&&!d.cancelled&&allowed_download(&d.service,&url)&&path.as_ref().map(|p|p==&d.path).unwrap_or(false)&&len>0&&len<=d.limit;
+       let allowed=allowed_armed_download(&d,&url)&&url.as_str()==d.expected;let same=same_download_path(path.as_ref(),&d.path);
+       let ok=success&&d.claimed&&!d.cancelled&&allowed&&same&&len>0&&len<=d.limit&&(!opaque_blob_image(&url)||opaque_image_signature(&d.path));
+       log_download_gate(&download_bridge.root,&d.service,"finished",&url,&format!("success={success} claimed={} cancelled={} allowed={allowed} same_path={same} bytes={len} limit={} ok={ok}",d.claimed,d.cancelled,d.limit));
        if !ok{let _=std::fs::remove_file(&d.path);}
        let _=download_bridge.send(json!({"type":"download-event","token":d.token,"ok":ok,"size":len}));
       }true
@@ -218,12 +391,12 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
       }
    })
    .build().map_err(|e|e.to_string())?;
-  if let Err(e)=set_guards(&w,None).await{let _=w.destroy();return Err(e)} if let Err(e)=account_events(&w,b.clone(),id.clone()).await{let _=w.destroy();return Err(e)} w.navigate(u).map_err(|e|e.to_string())?;let ww=w.clone();let bid=id.clone();let close_id=id.clone();let close_bridge=b.clone();
+  if let Err(e)=set_guards(&w,None).await{let _=w.destroy();return Err(e)} if let Err(e)=account_events(w.as_ref(),b.clone(),id.clone()).await{let _=w.destroy();return Err(e)} w.navigate(u).map_err(|e|e.to_string())?;let ww=w.clone();let bid=id.clone();let close_id=id.clone();let close_bridge=b.clone();
   w.on_window_event(move |event|if let WindowEvent::CloseRequested{api,..}=event{api.prevent_close();let _=ww.hide();let _=ww.set_skip_taskbar(true);let _=close_bridge.send(json!({"type":"window-hidden","id":close_id}));});
   Ok(json!({"id":bid}))
  }
  "download-arm"=>{
-  let id=text(&p,"id")?;let _=win(&app,&p)?;
+  let id=text(&p,"id")?;if !valid_label(id)||id.starts_with("agent-synera-browser-")||app.get_webview(id).is_none(){return Err("Invalid account window".into())}
   let service=text(&p,"service")?.to_owned();let token=text(&p,"token")?.to_owned();
   let limit=num(&p,"limit",0).min(50*1024*1024);
   let path=PathBuf::from(text(&p,"path")?);let parent=path.parent().ok_or("Invalid destination")?;
@@ -231,7 +404,14 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
   let attachment_root=b.root.join("attachments").canonicalize().map_err(|e|e.to_string())?;
   if limit==0||!parent.starts_with(attachment_root)||path.exists(){return Err("Invalid download destination".into())}
   let mut map=b.downloads.lock().unwrap();if map.contains_key(id){return Err("Download already active".into())}
-  map.insert(id.to_owned(),Download{service,expected:p["expected"].as_str().unwrap_or("").to_owned(),token,path,limit,claimed:false,cancelled:false});Ok(json!(true))
+  let opaque_image=if p["opaqueImage"].as_bool()==Some(true){
+   let view=app.get_webview(id).ok_or("Invalid account window")?;
+   let current=view.url().map_err(|e|e.to_string())?;
+   let source=tauri::Url::parse(p["source"].as_str().unwrap_or("")).map_err(|_|"Invalid image source")?;
+   if service!="gemini"||current.scheme()!="https"||current.host_str()!=Some("gemini.google.com")||current.port().is_some()||!current.username().is_empty()||current.password().is_some()||!current.path().starts_with("/app/")||source.scheme()!="blob"||!allowed_download("gemini",&source)||source.origin()!=current.origin(){return Err("Opaque image download not authorized".into())}
+   true
+  }else{false};
+  map.insert(id.to_owned(),Download{service,expected:p["expected"].as_str().unwrap_or("").to_owned(),token,path,limit,claimed:false,cancelled:false,opaque_image});Ok(json!(true))
  }
  "download-disarm"=>{
  let id=text(&p,"id")?;let mut map=b.downloads.lock().unwrap();if let Some(d)=map.get_mut(id){if d.token==p["token"].as_str().unwrap_or(""){if d.claimed{d.cancelled=true;}else{map.remove(id);}}}
@@ -247,7 +427,7 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
   let url=text(&p,"url")?;
   let parsed=tauri::Url::parse(url).map_err(|e|e.to_string())?;
   if !(url=="about:blank"||(matches!(parsed.scheme(),"http"|"https")&&parsed.host_str().is_some()&&parsed.username().is_empty()&&parsed.password().is_none())){return Err("Browser SYNERA hanya membuka http/https tanpa kredensial di URL".into())}
-  let dir=b.root.join("synera-browser").join(&id);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+  let profile=p["profile_id"].as_str().unwrap_or(&id);if !valid_label(profile)||!profile.starts_with("agent-synera-browser-")||(profile!=id&&!id.starts_with(&format!("{profile}-t-"))){return Err("Invalid browser profile".into())}let dir=b.root.join("synera-browser").join(profile);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
   let window=WindowBuilder::new(&app,format!("{id}-win"))
    .title(p["title"].as_str().unwrap_or("Browser SYNERA")).inner_size(1180.0,820.0)
    .visible(false).skip_taskbar(true)
@@ -286,21 +466,25 @@ async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
   });
   Ok(json!({"id":id}))
  }
+ "browser-qa-bounds"=>{browser_qa_bounds(&app,text(&p,"id")?).await}
+ "browser-park"=>{park_browser(&app,text(&p,"id")?)}
+ "browser-dock"=>{let id=text(&p,"id")?;dock_browser(&app,id,&p["rect"])}
+ "provider-dock"=>{let id=text(&p,"id")?;dock_provider(&app,id,&p["rect"])}
  "browser-bar"=>{
   let id=text(&p,"id")?;if !id.starts_with("agent-synera-browser-")||!valid_label(id){return Err("Invalid SYNERA browser window".into())}
   let label=serde_json::to_string(text(&p,"text")?).unwrap_or_else(|_|"\"\"".into());
   if let Some(bar)=app.get_webview(&format!("{id}-bar")){let _=bar.eval(format!("document.getElementById('addr').textContent={label}"));}
   Ok(json!(true))
  }
- "browser-navigate"=>{let u=text(&p,"url")?;let parsed=tauri::Url::parse(u).map_err(|e|e.to_string())?;if !(matches!(parsed.scheme(),"http"|"https")&&parsed.host_str().is_some()&&parsed.username().is_empty()&&parsed.password().is_none()){return Err("Browser SYNERA hanya membuka http/https tanpa kredensial di URL".into())}let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){layout_browser(&app,&id);let page=app.get_webview(&id).ok_or("Browser window closed")?;page.navigate(parsed).map_err(|e|e.to_string())?;}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.navigate(parsed).map_err(|e|e.to_string())?;}Ok(json!(true))}
- "navigate"=>{let u=text(&p,"url")?;if !account_url(u){return Err("Invalid navigation URL".into())}win(&app,&p)?.navigate(tauri::Url::parse(u).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;Ok(json!(true))}
+ "browser-navigate"=>{let u=text(&p,"url")?;let parsed=tauri::Url::parse(u).map_err(|e|e.to_string())?;let id=text(&p,"id")?.to_owned();if !((u=="about:blank"&&id.starts_with("agent-synera-browser-"))||(matches!(parsed.scheme(),"http"|"https")&&parsed.host_str().is_some()&&parsed.username().is_empty()&&parsed.password().is_none())){return Err("Browser SYNERA hanya membuka http/https tanpa kredensial di URL".into())}if browser_window(&app,&id).is_some(){layout_browser(&app,&id);let page=app.get_webview(&id).ok_or("Browser window closed")?;page.navigate(parsed).map_err(|e|e.to_string())?;}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.navigate(parsed).map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "navigate"=>{let u=text(&p,"url")?;if !account_url(u){return Err("Invalid navigation URL".into())}let id=text(&p,"id")?;if !valid_label(id){return Err("Invalid account window".into())}app.get_webview(id).ok_or("Browser window closed")?.navigate(tauri::Url::parse(u).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;Ok(json!(true))}
  "cdp"=>{let id=text(&p,"id")?.to_owned();if !valid_label(&id){return Err("Invalid account window".into())}match app.get_webview_window(&id){Some(w)=>cdp(w,text(&p,"method")?.to_owned(),p["params"].clone()).await,None=>{let page=app.get_webview(&id).ok_or("Browser window closed")?;cdp_webview(page,text(&p,"method")?.to_owned(),p["params"].clone()).await}}}
  "url"=>{let id=text(&p,"id")?.to_owned();if !valid_label(&id){return Err("Invalid account window".into())}match app.get_webview_window(&id){Some(w)=>Ok(json!(w.url().map_err(|e|e.to_string())?.as_str())),None=>{let page=app.get_webview(&id).ok_or("Browser window closed")?;Ok(json!(page.url().map_err(|e|e.to_string())?.as_str()))}}}
- "focus-main"=>{if let Some(w)=app.get_webview_window("main"){let _=w.set_focus();}Ok(json!(true))}
+ "focus-main"=>{if let Some(w)=app.get_window("main"){let _=w.set_focus();}Ok(json!(true))}
  "title"=>{let title=text(&p,"title")?;if title.len()>150{return Err("Invalid title".into())}let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.set_title(title).map_err(|e|e.to_string())?;}else{win(&app,&p)?.set_title(title).map_err(|e|e.to_string())?;}Ok(json!(true))}
- "show"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){let _=w.set_skip_taskbar(false);w.show().map_err(|e|e.to_string())?;let _=w.set_focus();layout_browser(&app,&id);}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.set_focus().map_err(|e|e.to_string())?;}Ok(json!(true))}
- "hide"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}else{let w=win(&app,&p)?;w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}Ok(json!(true))}
- "destroy"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){w.destroy().map_err(|e|e.to_string())?;}else if let Ok(w)=win(&app,&p){w.destroy().map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "show"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){undock_browser(&app,&id)?;let _=w.set_skip_taskbar(false);w.show().map_err(|e|e.to_string())?;let _=w.set_focus();layout_browser(&app,&id);}else{let w=win(&app,&p)?;w.set_skip_taskbar(false).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;w.set_focus().map_err(|e|e.to_string())?;}Ok(json!(true))}
+ "hide"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){undock_browser(&app,&id)?;w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}else{let w=win(&app,&p)?;w.hide().map_err(|e|e.to_string())?;let _=w.set_skip_taskbar(true);}Ok(json!(true))}
+ "destroy"=>{let id=text(&p,"id")?.to_owned();if let Some(w)=browser_window(&app,&id){undock_browser(&app,&id)?;w.destroy().map_err(|e|e.to_string())?;}else if let Ok(w)=win(&app,&p){w.destroy().map_err(|e|e.to_string())?;}Ok(json!(true))}
  "delete-profile"=>{
   let profile=text(&p,"profile")?;
   if !valid_profile(profile)||!profile.starts_with("member-"){return Err("Invalid member profile".into())}
@@ -367,7 +551,7 @@ fn start(app:&AppHandle)->Result<(),String>{
    let Ok(v)=serde_json::from_str::<Value>(&line) else{continue};
    match v["type"].as_str(){
     Some("reply")=>{if let Some(tx)=b.pending.lock().unwrap().remove(v["id"].as_str().unwrap_or("")){let _=tx.send(if v["ok"]==true{Ok(v["value"].clone())}else{Err(v["error"].as_str().unwrap_or("Engine error").into())});}}
-    Some("event")=>{if let Some(w)=a.get_webview_window("main"){if let Some(name)=v["event"].as_str(){let _=w.emit(name,v["data"].clone());}}}
+    Some("event")=>{if let Some(w)=a.get_window("main"){if let Some(name)=v["event"].as_str(){let _=w.emit(name,v["data"].clone());}}}
     Some("native")=>{let a=a.clone();let b=b.clone();tauri::async_runtime::spawn(async move{let r=native(a,b.clone(),v["method"].as_str().unwrap_or(""),v["params"].clone()).await;let _=b.send(match r{Ok(value)=>json!({"type":"native-reply","id":v["id"],"ok":true,"value":value}),Err(error)=>json!({"type":"native-reply","id":v["id"],"ok":false,"error":error})});});}
     _=>{}
    }
@@ -378,4 +562,34 @@ fn start(app:&AppHandle)->Result<(),String>{
 fn main(){
  let app=tauri::Builder::default().on_window_event(|window,event|{if window.label()=="main"{if let WindowEvent::CloseRequested{api,..}=event{api.prevent_close();window.app_handle().exit(0);}}}).plugin(tauri_plugin_dialog::init()).invoke_handler(tauri::generate_handler![engine]).setup(|app|{start(app.handle()).map_err(std::io::Error::other)?;Ok(())}).build(tauri::generate_context!()).expect("Failed to start SYNERA");
  app.run(|app,event|if let tauri::RunEvent::Exit=event{if let Some(b)=app.try_state::<Arc<Bridge>>(){let _=b.send(json!({"type":"shutdown"}));std::thread::sleep(Duration::from_millis(500));let _=b.child.lock().unwrap().kill();}});
+}
+
+#[cfg(test)]
+mod download_gate_tests {
+ use super::*;
+ fn armed(service:&str,opaque_image:bool)->Download{
+  Download{service:service.to_string(),expected:String::new(),token:"qa".into(),path:PathBuf::new(),limit:1024,claimed:false,cancelled:false,opaque_image}
+ }
+ #[test]
+ fn opaque_blob_is_only_valid_for_explicit_gemini_image(){
+  let u=tauri::Url::parse("blob:null/12345678-1234-4abc-8def-0123456789ab").unwrap();
+  assert!(!allowed_download("gemini",&u));
+  assert!(allowed_armed_download(&armed("gemini",true),&u));
+  assert!(!allowed_armed_download(&armed("gemini",false),&u));
+  assert!(!allowed_armed_download(&armed("muse",true),&u));
+  assert!(!allowed_armed_download(&armed("chatgpt",true),&u));
+  for bad in ["blob:null/not-a-uuid","blob:null/12345678-1234-4abc-8def-0123456789ab?x=1","blob:null/12345678-1234-4abc-8def-0123456789ab#x","blob:https://evil.example/12345678-1234-4abc-8def-0123456789ab","https://evil.example/x.png","file:///C:/secret.png"]{
+   assert!(!allowed_armed_download(&armed("gemini",true),&tauri::Url::parse(bad).unwrap()),"{bad}");
+  }
+  assert!(allowed_armed_download(&armed("gemini",false),&tauri::Url::parse("blob:https://gemini.google.com/12345678-1234-4abc-8def-0123456789ab").unwrap()));
+  assert!(allowed_armed_download(&armed("muse",false),&tauri::Url::parse("https://muse.ai/video.mp4").unwrap()));
+ }
+ #[test]
+ fn opaque_image_requires_raster_signature(){
+  let p=std::env::temp_dir().join(format!("synera-image-test-{}",std::process::id()));
+  std::fs::write(&p,b"<html>not image</html>").unwrap();assert!(!opaque_image_signature(&p));
+  std::fs::write(&p,b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01").unwrap();assert!(opaque_image_signature(&p));
+  std::fs::write(&p,b"RIFF\x20\x00\x00\x00WEBPVP8X\x00\x00\x00\x00").unwrap();assert!(opaque_image_signature(&p));
+  std::fs::remove_file(&p).unwrap();
+ }
 }

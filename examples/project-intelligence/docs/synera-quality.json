@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "assertions": [
+    {
+      "op": "exists",
+      "path": "math.cjs"
+    }
+  ],
+  "nodeTests": [
+    "tests/math.test.cjs"
+  ],
+  "requiredReviews": []
+}

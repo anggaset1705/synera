@@ -1,7 +1,7 @@
 'use strict';
 // Regression tests for the 2026-12-23 PC-control review failures:
 // directed group member must be the worker, Gemini review JSON tolerance,
-// reviewer bridge/transport/format failure must not hang a hash-valid job,
+// reviewer bridge/transport/format failure must block a hash-valid job,
 // and a concrete revise verdict is still honoured.
 const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
 const {parseReply}=require('./workspace');
@@ -52,28 +52,28 @@ const writeWorker=async({root})=>{fs.writeFileSync(path.join(root,'bukti.txt'),'
 const nonceOf=p=>p.match(/"nonce":"([^"]+)"/)[1];
 
 (async()=>{
- // 1) Group reviewer claims the local bridge is unavailable -> hash pass.
+ // 1) Group reviewer unavailable -> fail closed.
  let r=await runJob({members:[roster[0],roster[3]],reviewer:'a-chatgpt',workerEngine:writeWorker,
   send:async(m,p)=>({ok:true,text:JSON.stringify({nonce:nonceOf(p),status:'blocked',report:'Local tool bridge tidak tersedia, saya tidak bisa memeriksa file.',actions:[]})})});
- assert.equal(r.job.status,'completed',JSON.stringify(r.job.log));
+ assert.equal(r.job.status,'blocked',JSON.stringify(r.job.log));
  assert.equal(r.job.reviewer,'Aldo');assert.equal(r.job.workers[0].name,'SOUKLE');
- assert(r.job.log.some(x=>x.text.includes('hash SYNERA')));
+ assert(!r.job.log.some(x=>x.text.includes('pekerjaan diluluskan berdasarkan')));
 
  // 2) Solo Gemini review: prose-wrapped JSON, synonym status, no nonce.
  r=await runJob({members:[roster[1]],solo:true,workerEngine:writeWorker,
   send:async()=>({ok:true,text:'Baik, sudah saya periksa.\n```json\n{"status":"passed","summary":"Isi file sesuai penanda.","actions":[]}\n```'})});
  assert.equal(r.job.status,'completed',JSON.stringify(r.job.log));
 
- // 3) Solo review transport failure (Claude/ChatGPT composer) -> hash pass.
+ // 3) Solo review transport failure -> fail closed.
  r=await runJob({members:[roster[2]],solo:true,workerEngine:writeWorker,
   send:async()=>({ok:false,error:'Kolom chat tidak menerima pesan (COMPOSER_REJECTED).'})});
- assert.equal(r.job.status,'completed',JSON.stringify(r.job.log));
+ assert.equal(r.job.status,'blocked',JSON.stringify(r.job.log));
 
- // 4) Review format never readable -> capped at 3 rounds, then hash pass.
+ // 4) Review format never readable -> capped at 3 rounds, then blocked.
  let reviewTurns=0;
  r=await runJob({members:[roster[1]],solo:true,workerEngine:writeWorker,
   send:async()=>{reviewTurns++;return {ok:true,text:'Maaf, saya tidak paham formatnya.'};}});
- assert.equal(r.job.status,'completed',JSON.stringify(r.job.log));
+ assert.equal(r.job.status,'blocked',JSON.stringify(r.job.log));
  assert.equal(reviewTurns,3);
 
  // 5) Concrete revise is honoured: job does not complete on hash alone.
@@ -96,8 +96,8 @@ const nonceOf=p=>p.match(/"nonce":"([^"]+)"/)[1];
  r=await runJob({members:[roster[2],roster[3]],reviewer:'a-chatgpt',
   workerEngine:async p=>{const w=await writeWorker(p);return {...w,ok:false,summary:'Halaman grup berubah sebelum pengiriman.'};},
   send:async(m,p)=>({ok:true,text:JSON.stringify({nonce:nonceOf(p),status:'pass',report:'Bukti hash berhasil, isi sesuai.',actions:[]})})});
- assert.equal(r.job.status,'completed',JSON.stringify(r.job.log));
- assert.equal(r.job.workers[0].status,'covered');
+ assert.equal(r.job.status,'blocked',JSON.stringify(r.job.log));
+ assert.equal(r.job.workers[0].status,'blocked');
 
- console.log('PASS review recovery: directed worker routing, Gemini JSON tolerance, bridge/transport/format hash fallback, revise honoured');
+ console.log('PASS review recovery: directed worker routing, Gemini JSON tolerance, bridge/transport/format fail closed, revise honoured');
 })().catch(e=>{console.error(e);process.exitCode=1;});

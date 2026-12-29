@@ -46,7 +46,7 @@ function cssVal(v, max = 500){
  return s;
 }
 function defaultState(){
- return {version:1, project:{name:'Design Studio'}, pages:[], artboards:[], elements:[],
+ return {version:1, revision:0, project:{name:'Design Studio'}, pages:[], artboards:[], elements:[],
   tokens:clone(DEFAULT_TOKENS), components:[], assets:[], activity:[], history:[], cursors:{}};
 }
 function normalizeState(raw){
@@ -55,7 +55,7 @@ function normalizeState(raw){
  for (const k of ['pages','artboards','elements','components','assets','activity','history']) if (!Array.isArray(s[k])) s[k] = [];
  s.tokens = Object.assign(clone(DEFAULT_TOKENS), s.tokens || {});
  for (const c of TOKEN_CATEGORIES) s.tokens[c] = Object.assign(clone(DEFAULT_TOKENS[c]), s.tokens[c] || {});
- if (!s.cursors || typeof s.cursors !== 'object') s.cursors = {};
+ if (!s.cursors || typeof s.cursors !== 'object') s.cursors = {}; s.revision=Number.isSafeInteger(s.revision)&&s.revision>=0?s.revision:0;
  return s;
 }
 
@@ -77,7 +77,7 @@ class DesignCanvas {
    delete raw._redo;
    return normalizeState(raw);
   } catch (e) {
-   if (e.code !== 'ENOENT') { /* file rusak: mulai kosong, jangan crash gateway */ }
+   if (e.code !== 'ENOENT') throw Error('Design document unreadable; original file preserved: '+e.message);
    this._stamp = null;
    return defaultState();
   }
@@ -87,8 +87,8 @@ class DesignCanvas {
   try {
    const st = fs.statSync(this.filePath);
    const stamp = st.mtimeMs + ':' + st.size;
-   if (this._stamp && stamp !== this._stamp) { this.data = this._load(); }
-  } catch { /* belum ada file */ }
+   if (stamp !== this._stamp) { this.data = this._load(); }
+  } catch(e) { if(e.code!=='ENOENT')throw e; if(this._stamp)throw Error('Design document removed externally; reopen or restore backup.'); }
  }
  _save(){
   fs.mkdirSync(path.dirname(this.filePath), {recursive:true});
@@ -107,7 +107,7 @@ class DesignCanvas {
   this._maybeReload();
   const s = clone(this.data);
   this._clearExpiredLocks(s);
-  for (const h of s.history) delete h.snapshot;
+  for (const h of s.history) delete h.snapshot; s.redoCount=this._redo.length;
   return s;
  }
  _member(member){
@@ -115,10 +115,10 @@ class DesignCanvas {
   const explicit = member && typeof member === 'object' && typeof member.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(member.color);
   return {name, color:explicit ? member.color : colorFor(name), explicitColor:!!explicit};
  }
- _cursor(member, op, x, y){
+ _cursor(member, op, x, y, artboardId){
   const prev = this.data.cursors[member.name];
   if (!member.explicitColor && prev && prev.color) member.color = prev.color;
-  this.data.cursors[member.name] = {x:Math.round(x || 0), y:Math.round(y || 0), color:member.color, action:LABELS[op] || op, at:now()};
+  this.data.cursors[member.name] = {x:Math.round(x || 0), y:Math.round(y || 0), color:member.color, action:LABELS[op] || op, op, artboardId:artboardId||null, at:now()};
  }
  _activity(member, op, targetId, detail){
   this.data.activity.push({id:uid('act'), at:now(), member:member.name, color:member.color, op, action:LABELS[op] || op, targetId:targetId || null, detail:str(detail, 300)});
@@ -182,8 +182,8 @@ class DesignCanvas {
  _cleanStyle(style){
   const out = {};
   const s = style || {};
-  for (const k of ['fill','gradient','color','fontFamily','border','shadow']) if (s[k] != null && s[k] !== '') out[k] = cssVal(s[k]);
-  if (s.fontSize != null) out.fontSize = num(s.fontSize, 16, 6, 400);
+  for (const k of ['fill','color','fontFamily','border','shadow']) if (s[k] != null && s[k] !== '') out[k] = cssVal(s[k]);
+  if(s.gradient&&typeof s.gradient==='object'){out.gradient={from:cssVal(s.gradient.from||'#3b82f6'),to:cssVal(s.gradient.to||'#8b5cf6'),angle:num(s.gradient.angle,135,0,360)};}else if(typeof s.gradient==='string'&&s.gradient)out.gradient=cssVal(s.gradient); if (s.fontSize != null) out.fontSize = num(s.fontSize, 16, 6, 400);
   if (s.fontWeight != null) out.fontWeight = typeof s.fontWeight === 'string' && /^[a-z]+$/i.test(s.fontWeight) ? s.fontWeight : num(s.fontWeight, 400, 100, 900);
   if (s.radius != null) out.radius = num(s.radius, 0, 0, 9999);
   if (s.borderWidth != null) out.borderWidth = num(s.borderWidth, 0, 0, 100);
@@ -217,7 +217,7 @@ class DesignCanvas {
    componentId:args.componentId || null, tokenRefs,
    owner:member.name, updatedAt:now(), lockedBy:null, lockExpiresAt:null
   };
-  if (args.shape || defaults.shape) el.shape = ['rectangle','ellipse','line'].includes(args.shape || defaults.shape) ? (args.shape || defaults.shape) : 'rectangle';
+  if(args.rotation!=null)el.rotation=num(args.rotation,0,-360,360); if (args.shape || defaults.shape) el.shape = ['rectangle','ellipse','line'].includes(args.shape || defaults.shape) ? (args.shape || defaults.shape) : 'rectangle';
   if (args.src || args.url) el.src = str(args.src || args.url, 1500000);
   this.data.elements.push(el);
   this._lock(member, [el]);
@@ -225,7 +225,7 @@ class DesignCanvas {
  }
  _cleanLayout(l){
   const out = {};
-  if (['row','column','none'].includes(l.direction)) out.direction = l.direction;
+  const direction=l.direction||l.mode;if(['row','column','none'].includes(direction)){out.direction=direction;out.mode=direction;}if(['left','right','center','stretch','top','bottom'].includes(l.constraint))out.constraint=l.constraint;
   if (l.gap != null) out.gap = num(l.gap, 8, 0, 500);
   if (l.padding != null) out.padding = num(l.padding, 16, 0, 500);
   if (['start','center','end','stretch'].includes(l.align)) out.align = l.align;
@@ -236,7 +236,7 @@ class DesignCanvas {
  _touch(member, el){ el.owner = el.owner || member.name; el.updatedAt = now(); this._lock(member, [el]); }
  _cursorAtElement(member, op, el){
   const a = this.data.artboards.find(x => x.id === el.artboardId);
-  this._cursor(member, op, (a ? a.x : 0) + el.x + el.w / 2, (a ? a.y : 0) + el.y + el.h / 2);
+  this._cursor(member, op, (a ? a.x : 0) + el.x + el.w / 2, (a ? a.y : 0) + el.y + el.h / 2,el.artboardId);
  }
 
  apply(memberIn, opIn, argsIn){
@@ -245,7 +245,7 @@ class DesignCanvas {
   const op = String(opIn || '').trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/^design_/, '');
   if (!DESIGN_OPS.includes(op)) throw Error('Operasi desain tidak dikenal: ' + opIn + '. Pilihan: ' + DESIGN_OPS.map(o => 'design_' + o).join(', '));
   const args = (argsIn && typeof argsIn === 'object' && !Array.isArray(argsIn)) ? argsIn : {};
-  const before = this._snapshot();
+  if(args.expectedRevision!==undefined&&args.expectedRevision!==this.data.revision)throw Error('Design revision conflict; reload before editing.'); const completeBefore=clone(this.data),redoBefore=clone(this._redo); const before = this._snapshot();
   const mutating = !READ_OPS.has(op) && op !== 'undo' && op !== 'redo';
   try {
    const result = this._dispatch(member, op, args);
@@ -254,10 +254,10 @@ class DesignCanvas {
     this.data.history = this.data.history.slice(-50);
     this._redo = [];
    }
-   this._save();
+   if(!READ_OPS.has(op))this.data.revision++; this._save();
    return {ok:true, op, ...result};
   } catch (e) {
-   this._restore(before);
+   this.data=completeBefore;this._redo=redoBefore;
    throw e;
   }
  }
@@ -272,21 +272,21 @@ class DesignCanvas {
    const list = op==='create_element' ? [args.element||args] : (args.elements||[]);
    const made=[];
    for (const el of list) {
-    const t=['frame','text','shape','image'].includes(el.type)?el.type:'frame';
-    made.push(this._dispatch(member,'create_'+t,{...el, shape:el.shape||(el.type==='ellipse'?'ellipse':el.type==='line'?'line':'rectangle')}).element);
+    const t=['rect','ellipse','line'].includes(el.type)?'shape':(['frame','text','shape','image','group'].includes(el.type)?el.type:'frame');
+    if(t==='group'){const x=this._newElement(member,'group',el,{name:'Group',w:100,h:100,style:{}}).el;this._cursorAtElement(member,op,x);this._activity(member,op,x.id,x.name);made.push(clone(x));}else made.push(this._dispatch(member,'create_'+t,{...el, shape:el.shape||(el.type==='ellipse'?'ellipse':el.type==='line'?'line':'rectangle')}).element);
    }
    return {elements:made, element:made[0], detail:made.length+' elemen'};
   }
-  if (op==='update_elements') { const out=[]; for(const u of (args.updates||[])) out.push(this._dispatch(member,'update_element',{id:u.id,...(u.patch||{})}).element); return {elements:out, detail:out.length+' elemen'}; }
+  if (op==='update_elements') { const out=[]; for(const u of (args.updates||[])) out.push(this._dispatch(member,'update_element',{...(u.patch||{}),id:u.id,elementId:u.id}).element); return {elements:out, detail:out.length+' elemen'}; }
   if (op==='delete_elements') { for(const id of (args.ids||[])) this._dispatch(member,'delete_element',{id}); return {detail:(args.ids||[]).length+' elemen dihapus'}; }
-  if (op==='delete_page') { D.pages=D.pages.filter(x=>x.id!==args.id); const ab=D.artboards.filter(a=>a.pageId===args.id).map(a=>a.id); D.artboards=D.artboards.filter(a=>a.pageId!==args.id); D.elements=D.elements.filter(e=>!ab.includes(e.artboardId)); this._activity(member,op,args.id,'Halaman dihapus'); return {detail:'halaman dihapus'}; }
-  if (op==='update_artboard') { const a=D.artboards.find(x=>x.id===args.id); if(!a) throw Error('Artboard tidak ditemukan'); Object.assign(a,args.patch||{}); this._cursor(member,op,a.x+a.w/2,a.y+40); this._activity(member,op,a.id,a.name); return {artboard:clone(a),detail:a.name}; }
-  if (op==='delete_artboard') { D.artboards=D.artboards.filter(a=>a.id!==args.id); D.elements=D.elements.filter(e=>e.artboardId!==args.id); this._activity(member,op,args.id,'Artboard dihapus'); return {detail:'artboard dihapus'}; }
+  if (op==='delete_page') { if(!D.pages.some(p=>p.id===args.id))throw Error('Page not found');this._checkLocks(member,D.elements.filter(e=>D.artboards.some(a=>a.id===e.artboardId&&a.pageId===args.id))); D.pages=D.pages.filter(x=>x.id!==args.id); const ab=D.artboards.filter(a=>a.pageId===args.id).map(a=>a.id); D.artboards=D.artboards.filter(a=>a.pageId!==args.id); D.elements=D.elements.filter(e=>!ab.includes(e.artboardId)); this._activity(member,op,args.id,'Halaman dihapus'); return {detail:'halaman dihapus'}; }
+  if (op==='update_artboard') { const a=this._artboard(args.id); this._checkLocks(member,D.elements.filter(e=>e.artboardId===a.id)); const p=args.patch||{}; for(const k of ['x','y','w','h'])if(p[k]!=null)a[k]=num(p[k],a[k],k==='w'||k==='h'?50:-100000,k==='w'||k==='h'?20000:100000);if(p.name!=null)a.name=str(p.name,200);if(p.bg!=null)a.bg=cssVal(p.bg);if(p.kind!=null)a.kind=str(p.kind,40); this._cursor(member,op,a.x+a.w/2,a.y+40,a.id); this._activity(member,op,a.id,a.name); return {artboard:clone(a),detail:a.name}; }
+  if (op==='delete_artboard') { this._artboard(args.id);this._checkLocks(member,D.elements.filter(e=>e.artboardId===args.id)); D.artboards=D.artboards.filter(a=>a.id!==args.id); D.elements=D.elements.filter(e=>e.artboardId!==args.id); this._activity(member,op,args.id,'Artboard dihapus'); return {detail:'artboard dihapus'}; }
   if (op==='add_asset') { const asset={id:(args.asset&&args.asset.id)||uid('asset'),...(args.asset||args),owner:member.name,at:now()}; D.assets.push(asset); this._activity(member,op,asset.id,asset.name||'Aset'); return {asset:clone(asset),detail:asset.name||'aset'}; }
   if (op==='set_token') { return this._dispatch(member,'create_design_token',{category:args.group||args.category,name:args.name,value:args.value}); }
-  if (op==='set_paused') { D.paused=D.paused||{}; D.paused[args.member||member.name]=!!args.paused; this._activity(member,op,args.member||member.name,args.paused?'Dijeda':'Dilanjutkan'); return {paused:D.paused,detail:(args.member||member.name)+(args.paused?' dijeda':' dilanjutkan')}; }
+  if (op==='set_paused') { D.paused=D.paused||{}; D.paused[args.member||member.name]=!!args.paused; if(args.paused&&args.takeover)for(const el of D.elements)if(el.lockedBy===args.member){el.lockedBy=null;el.lockExpiresAt=null;} this._activity(member,op,args.member||member.name,args.paused?'Dijeda':'Dilanjutkan'); return {paused:D.paused,detail:(args.member||member.name)+(args.paused?' dijeda':' dilanjutkan')}; }
   if (op==='replace_state') { const st=args.state||{}; for(const k of ['project','pages','artboards','elements','tokens','components','assets','paused']) if(st[k]!==undefined) D[k]=clone(st[k]); this._activity(member,op,null,'Undo/redo'); return {detail:'state dipulihkan'}; }
-  if (op==='reorder_element') { const i=D.elements.findIndex(e=>e.id===args.id); if(i<0) throw Error('Elemen tidak ditemukan'); const [el]=D.elements.splice(i,1); if(args.dir==='front'||args.dir==='forward') D.elements.push(el); else D.elements.unshift(el); this._activity(member,op,el.id,el.name); return {element:clone(el),detail:el.name}; }
+  if (op==='reorder_element') { const i=D.elements.findIndex(e=>e.id===args.id); if(i<0) throw Error('Elemen tidak ditemukan'); this._checkLocks(member,[D.elements[i]]); const [el]=D.elements.splice(i,1); if(args.dir==='front'||args.dir==='forward') D.elements.push(el); else D.elements.unshift(el); this._activity(member,op,el.id,el.name); return {element:clone(el),detail:el.name}; }
 
   switch (op) {
   case 'create_page': {
@@ -318,7 +318,7 @@ class DesignCanvas {
    };
    if (D.artboards.some(a => a.id === artboard.id)) throw Error('ID artboard sudah dipakai: ' + artboard.id);
    D.artboards.push(artboard);
-   this._cursor(member, op, artboard.x + artboard.w / 2, artboard.y + 40);
+   this._cursor(member, op, artboard.x + artboard.w / 2, artboard.y + 40,artboard.id);
    this._activity(member, op, artboard.id, artboard.name + ' (' + artboard.w + 'x' + artboard.h + ')');
    return {artboard:clone(artboard), detail:artboard.name};
   }
@@ -395,10 +395,10 @@ class DesignCanvas {
     el.tokenRefs = {...(el.tokenRefs || {}), ...tokenRefs};
    } else if (op === 'set_layout') {
     el.layout = {...(el.layout || {}), ...this._cleanLayout(args.layout || args)};
-    if (args.apply !== false && el.layout.direction && el.layout.direction !== 'none') this._reflow(el);
+    if (args.apply !== false && el.layout.direction && el.layout.direction !== 'none') {this._checkLocks(member,this._descendants(el.id));this._reflow(el);}
    } else {
     const patch = args.patch && typeof args.patch === 'object' ? {...args, ...args.patch} : args;
-    if (patch.name != null) el.name = str(patch.name, 200);
+    if(patch.rotation!=null)el.rotation=num(patch.rotation,el.rotation||0,-360,360); if (patch.name != null) el.name = str(patch.name, 200);
     if (patch.text != null) el.text = str(patch.text, 5000);
     if (patch.x != null) el.x = num(patch.x, el.x);
     if (patch.y != null) el.y = num(patch.y, el.y);
@@ -472,7 +472,7 @@ class DesignCanvas {
    this._checkLocks(member, els);
    const x = Math.min(...els.map(e => e.x)), y = Math.min(...els.map(e => e.y));
    const w = Math.max(...els.map(e => e.x + e.w)) - x, h = Math.max(...els.map(e => e.y + e.h)) - y;
-   const group = {id:uid('el'), artboardId:els[0].artboardId, parentId:els[0].parentId || null, type:'group',
+   const groupId=args.id&&/^[\w-]{1,80}$/.test(args.id)?args.id:uid('el');if(D.elements.some(e=>e.id===groupId))throw Error('Group ID already used'); const group = {id:groupId, artboardId:els[0].artboardId, parentId:els[0].parentId || null, type:'group',
     name:str(args.name, 200) || 'Grup', x, y, w, h, text:'', style:{}, layout:null,
     prototype:{target:null}, componentId:null, tokenRefs:{}, owner:member.name, updatedAt:now(), lockedBy:null, lockExpiresAt:null};
    D.elements.push(group);
@@ -483,7 +483,7 @@ class DesignCanvas {
    return {element:clone(group), group:clone(group), detail:group.name};
   }
   case 'ungroup_elements': {
-   const id = args.elementId || args.groupId || args.id || (Array.isArray(args.elementIds) && args.elementIds[0]);
+   if(Array.isArray(args.ids)){const freed=[];for(const id of args.ids)freed.push(...this._dispatch(member,'ungroup_elements',{id}).ungrouped);return {ungrouped:freed,detail:'Groups removed'};} const id = args.elementId || args.groupId || args.id || (Array.isArray(args.elementIds) && args.elementIds[0]);
    let group = D.elements.find(e => e.id === id);
    if (group && group.type !== 'group' && group.parentId) group = D.elements.find(e => e.id === group.parentId);
    if (!group || group.type !== 'group') throw Error('Grup tidak ditemukan: ' + id);
@@ -607,10 +607,10 @@ class DesignCanvas {
   const parts = ['<rect width="100%" height="100%" fill="' + escAttr(artboard.bg || '#ffffff') + '"/>'];
   for (const el of this._elsOf(artboard.id)) {
    if (el.type === 'group') continue;
-   const s = el.style || {};
+   const s = el.style || {}; if(el.rotation)parts.push('<g transform="rotate('+el.rotation+' '+(el.x+el.w/2)+' '+(el.y+el.h/2)+')">');
    let fill = s.fill || 'none';
    if (s.gradient) {
-    const colors = String(s.gradient).match(/#[0-9a-f]{3,8}/gi) || ['#2563eb', '#38bdf8'];
+    const colors = (typeof s.gradient==='object'?String(s.gradient.from)+' '+String(s.gradient.to):String(s.gradient)).match(/#[0-9a-f]{3,8}/gi) || ['#2563eb', '#38bdf8'];
     const gid = 'g-' + el.id.replace(/[^\w-]/g, '');
     defs.push('<linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
      colors.map((c, i) => '<stop offset="' + (colors.length === 1 ? 0 : i / (colors.length - 1)) + '" stop-color="' + c + '"/>').join('') + '</linearGradient>');
@@ -637,15 +637,16 @@ class DesignCanvas {
     if (el.text) parts.push('<text x="' + (el.x + el.w / 2) + '" y="' + (el.y + el.h / 2 + (s.fontSize || 16) / 3) + '" font-family="' + escAttr(s.fontFamily || 'sans-serif') +
      '" font-size="' + (s.fontSize || 16) + '" font-weight="' + (s.fontWeight || 400) + '" fill="' + escAttr(s.color || '#0f172a') + '" text-anchor="middle">' + esc(el.text) + '</text>');
    }
+   if(el.rotation)parts.push('</g>');
   }
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + artboard.w + '" height="' + artboard.h + '" viewBox="0 0 ' + artboard.w + ' ' + artboard.h + '">' +
    (defs.length ? '<defs>' + defs.join('') + '</defs>' : '') + parts.join('') + '</svg>';
  }
  _cssFor(el){
   const s = el.style || {}, d = ['position:absolute', 'left:' + el.x + 'px', 'top:' + el.y + 'px', 'width:' + el.w + 'px', 'height:' + el.h + 'px', 'box-sizing:border-box'];
-  if (s.gradient) d.push('background:' + s.gradient);
+  if (s.gradient) d.push('background:' + (typeof s.gradient==='object'?'linear-gradient('+s.gradient.angle+'deg,'+s.gradient.from+','+s.gradient.to+')':s.gradient));
   else if (s.fill && el.type !== 'text') d.push('background:' + s.fill);
-  if (s.color) d.push('color:' + s.color);
+  if(el.rotation)d.push('transform:rotate('+el.rotation+'deg)'); if (s.color) d.push('color:' + s.color);
   if (s.fontSize) d.push('font-size:' + s.fontSize + 'px');
   if (s.fontFamily) d.push('font-family:' + s.fontFamily);
   if (s.fontWeight) d.push('font-weight:' + s.fontWeight);
@@ -751,7 +752,7 @@ class DesignCanvas {
   }).join('\n');
   files['tailwind.html'] = '<!doctype html>\n<html lang="id">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>' +
    esc(D.project.name) + ' — Tailwind</title>\n<script src="https://cdn.tailwindcss.com"></script>\n</head>\n<body class="bg-slate-200">\n' + twSections + '\n</body>\n</html>\n';
-  files['tokens.json'] = JSON.stringify(D.tokens, null, 2) + '\n';
+  files['tokens.json'] = JSON.stringify(D.tokens, null, 2) + '\n'; files['design.synera.json']=JSON.stringify({version:2,document:this._snapshot()},null,2)+'\n';
   for (const a of boards) files['artboards/' + slug(a.name) + '-' + a.id.slice(-4) + '.svg'] = this._svg(a) + '\n';
 
   const format = str(args.format, 40).toLowerCase();
@@ -760,7 +761,7 @@ class DesignCanvas {
    const keep = {
     html:['index.html','styles.css','app.js'], css:['styles.css'], js:['app.js'], javascript:['app.js'],
     react:Object.keys(files).filter(f => f.endsWith('.tsx')), tsx:Object.keys(files).filter(f => f.endsWith('.tsx')),
-    tailwind:['tailwind.html'], tokens:['tokens.json'], json:['tokens.json'],
+    tailwind:['tailwind.html'], tokens:['tokens.json'], json:['tokens.json'],project:['design.synera.json'],
     svg:Object.keys(files).filter(f => f.endsWith('.svg')),
     png:Object.keys(files).filter(f => f.endsWith('.svg'))
    }[format];

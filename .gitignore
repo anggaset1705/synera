@@ -18,4 +18,6 @@ backups/
 **/WebView2/
 **/User Data/
 
-/src-tauri/runtime/bundled-skills/
+# Installer-only skill pack and private blueprint never enter the public repo
+src-tauri/runtime/bundled-skills/
+docs/blueprint-pengembangan.md

@@ -11,7 +11,7 @@
 'use strict';
 
 var PALETTE = ['#2563eb', '#7c3aed', '#d97706', '#ea580c', '#16a34a', '#db2777', '#0891b2', '#65a30d'];
-var KINDS = { desktop: [1440, 900], tablet: [834, 1112], mobile: [390, 844], custom: [800, 600] };
+var KINDS = { desktop:[1440,900], tablet:[834,1112], mobile:[390,844], poster:[1080,1350], story:[1080,1920], square:[1080,1080], slide:[1920,1080], custom:[800,600] };
 var SHADOWS = {
   none: 'none',
   sm: '0 1px 3px rgba(15,23,42,.18)',
@@ -22,7 +22,7 @@ var SHADOWS = {
 var L = {
   id: {
     studio: 'Design Studio', membersWorking: 'anggota bekerja barengan', saved: 'Tersimpan',
-    saving: 'Menyimpan…', saveErr: 'Belum tersimpan', localOnly: 'Gateway desain belum terhubung — perubahan hanya di layar ini',
+    saving: 'Menyimpan…', saveErr: 'Belum tersimpan', localOnly: 'Gateway desain belum terhubung — pengeditan dinonaktifkan',
     chat: 'Buka chat', undo: 'Urungkan (Ctrl+Z)', redo: 'Ulangi (Ctrl+Y)', prototype: 'Prototipe',
     project: 'Proyek', pages: 'Halaman', layers: 'Lapisan', artboards: 'Artboard',
     components: 'Komponen', assets: 'Aset', addPage: 'Halaman baru', noPages: 'Belum ada halaman',
@@ -118,7 +118,12 @@ var ICONS = {
   alignB: '<path d="M3 20h18M7 8h4v9H7zM14 11h4v6h-4z"/>',
   distH: '<path d="M4 4v16M20 4v16M8 8h3v8H8zM13 8h3v8h-3z"/>',
   distV: '<path d="M4 4h16M4 20h16M8 8h8v3H8zM8 13h8v3H8z"/>',
-  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
+  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  panelLeft:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  panelRight:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+  spark:'<path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',
+  export:'<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
+  chat:'<path d="M20 11a8 8 0 0 1-8 8H5l1.5-4A8 8 0 1 1 20 11z"/>'
 };
 function svgIcon(name) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
@@ -159,7 +164,7 @@ function colorVal(v, d) {
 function emptyState(ctx) {
   return {
     project: { name: (ctx && ctx.projectName) || 'SYNERA' },
-    pages: [], artboards: [], elements: [],
+    revision: 0, history: [], redoCount: 0, pages: [], artboards: [], elements: [],
     tokens: { colors: {}, typography: {}, spacing: {}, radius: {}, shadows: {}, breakpoints: {} },
     components: [], assets: [], activity: [], cursors: {}, paused: {}
   };
@@ -175,9 +180,9 @@ function tokenGroup(g) {
   return out;
 }
 function normalize(raw, ctx) {
-  var st = emptyState(ctx);
+  var st = emptyState(ctx); st.revision=0; st.history=[];st.redoCount=0;
   if (!raw || typeof raw !== 'object') return st;
-  st.project = raw.project || st.project;
+  st.project = raw.project || st.project; st.revision=Number(raw.revision)||0;st.history=Array.isArray(raw.history)?raw.history:[];st.redoCount=Number(raw.redoCount)||0;
   st.pages = Array.isArray(raw.pages) ? raw.pages : [];
   st.artboards = Array.isArray(raw.artboards) ? raw.artboards : [];
   st.elements = Array.isArray(raw.elements) ? raw.elements : [];
@@ -265,16 +270,16 @@ function mount(ctx) {
   S = {
     ctx: ctx, root: root, lang: ctx.uiLang === 'en' ? 'en' : 'id',
     state: emptyState(ctx), pageId: null, sel: {}, selArt: null,
-    tool: 'select', proto: false, view: { x: 40, y: 40, k: 0.6 },
+    tool: 'select', proto: false, view: { x: 40, y: 40, k: 0.6 }, revision:0,saveTail:Promise.resolve(),queueError:false,job:null,brief:'',jobSelection:{},rightTab:'design',layerQuery:'',editSelected:false,
     undo: [], redo: [], clip: [], pending: 0, saveErr: false, gatewayOk: null,
     pausedLocal: {}, drag: null, guides: [], marquee: null, drawBox: null,
-    exportResult: '', fitted: false, poll: null, space: false, openSecs: {}
+    exportResult: '', fitted: false, poll: null, space: false, openSecs: {}, panels:{left:true,right:true}, cursorNodes:new Map(), follow:true
   };
   root.setAttribute('data-mode', ctx.uiMode === 'dark' ? 'dark' : 'light');
   renderSkeleton();
   bindEvents();
   loadState(true);
-  S.poll = setInterval(pollTick, 1500);
+  S.poll = setInterval(pollTick, 650);
 }
 
 /* ---------- kerangka & render ---------- */
@@ -289,7 +294,7 @@ function renderSkeleton() {
     '<div class="ds-body">' +
       '<aside class="ds-left" data-region="left"></aside>' +
       '<main class="ds-stage" data-region="stage">' +
-        '<div class="ds-world" data-region="world"></div>' +
+        '<div class="ds-world" data-region="world"></div><div class="ds-world ds-cursor-world" data-region="cursors"></div>' +
         '<div class="ds-overlay" data-region="overlay"></div>' +
         '<div data-region="stage-ui"></div>' +
         '<nav class="ds-tools">' + tools.map(function (tl) {
@@ -308,13 +313,43 @@ function renderSkeleton() {
       '<aside class="ds-right" data-region="right"></aside>' +
     '</div>';
   S.el = {};
-  ['top', 'left', 'stage', 'world', 'overlay', 'stage-ui', 'hint', 'zoomval', 'minimap', 'file', 'right'].forEach(function (r) {
+  ['top', 'left', 'stage', 'world', 'cursors', 'overlay', 'stage-ui', 'hint', 'zoomval', 'minimap', 'file', 'right'].forEach(function (r) {
     S.el[r] = S.root.querySelector('[data-region="' + r + '"]');
   });
   renderAll();
 }
-function renderAll() { renderTop(); renderLeft(); renderCanvas(); renderRight(); }
+function renderAll() { renderChrome(); renderTop(); renderLeft(); renderCanvas(); renderRight(); }
+function renderChrome(){
+  S.root.dataset.left=S.panels.left?'open':'closed';
+  S.root.dataset.right=S.panels.right?'open':'closed';
+}
+function togglePanel(side){
+  if(side!=='left'&&side!=='right')return;
+  S.panels[side]=!S.panels[side];renderChrome();renderTop();renderCanvas();
+}
+function showInspector(tab){S.panels.right=true;S.rightTab=tab;renderChrome();renderTop();renderRight();renderCanvas();}
 function teamList() { return Array.isArray(S.ctx.team) ? S.ctx.team : []; }
+function studioText(id,en){return S.lang==='en'?en:id;}
+function jobWorker(name){return S.job?.workers?.find(w=>w.name===name)||null;}
+function jobStatus(s){return ({running:studioText('Berjalan','Running'),working:studioText('Bekerja','Working'),queued:studioText('Antrean','Queued'),planned:studioText('Rencana siap','Plan ready'),paused:studioText('Dijeda','Paused'),done:studioText('Selesai','Done'),blocked:studioText('Terhalang','Blocked'),stopping:studioText('Menghentikan','Stopping'),stopped:studioText('Dihentikan','Stopped')})[s]||studioText('Siap','Ready');}
+function agentPromptHtml(){
+ var team=teamList().filter(m=>m.connected),job=S.job,running=!!job?.running;
+ var names=team.map(function(m){return '<label class="ds-agent-choice"><input type="checkbox" data-job-member="'+esc(m.accountId||m.id)+'" '+(S.jobSelection[m.accountId||m.id]?'checked ':'')+(running?'disabled':'')+'><span class="ds-av" style="background:'+esc(memberColor(m.name))+'">'+esc(initials(m.name))+'</span><span class="ds-choice-label"><b>'+esc(m.name)+'</b><small>'+esc(m.role||m.service||'')+'</small></span></label>';}).join('');
+ var disabled=running||S.starting||!team.length||S.gatewayOk!==true||!!S.ctx.legacy;
+ var rows=job?.workers?.map(w=>'<div class="ds-job-worker"><span class="ds-dot" style="background:'+esc(memberColor(w.name))+'"></span><span class="ds-worker-info"><b>'+esc(w.name)+'</b><small>'+esc(w.detail||'')+'</small></span><span class="ds-worker-count">'+w.operations+'</span><span class="ds-worker-status">'+esc(jobStatus(w.status))+'</span></div>').join('')||'';
+ return '<section class="ds-agent-command"><div class="ds-kicker">'+studioText('DESIGN AGENTS','DESIGN AGENTS')+'</div><h3>'+studioText('Kerjakan bersama AI','Design with AI')+'</h3><p>'+studioText('Pilih anggota yang terhubung dan beri instruksi. Untuk tim, pilih satu Muse Master Orchestrator. Perubahan akan tersimpan sebagai elemen yang dapat diedit.','Choose connected agents and give a brief. For a team, select one Muse Master Orchestrator. Changes are saved as editable elements.')+'</p><textarea class="ds-in ds-brief" data-design-brief placeholder="'+esc(studioText('Contoh: buat dashboard kasir modern...','Example: design a modern POS dashboard...'))+'" maxlength="6000" '+(running?'disabled':'')+'>'+esc(S.brief)+'</textarea><div class="ds-job-options">'+(names||'<small>'+studioText('Tidak ada anggota terhubung di ruang ini.','No connected members in this room.')+'</small>')+'</div><label class="ds-check"><input type="checkbox" data-edit-selected '+(S.editSelected?'checked ':'')+(running||!S.selArt?'disabled':'')+'>'+studioText('Ubah artboard terpilih (1 agent)','Edit selected artboard (1 agent)')+'</label><div class="ds-btnrow"><button class="ds-btn ds-primary" data-ds-act="start-design" '+(disabled?'disabled':'')+'>'+studioText('Mulai desain','Start design')+'</button>'+(running?'<button class="ds-btn danger" data-ds-act="stop-design">'+studioText('Stop','Stop')+'</button>':'')+'</div></section>'+(job?'<section class="ds-job-card"><div class="ds-kicker">'+studioText('TUGAS DESAIN','DESIGN TASK')+' · '+esc(jobStatus(job.status))+'</div><p>'+esc(job.task)+'</p>'+rows+(job.error?'<p class="ds-error">'+esc(job.error)+'</p>':'')+'</section>':'');
+}
+async function startDesignJob(){
+ var session=S,a=api(),members=teamList().filter(m=>m.connected&&S.jobSelection[m.accountId||m.id]);
+ if(!S.brief.trim()||!members.length){notify(studioText('Isi brief dan pilih anggota.','Enter a brief and select agents.'));return;}
+ if(S.job?.running||S.starting||S.pending||S.gatewayOk!==true||typeof a.designStart!=='function')return;
+ if(S.editSelected&&(!S.selArt||members.length!==1)){notify(studioText('Pilih satu anggota dan satu artboard.','Select one agent and an artboard.'));return;}
+ S.starting=true;renderRight();
+ try{var r=await a.designStart({room:session.ctx.room||'global',task:session.brief,members:members.map(m=>({accountId:m.accountId||m.id,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service||m.provider,model:m.model,models:m.models,reasoning:m.reasoning})),artboardId:session.editSelected?session.selArt:null});if(S!==session)return;if(!r?.ok)notify(r?.error||studioText('Tugas ditolak','Task rejected'));else{S.job=r.job;S.rightTab='agents';S.follow=true;}}
+ catch(e){if(S===session)notify(String(e.message||e));}finally{if(S===session){S.starting=false;renderAll();}}
+}
+async function stopDesignJob(){var session=S;if(typeof api().designStop!=='function')return;try{var r=await api().designStop({room:session.ctx.room||'global'});if(S!==session)return;if(r?.ok){S.job=r.job;renderAll();}else notify(r?.error||'Stop failed');}catch(e){if(S===session)notify(String(e.message||e));}}
+function refresh(ctx){if(!S||!S.root.isConnected)return false;if(!S.ctx.legacy&&S.ctx.room!==ctx.room)return false;S.ctx=Object.assign({},S.ctx,S.ctx.legacy?{uiLang:ctx.uiLang,uiMode:ctx.uiMode}:ctx);var oldLang=S.lang;S.lang=ctx.uiLang==='en'?'en':'id';S.root.setAttribute('data-mode',ctx.uiMode==='dark'?'dark':'light');S.refreshing=true;if(oldLang!==S.lang){renderAll();S.root.querySelectorAll('[data-tool]').forEach(b=>{b.title=t('tools')[b.dataset.tool];b.setAttribute('aria-label',b.title);});}else{renderTop();renderRight();}S.refreshing=false;return true;}
 function isPaused(name) {
   if (S.pausedLocal[name] != null) return !!S.pausedLocal[name];
   return !!(S.state.paused && S.state.paused[name]);
@@ -330,7 +365,7 @@ function memberAction(name) {
   return acts.length ? acts[acts.length - 1].action : '';
 }
 function saveLabel() {
-  if (S.gatewayOk === false) return '<span class="ds-save err">' + esc(t('localOnly')) + '</span>';
+  if (S.gatewayOk !== true) return '<span class="ds-save err">' + esc(t('localOnly')) + '</span>';
   if (S.pending > 0) return '<span class="ds-save">' + esc(t('saving')) + '</span>';
   if (S.saveErr) return '<span class="ds-save err">' + esc(t('saveErr')) + '</span>';
   return '<span class="ds-save">' + esc(t('saved')) + '</span>';
@@ -342,26 +377,26 @@ function renderTop() {
   var tabs = pageArtboards().map(function (a) {
     return '<button type="button" class="ds-tab' + (S.selArt === a.id ? ' on' : '') + '" data-ds-act="tab-art" data-id="' + esc(a.id) + '" title="' + esc(a.name) + '">' + esc(a.name) + '</button>';
   }).join('');
-  S.el.top.innerHTML =
-    '<nav class="ds-tabs" aria-label="' + esc(projName) + '">' + tabs + '</nav>' +
-    '<div class="ds-topbtns">' + saveLabel() +
-      '<button type="button" class="ds-tbtn" data-ds-act="undo" title="' + esc(t('undo')) + '"' + (S.undo.length ? '' : ' disabled') + '>' + svgIcon('undo') + '</button>' +
-      '<button type="button" class="ds-tbtn" data-ds-act="redo" title="' + esc(t('redo')) + '"' + (S.redo.length ? '' : ' disabled') + '>' + svgIcon('redo') + '</button>' +
+  var rooms=(S.ctx.rooms||[]).slice();if(!rooms.some(r=>r.id==='global'))rooms.push({id:'global',name:studioText('Design Studio lama','Legacy design canvas')});var chooser='<select class="ds-room-select" data-design-room aria-label="'+esc(studioText('Ruang desain','Design room'))+'">'+rooms.map(r=>'<option value="'+esc(r.id)+'" '+(r.id===S.ctx.room?'selected':'')+'>'+esc(r.name||r.label||r.id)+'</option>').join('')+'</select>'; var active=S.job?.running?(S.job.workers||[]).filter(w=>w.status==='working').length:0; S.el.top.innerHTML =
+    '<div class="ds-doc-identity"><div><b>Design Studio</b>'+chooser+'</div></div><nav class="ds-tabs" aria-label="' + esc(projName) + '">' + tabs + '</nav>' +
+    '<div class="ds-topbtns"><button type="button" class="ds-tbtn ds-panel-toggle" data-ds-act="panel" data-side="left" aria-pressed="'+S.panels.left+'" title="'+esc(studioText('Panel dokumen','Document panel'))+'" aria-label="'+esc(studioText('Panel dokumen','Document panel'))+'">'+svgIcon('panelLeft')+'</button><button type="button" class="ds-tbtn ds-panel-toggle" data-ds-act="panel" data-side="right" aria-pressed="'+S.panels.right+'" title="'+esc(studioText('Panel properti','Inspector panel'))+'" aria-label="'+esc(studioText('Panel properti','Inspector panel'))+'">'+svgIcon('panelRight')+'</button>' + saveLabel() + '<button class="ds-tbtn ds-live" data-ds-act="right-tab" data-tab="agents"><i class="'+(active?'running':'')+'"></i>'+svgIcon('spark')+esc(active?active+' '+studioText('aktif','active'):S.job?.running?jobStatus(S.job.status):studioText('Agent','Agents'))+'</button>' +
+      '<button type="button" class="ds-tbtn" data-ds-act="undo" title="' + esc(t('undo')) + '"' + (S.state.history.length&&!S.pending&&!S.job?.running ? '' : ' disabled') + '>' + svgIcon('undo') + '</button>' +
+      '<button type="button" class="ds-tbtn" data-ds-act="redo" title="' + esc(t('redo')) + '"' + (S.state.redoCount&&!S.pending&&!S.job?.running ? '' : ' disabled') + '>' + svgIcon('redo') + '</button>' +
       '<button type="button" class="ds-tbtn' + (S.proto ? ' on' : '') + '" data-ds-act="proto" title="' + esc(t('prototype')) + '">' + svgIcon('play') + esc(t('prototype')) + '</button>' +
       '<div class="ds-avatars">' + team.map(function (m) {
         return '<span class="ds-av" style="background:' + esc(m.color || memberColor(m.name)) + '" title="' + esc(m.name) + (m.role ? ' · ' + esc(roleLabel(m.role)) : '') + '">' + esc(initials(m.name)) + '</span>';
       }).join('') + '</div>' +
-      '<button type="button" class="ds-chatbtn" data-ds-act="go-chat">' + esc(t('chat')) + '</button>' +
+      '<button type="button" class="ds-tbtn" data-ds-act="right-tab" data-tab="export">'+svgIcon('export')+esc(t('exportT'))+'</button><button type="button" class="ds-chatbtn" data-ds-act="go-chat">' + svgIcon('chat')+esc(t('chat')) + '</button>' +
     '</div>';
 }
 
 function kindBtns() {
-  return '<div class="ds-kindbtns">' + ['desktop', 'tablet', 'mobile'].map(function (k) {
-    return '<button type="button" class="ds-chip" data-ds-act="new-art" data-kind="' + k + '">' + svgIcon(k) + esc(t(k)) + ' ' + KINDS[k][0] + '×' + KINDS[k][1] + '</button>';
+  return '<div class="ds-kindbtns">' + ['desktop','mobile','tablet','poster','story','square','slide'].map(function (k) {
+    return '<button type="button" class="ds-chip" data-ds-act="new-art" data-kind="' + k + '">' + svgIcon(KINDS[k]&&['desktop','mobile','tablet'].includes(k)?k:'frame') + '<span class="ds-kind-label"><b>'+esc(({poster:'Poster',story:'Story',square:'Square',slide:'Slide'})[k]||t(k))+'</b><small>'+KINDS[k][0]+'×'+KINDS[k][1]+'</small></span></button>';
   }).join('') + '</div>';
 }
-function renderLeft() {
-  if (!S.el.left) return;
+function projNameForRoom(){return (S.state.project?.name||'SYNERA');} function renderLeft() {
+  if (!S.el.left) return; if(S.fromPoll&&document.activeElement?.hasAttribute('data-layer-search')&&S.el.left.contains(document.activeElement))return;
   var st = S.state;
   var pages = st.pages.map(function (p) {
     var n = st.artboards.filter(function (a) { return a.pageId === p.id; }).length;
@@ -382,8 +417,8 @@ function renderLeft() {
   if (selA) {
     var els = artElements(selA.id).slice().reverse();
     layers = els.map(function (el) {
-      var depth = el.parentId ? 1 : 0;
-      return '<button type="button" class="ds-row' + (S.sel[el.id] ? ' on' : '') + '" style="padding-left:' + (8 + depth * 16) + 'px" data-ds-act="layer" data-id="' + esc(el.id) + '">' +
+      var depth=0,p=el.parentId,visited={};while(p&&!visited[p]&&depth<8){visited[p]=true;depth++;p=elById(p)?.parentId;}
+      return '<button type="button" class="ds-row' + (S.sel[el.id] ? ' on' : '') + '" style="padding-left:' + (8 + depth * 16) + 'px" data-ds-act="layer" '+(S.layerQuery&&!String(el.name+' '+el.type).toLowerCase().includes(S.layerQuery.toLowerCase())?'hidden ':'')+'data-id="' + esc(el.id) + '">' +
         (el.owner ? '<span class="ds-dot" style="background:' + esc(memberColor(el.owner)) + '"></span>' : '') +
         '<span class="ell">' + esc(el.name) + '</span><small>' + esc(el.type) + '</small></button>';
     }).join('') || '<div class="ds-empty-note">—</div>';
@@ -402,13 +437,13 @@ function renderLeft() {
   }).join('') || '<div class="ds-empty-note">' + esc(t('noAssets')) + '</div>';
 
   S.el.left.innerHTML =
-    '<div class="ds-h">' + esc(t('project')) + '</div>' +
+    '<div class="ds-panel-heading"><b>'+studioText('Dokumen','Document')+'</b><small>'+esc(S.ctx.roomLabel||projNameForRoom())+'</small></div><div class="ds-h">' + esc(t('project')) + '</div>' +
     '<div class="ds-row"><span class="ell" title="' + esc(S.ctx.projectPath || '') + '">' + esc((st.project && st.project.name) || S.ctx.projectName || 'SYNERA') + '</span></div>' +
     '<details class="ds-sec"' + secAttr('pages', true) + '><summary>' + esc(t('pages')) +
       '<span class="ds-add" data-ds-act="new-page" title="' + esc(t('addPage')) + '">+</span></summary>' + pages + '</details>' +
     '<details class="ds-sec"' + secAttr('artboards', true) + '><summary>' + esc(t('artboards')) + '</summary>' + arts +
       '<div class="ds-h">' + esc(t('newArtboard')) + '</div>' + kindBtns() + '</details>' +
-    '<details class="ds-sec"' + secAttr('layers', true) + '><summary>' + esc(t('layers')) + '</summary>' + layers + '</details>' +
+    '<details class="ds-sec"' + secAttr('layers', true) + '><summary>' + esc(t('layers')) + '</summary><input class="ds-in ds-layer-search" data-layer-search placeholder="'+esc(studioText('Cari layer','Search layers'))+'" value="'+esc(S.layerQuery)+'">' + layers + '</details>' +
     '<details class="ds-sec"' + secAttr('components', true) + '><summary>' + esc(t('components')) + '</summary>' + comps + '</details>' +
     '<details class="ds-sec"' + secAttr('assets', true) + '><summary>' + esc(t('assets')) +
       '<span class="ds-add" data-ds-act="import" title="' + esc(t('importAsset')) + '">+</span></summary>' + assets +
@@ -418,9 +453,9 @@ function renderLeft() {
 /* ---------- kanvas ---------- */
 function elHtml(el) {
   var st = elStyle(el);
-  var css = 'left:' + el.x + 'px;top:' + el.y + 'px;width:' + Math.max(1, el.w) + 'px;height:' + Math.max(1, el.h) + 'px;';
+  var css = (el.rotation?'transform:rotate('+num(el.rotation)+'deg);':'')+'left:' + el.x + 'px;top:' + el.y + 'px;width:' + Math.max(1, el.w) + 'px;height:' + Math.max(1, el.h) + 'px;';
   css += 'opacity:' + (st.opacity != null ? clamp(num(st.opacity, 1), 0, 1) : 1) + ';';
-  css += 'border-radius:' + (el.type === 'ellipse' ? '50%' : num(st.radius, 0) + 'px') + ';';
+  css += 'border-radius:' + ((el.type === 'ellipse'||el.shape==='ellipse') ? '50%' : num(st.radius, 0) + 'px') + ';';
   if (el.type !== 'text' && el.type !== 'image' && el.type !== 'group') {
     css += 'background:' + (st.gradient ? gradientCss(st.gradient) : (st.fill || '#e5e7eb')) + ';';
   }
@@ -433,14 +468,14 @@ function elHtml(el) {
     if (!src) css += 'background:#e5e7eb;';
   } else if (el.type === 'text' || el.text) {
     css += 'color:' + (st.color || '#111827') + ';font-size:' + num(st.fontSize, 16) + 'px;' +
-      'font-family:' + esc(st.fontFamily || 'Inter,"Segoe UI",sans-serif') + ';' +
-      'font-weight:' + esc(st.fontWeight || 400) + ';line-height:1.3;';
+      'font-family:' + (st.fontFamily || 'Inter,"Segoe UI",sans-serif') + ';' +
+      'font-weight:' + (st.fontWeight || 400) + ';line-height:1.3;';
     if (el.type !== 'text' && (st.fill || st.gradient)) {
       css += 'display:flex;align-items:center;justify-content:center;text-align:center;padding:4px 10px;';
     }
     inner = '<span class="ds-el-text">' + esc(el.text || '') + '</span>';
   }
-  return '<div class="ds-el" data-el="' + esc(el.id) + '" style="' + css + '">' + inner + '</div>';
+  return '<div class="ds-el" data-el="' + esc(el.id) + '" style="' + esc(css) + '">' + inner + '</div>';
 }
 function renderCanvas() {
   if (!S.el.world) return;
@@ -454,33 +489,42 @@ function renderCanvas() {
     return label + '<section class="ds-art" data-art="' + esc(a.id) + '" style="left:' + a.x + 'px;top:' + a.y +
       'px;width:' + a.w + 'px;height:' + a.h + 'px;background:' + esc(a.bg || '#ffffff') + '">' + els + '</section>';
   }).join('');
-  /* kursor anggota hidup */
-  Object.keys(S.state.cursors).forEach(function (name) {
-    var c = S.state.cursors[name];
-    if (!c || c.x == null || c.y == null || !freshAt(c.at)) return;
-    var col = c.color || memberColor(name);
-    html += '<div class="ds-cursor" style="left:' + num(c.x) + 'px;top:' + num(c.y) + 'px;font-size:' + (11 * inv) + 'px">' +
-      '<svg width="' + (16 * inv) + '" height="' + (16 * inv) + '" viewBox="0 0 24 24" fill="' + esc(col) + '"><path d="M5 3l14 8-7.5 1.6L9 20z"/></svg>' +
-      '<span class="tag" style="background:' + esc(col) + '">' + esc(name) + (c.action ? ' · ' + esc(c.action) : '') + '</span></div>';
-  });
   S.el.world.innerHTML = html;
+  var seen=new Set();
+  Object.keys(S.state.cursors).forEach(function(name){
+    var c=S.state.cursors[name],worker=jobWorker(name);
+    if(!c||name==='user'||c.x==null||c.y==null||!freshAt(c.at)||!c.artboardId||!arts.some(a=>a.id===c.artboardId)||isPaused(name)||['get_canvas_state','inspect_element','capture_artboard','export_design'].includes(c.op)||(worker&&(!S.job?.running||worker.status!=='working')))return;
+    seen.add(name);
+    var node=S.cursorNodes.get(name);
+    if(!node){node=document.createElement('div');node.className='ds-cursor';node.dataset.member=name;node.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-7.5 1.6L9 20z"/></svg><span class="tag"></span>';S.el.cursors.appendChild(node);S.cursorNodes.set(name,node);}
+    var col=isColor(c.color)?c.color:memberColor(name);
+    node.style.left=num(c.x)+'px';node.style.top=num(c.y)+'px';node.style.fontSize=(11*inv)+'px';
+    var svg=node.querySelector('svg');svg.style.width=(16*inv)+'px';svg.style.height=(16*inv)+'px';svg.style.fill=col;
+    var tag=node.querySelector('.tag');tag.style.background='#23352b';tag.style.borderLeft=(3*inv)+'px solid '+col;tag.style.fontSize=(11*inv)+'px';tag.textContent=name+(c.action?' · '+c.action:'');tag.style.marginLeft=(11*inv)+'px';tag.style.padding=(3*inv)+'px '+(6*inv)+'px';tag.style.maxWidth=(220*inv)+'px';
+  });
+  S.cursorNodes.forEach((node,name)=>{if(!seen.has(name)){node.remove();S.cursorNodes.delete(name);}});
   renderOverlay();
   renderStageUi(arts);
   applyView();
 }
+function disengageFollow(){if(S.job?.running&&S.follow){S.follow=false;renderStageUi(pageArtboards());}}
 function renderStageUi(arts) {
   var ui = '';
   if (S.gatewayOk === false) ui += '<div class="ds-banner">' + esc(t('localOnly')) + '</div>';
   if (!arts.length) {
-    ui += '<div class="ds-empty"><div class="ds-empty-card"><h3>' + esc(t('emptyTitle')) + '</h3><p>' +
-      esc(t('emptyBody')) + '</p>' + kindBtns() + '</div></div>';
+    ui += '<div class="ds-empty"><div class="ds-empty-card"><div class="ds-empty-symbol">'+svgIcon('frame')+'</div><h3>' + esc(t('emptyTitle')) + '</h3><p>' +
+      esc(t('emptyBody')) + '</p><div class="ds-empty-actions"><button class="ds-btn ds-primary" data-ds-act="right-tab" data-tab="agents">'+svgIcon('spark')+esc(studioText('Desain dengan AI','Design with AI'))+'</button></div><div class="ds-empty-divider">'+esc(studioText('Atau mulai sendiri','Or start with an artboard'))+'</div>' + kindBtns() + '</div></div>';
   }
-  S.el['stage-ui'].innerHTML = ui;
+  if(S.job?.running){
+ var workers=S.job.workers||[],done=workers.filter(w=>w.status==='done').length;
+ ui+='<div class="ds-stage-status" role="status"><span class="ds-live-dot"></span><span><b>'+esc(jobStatus(S.job.status))+'</b><small>'+esc(studioText('Agen selesai','Agents done'))+' '+done+'/'+workers.length+'</small></span><button type="button" class="ds-btn" data-ds-act="right-tab" data-tab="agents">'+esc(studioText('Lihat tugas','View task'))+'</button><button type="button" class="ds-btn ds-follow" data-ds-act="follow" aria-pressed="'+S.follow+'">'+esc(studioText('Ikuti agen','Follow agents'))+'</button><button type="button" class="ds-btn danger" data-ds-act="stop-design">'+esc(studioText('Stop','Stop'))+'</button></div>';
+}
+ S.el['stage-ui'].innerHTML = ui;
   S.el.hint.textContent = S.proto ? t('protoHint') : t('hint');
   S.root.querySelectorAll('.ds-tools button').forEach(function (b) {
-    b.classList.toggle('on', b.getAttribute('data-tool') === S.tool);
+    var chosen=b.getAttribute('data-tool')===S.tool;b.classList.toggle('on',chosen);b.setAttribute('aria-pressed',String(chosen));
   });
-  S.el.stage.className = 'ds-stage' + ((S.tool === 'hand' || S.space) ? ' hand' : '') +
+  S.el.stage.className = 'ds-stage' + (!arts.length?' ds-no-art':'') + ((S.tool === 'hand' || S.space) ? ' hand' : '') +
     (['frame', 'rect', 'ellipse', 'line', 'text'].indexOf(S.tool) >= 0 ? ' draw' : '');
 }
 function renderOverlay() {
@@ -537,7 +581,7 @@ function applyView() {
   if (!S.el.world) return;
   var v = S.view;
   S.el.world.style.transform = 'translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.k + ')';
-  S.el.overlay.style.transform = S.el.world.style.transform;
+  S.el.overlay.style.transform = S.el.world.style.transform; S.el.cursors.style.transform=S.el.world.style.transform;
   S.el.stage.style.backgroundSize = (22 * v.k) + 'px ' + (22 * v.k) + 'px';
   S.el.stage.style.backgroundPosition = v.x + 'px ' + v.y + 'px';
   S.el.zoomval.textContent = Math.round(v.k * 100) + '%';
@@ -570,7 +614,7 @@ function drawMinimap() {
   var W = cv.width, H = cv.height;
   var dark = S.root.getAttribute('data-mode') === 'dark';
   ctx2.clearRect(0, 0, W, H);
-  ctx2.fillStyle = dark ? '#242424' : '#eef0f4';
+  ctx2.fillStyle = dark ? '#202822' : '#eef2ee';
   ctx2.fillRect(0, 0, W, H);
   var arts = pageArtboards();
   if (!arts.length) return;
@@ -582,7 +626,7 @@ function drawMinimap() {
   S.mini = { x0: x0, y0: y0, k: k };
   arts.forEach(function (a) {
     ctx2.fillStyle = a.bg || '#fff';
-    ctx2.strokeStyle = S.selArt === a.id ? '#3b82f6' : (dark ? '#555' : '#c3c9d6');
+    ctx2.strokeStyle = S.selArt === a.id ? (dark?'#a5d4b5':'#386451') : (dark ? '#607368' : '#b8c3ba');
     ctx2.lineWidth = S.selArt === a.id ? 2 : 1;
     ctx2.fillRect((a.x - x0) * k, (a.y - y0) * k, a.w * k, a.h * k);
     ctx2.strokeRect((a.x - x0) * k, (a.y - y0) * k, a.w * k, a.h * k);
@@ -604,24 +648,25 @@ function colorField(label, prop, val) {
     '<input class="ds-in" type="text" data-prop="' + prop + '" value="' + esc(val || '') + '" spellcheck="false"></div></div>';
 }
 function renderRight() {
-  if (!S.el.right) return;
-  var active = document.activeElement;
-  if (S.fromPoll && active && S.el.right.contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) return;
-  var sel = selEls();
-  var art = artById(S.selArt);
-  var html = '<details class="ds-sec"' + secAttr('properties', true) + '><summary>' + esc(t('properties')) + '</summary>';
-  if (sel.length === 1) html += elProps(sel[0]);
-  else if (sel.length > 1) html += multiProps(sel);
-  else if (art) html += artProps(art);
-  else html += '<div class="ds-empty-note">' + esc(t('selectSomething')) + '</div>';
-  html += '</details>';
-  html += tokensHtml();
-  html += agentsHtml();
-  html += activityHtml();
-  html += exportHtml();
-  S.el.right.innerHTML = html;
-}
-function alignBtns() {
+  if(!S.el.right)return;
+  var active=document.activeElement;if((S.fromPoll||S.refreshing)&&active&&S.el.right.contains(active)&&/INPUT|TEXTAREA|SELECT/.test(active.tagName))return;
+  var tabs=[['design',studioText('Desain','Design')],['prototype',studioText('Prototipe','Prototype')],['agents',studioText('Agen','Agents')],['export',studioText('Ekspor','Export')]];
+  var html='<nav class="ds-inspector-tabs">'+tabs.map(x=>'<button type="button" data-ds-act="right-tab" data-tab="'+x[0]+'" class="'+(S.rightTab===x[0]?'on':'')+'">'+esc(x[1])+'</button>').join('')+'</nav><div class="ds-inspector-content">';
+  var sel=selEls(),art=artById(S.selArt);
+  if(S.rightTab==='agents')html+=agentPromptHtml()+agentsHtml()+activityHtml();
+  else if(S.rightTab==='export')html+=exportHtml()+'<div class="ds-export-note">'+studioText('Ekspor proyek menyimpan dokumen editable dalam format SYNERA JSON.','Project export saves editable SYNERA JSON.')+'</div>';
+  else if(S.rightTab==='prototype'){
+    html+='<div class="ds-panel-heading"><b>'+studioText('Prototype interaktif','Interactive prototype')+'</b><small>'+studioText('Hubungkan elemen ke artboard tujuan.','Link elements to a destination artboard.')+'</small></div>';
+    if(sel.length===1)html+='<div class="ds-field"><label>'+esc(sel[0].name)+'</label><select class="ds-in" data-prop="prototype.target"><option value="">'+esc(t('noTarget'))+'</option>'+S.state.artboards.map(a=>'<option value="'+esc(a.id)+'" '+(sel[0].prototype?.target===a.id?'selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select></div>';
+    else html+='<p class="ds-empty-note">'+esc(t('selectSomething'))+'</p>';
+    html+='<button class="ds-btn ds-primary" data-ds-act="proto">'+(S.proto?studioText('Keluar preview','Exit preview'):studioText('Jalankan preview','Run preview'))+'</button>';
+  }else{
+    html+='<details class="ds-sec"'+secAttr('properties',true)+'><summary>'+esc(t('properties'))+'</summary>';
+    if(sel.length===1)html+=elProps(sel[0]);else if(sel.length>1)html+=multiProps(sel);else if(art)html+=artProps(art);else html+='<div class="ds-empty-note">'+esc(t('selectSomething'))+'</div>';
+    html+='</details>'+tokensHtml();
+  }
+  S.el.right.innerHTML=html+'</div>';
+}function alignBtns() {
   var defs = [['left', 'alignL'], ['center', 'alignC'], ['right', 'alignR'], ['top', 'alignT'],
     ['middle', 'alignM'], ['bottom', 'alignB'], ['distH', 'distH'], ['distV', 'distV']];
   return '<div class="ds-field"><label>' + esc(t('alignment')) + '</label><div class="ds-align">' +
@@ -639,7 +684,7 @@ function elProps(el) {
     (el.owner ? ' · ' + esc(t('owner')) + ' ' + esc(el.owner) : '') + '</label>' +
     '<input class="ds-in" type="text" data-prop="name" value="' + esc(el.name) + '"></div>';
   h += '<div class="ds-field"><label>' + esc(t('position')) + '</label><div class="ds-grid4">' +
-    numField('X', 'x', el.x) + numField('Y', 'y', el.y) + numField('W', 'w', el.w) + numField('H', 'h', el.h) + '</div></div>';
+    numField('X', 'x', el.x) + numField('Y', 'y', el.y) + numField('W', 'w', el.w) + numField('H', 'h', el.h) + numField('Deg','rotation',el.rotation||0) + '</div></div>';
   h += alignBtns();
   if (el.type === 'text' || el.text != null) {
     h += '<div class="ds-field"><label>' + esc(t('text')) + '</label>' +
@@ -753,7 +798,7 @@ function agentsHtml() {
   team.forEach(function (m) {
     var paused = isPaused(m.name);
     var action = memberAction(m.name);
-    var working = !!action || m.status === 'Bekerja';
+    var worker=jobWorker(m.name);var working=!!(S.job?.running&&worker?.status==='working');
     var status = paused ? t('paused') : (working ? t('working') : t('idle'));
     var cls = paused ? 'wait' : (working ? '' : 'wait');
     h += '<div class="ds-agent"><span class="ds-av" style="background:' + esc(m.color || memberColor(m.name)) + '">' + esc(initials(m.name)) + '</span>' +
@@ -787,7 +832,7 @@ function activityHtml() {
   return h + '</details>';
 }
 function exportHtml() {
-  var fmts = [['html', 'HTML/CSS'], ['react', 'React'], ['tailwind', 'Tailwind'], ['svg', 'SVG'], ['png', 'PNG'], ['tokens', 'Tokens JSON']];
+  var fmts = [['project','SYNERA JSON'],['html','HTML/CSS'],['react','React'],['tailwind','Tailwind'],['svg','SVG'],['png','PNG'],['jpg','JPG'],['pdf','PDF (raster)'],['tokens','Tokens JSON']];
   return '<details class="ds-sec"' + secAttr('export', true) + '><summary>' + esc(t('exportT')) + '</summary><div class="ds-btnrow">' +
     fmts.map(function (f) {
       return '<button type="button" class="ds-btn" data-ds-act="export" data-format="' + f[0] + '">' + f[1] + '</button>';
@@ -800,48 +845,48 @@ function notify(msg) { if (typeof S.ctx.notify === 'function') S.ctx.notify(msg)
 function api() { return S.ctx.api || {}; }
 function adoptState(raw, force) {
   var next = normalize(raw, S.ctx);
-  var changed = JSON.stringify(designSlice(next)) !== JSON.stringify(designSlice(S.state)) ||
+  if(next.revision<S.revision)return false; S.revision=next.revision; var changed = next.revision!==S.state.revision||next.redoCount!==S.state.redoCount||JSON.stringify(designSlice(next)) !== JSON.stringify(designSlice(S.state)) ||
     JSON.stringify(next.cursors) !== JSON.stringify(S.state.cursors) ||
     JSON.stringify(next.activity) !== JSON.stringify(S.state.activity);
   if (!changed && !force) return false;
-  S.state = next;
+  var previousBoards=new Set(pageArtboards().map(a=>a.id));S.state = next;
   if (!S.pageId || !next.pages.some(function (p) { return p.id === S.pageId; })) {
     S.pageId = next.pages.length ? next.pages[0].id : null;
   }
   if (S.selArt && !artById(S.selArt)) S.selArt = null;
   Object.keys(S.sel).forEach(function (id) { if (!elById(id)) delete S.sel[id]; });
-  if (!S.fitted && pageArtboards().length) { S.fitted = true; fitView(); }
+  if ((!S.fitted||S.follow&&S.job?.running&&pageArtboards().some(a=>!previousBoards.has(a.id))) && pageArtboards().length) { S.fitted = true; fitView(); }
   renderAll();
   return true;
 }
 function loadState(first) {
   var a = api();
   if (typeof a.designState !== 'function') { S.gatewayOk = false; renderAll(); return; }
-  Promise.resolve(a.designState()).then(function (r) {
-    if (r && r.ok && r.state) { S.gatewayOk = true; adoptState(r.state, first); renderTop(); }
+  var session=S; session.polling=true; Promise.resolve(a.designState(S.ctx.room || "global")).then(function (r) { if(S!==session||!session.root.isConnected)return;
+    if (r && r.ok && r.state) { S.gatewayOk = true; S.job=r.job||null; adoptState(r.state, first); renderTop(); }
     else { S.gatewayOk = false; renderAll(); }
-  }).catch(function () { S.gatewayOk = false; renderAll(); });
+  }).catch(function () { if(S!==session||!session.root.isConnected)return;S.gatewayOk = false; renderAll(); }).finally(function(){session.polling=false;});
 }
 function pollTick() {
   if (!S || !S.root.isConnected) { if (S && S.poll) clearInterval(S.poll); return; }
-  if (document.hidden) return;
+  if (document.hidden || S.polling) return;
   var a = api();
   if (typeof a.designState !== 'function') return;
-  Promise.resolve(a.designState()).then(function (r) {
+  var session=S; session.polling=true; Promise.resolve(a.designState(S.ctx.room || "global")).then(function (r) { if(S!==session||!session.root.isConnected)return;
     if (!S || !S.root.isConnected || !r || !r.ok || !r.state) return;
     S.gatewayOk = true;
-    S.fromPoll = true;
+    var jobChanged=JSON.stringify(S.job)!==JSON.stringify(r.job||null);S.job=r.job||null; S.fromPoll = true;
     if (S.drag || S.pending > 0) {
       /* jangan timpa garapan lokal yang sedang berjalan; kursor+aktivitas tetap hidup */
       var next = normalize(r.state, S.ctx);
       S.state.cursors = next.cursors;
       S.state.activity = next.activity;
       S.state.paused = next.paused;
-      renderCanvas(); renderRight();
+      renderRight();
       S.fromPoll = false;
       return;
     }
-    if (!adoptState(r.state, false)) {
+    if (!adoptState(r.state, false)) {if(jobChanged){renderTop();renderRight();renderCanvas();}
       /* status/kursor yang baru kedaluwarsa harus hilang walau state tak berubah */
       var sig = teamList().map(function (m) { return m.name + ':' + memberAction(m.name) + ':' + (m.status || ''); }).join('|');
       if (sig !== S.statusSig) { S.statusSig = sig; renderCanvas(); renderRight(); }
@@ -849,58 +894,45 @@ function pollTick() {
       S.statusSig = teamList().map(function (m) { return m.name + ':' + memberAction(m.name) + ':' + (m.status || ''); }).join('|');
     }
     S.fromPoll = false;
-  }).catch(function () { /* polling berikutnya mencoba lagi */ });
+  }).catch(function () { /* polling berikutnya mencoba lagi */ }).finally(function(){session.polling=false;});
 }
 /* Kirim operasi ke gateway. State lokal sudah diubah duluan (optimistis);
    jawaban gateway diadopsi bila tidak ada garapan lokal yang lebih baru. */
 function apply(op, args) {
-  var a = api();
-  if (typeof a.designApply !== 'function') { S.gatewayOk = false; renderTop(); renderCanvas(); return Promise.resolve(null); }
-  S.pending++; renderTop();
-  return Promise.resolve(a.designApply({ member: 'user', op: op, args: args || {} })).then(function (r) {
-    S.pending--;
-    if (r && r.ok) {
-      S.gatewayOk = true; S.saveErr = false;
-      if (r.state && S.pending === 0 && !S.drag) adoptState(r.state, false);
-    } else {
-      S.saveErr = true;
-      notify(t('saveErr') + (r && r.error ? ': ' + r.error : ''));
+  var a=api(),session=S,room=session.ctx.room||'global',payload=clone(args||{});
+  if(typeof a.designApply!=='function'||session.gatewayOk!==true){session.gatewayOk=false;session.saveErr=true;renderTop();notify(t('localOnly'));return Promise.resolve(null);}
+  if(session.pending===0)session.queueError=false;
+  session.pending++;renderTop();
+  var result=session.saveTail.then(async function(){
+    if(session.queueError)return {ok:false,skipped:true,error:'Previous design edit was rejected'};
+    try{
+      var r=await a.designApply({room:room,op:op,args:payload,expectedRevision:session.revision});
+      if(!r||!r.ok){session.queueError=true;return r||{ok:false,error:'No save response'};}
+      if(r.state)session.revision=Number(r.state.revision)||0;
+      return r;
+    }catch(err){session.queueError=true;return {ok:false,error:String(err.message||err)};}
+  });
+  session.saveTail=result.then(function(){});
+  return result.then(async function(r){
+    session.pending--;
+    if(S!==session||!session.root.isConnected)return r;
+    if(r.ok){session.gatewayOk=true;session.saveErr=false;if(r.job)session.job=r.job;}
+    else{session.saveErr=true;if(!r.skipped)notify(t('saveErr')+': '+(r.error||'Conflict'));}
+    if(session.pending===0&&!session.drag){
+      // Re-read on a conflict; never silently leave rejected optimistic objects.
+      var actual=r.state&&r.ok?{ok:true,state:r.state,job:r.job}:await a.designState(room).catch(function(){return null;});
+      if(S!==session||!session.root.isConnected)return r;
+      if(session.pending===0&&!session.drag&&actual&&actual.ok&&actual.state){session.job=actual.job||session.job;adoptState(actual.state,true);}
     }
-    renderTop();
-    return r;
-  }).catch(function (err) {
-    S.pending--; S.saveErr = true;
-    notify(t('saveErr') + (err && err.message ? ': ' + err.message : ''));
-    renderTop();
-    return null;
+    renderTop();return r;
   });
 }
 function pushUndo() {
-  S.undo.push(designSlice(S.state));
-  if (S.undo.length > 60) S.undo.shift();
-  S.redo = [];
+  // History is persisted and controlled by the gateway, not stale UI snapshots.
+  S.undo.push(S.state.revision);if(S.undo.length>60)S.undo.shift();
 }
-function restoreSlice(slice) {
-  var keep = { cursors: S.state.cursors, activity: S.state.activity, paused: S.state.paused };
-  S.state = normalize(Object.assign(clone(slice), keep), S.ctx);
-  if (!S.state.pages.some(function (p) { return p.id === S.pageId; })) {
-    S.pageId = S.state.pages.length ? S.state.pages[0].id : null;
-  }
-  S.sel = {}; if (S.selArt && !artById(S.selArt)) S.selArt = null;
-  renderAll();
-  apply('replace_state', { state: designSlice(S.state) });
-}
-function doUndo() {
-  if (!S.undo.length) return;
-  S.redo.push(designSlice(S.state));
-  restoreSlice(S.undo.pop());
-}
-function doRedo() {
-  if (!S.redo.length) return;
-  S.undo.push(designSlice(S.state));
-  restoreSlice(S.redo.pop());
-}
-
+function doUndo() { if(S.pending||S.job?.running||!S.state.history.length)return;apply('undo',{}); }
+function doRedo() { if(S.pending||S.job?.running||!S.state.redoCount)return;apply('redo',{}); }
 /* ---------- mutasi desain ---------- */
 function ensurePage() {
   if (S.pageId && S.state.pages.some(function (p) { return p.id === S.pageId; })) return S.pageId;
@@ -939,7 +971,7 @@ function createArtboard(kind, at) {
   ensurePage();
   var size = KINDS[kind] || KINDS.custom;
   var pos = at || nextArtPos(size[0]);
-  var names = { desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile', custom: 'Frame' };
+  var names = {desktop:'Desktop',tablet:'Tablet',mobile:'Mobile',poster:'Poster',story:'Story',square:'Social',slide:'Slide',custom:'Frame'};
   var n = pageArtboards().filter(function (a) { return a.kind === kind; }).length + 1;
   var a = { id: uid('art'), pageId: S.pageId, name: names[kind] + ' ' + n, kind: kind,
     x: snap8(pos.x), y: snap8(pos.y), w: size[0], h: size[1], bg: '#ffffff', owner: 'user' };
@@ -1198,7 +1230,7 @@ function insertAsset(id, at) {
 function setPaused(member, paused, takeover) {
   S.pausedLocal[member] = paused;
   renderRight();
-  apply('set_paused', { member: member, paused: paused }).then(function (r) {
+  apply('set_paused', { member: member, paused: paused, takeover:!!takeover }).then(function (r) {
     if (r && r.ok) {
       notify(member + ' ' + (takeover ? t('takeoverMsg') : (paused ? t('pausedMsg') : t('resumedMsg'))));
     } else {
@@ -1252,20 +1284,20 @@ function onClick(ev) {
   var act = btn.getAttribute('data-ds-act');
   var id = btn.getAttribute('data-id');
   ev.stopPropagation();
-  if (act === 'tool') { S.tool = btn.getAttribute('data-tool'); if (S.tool === 'image') S.el.file.click(); renderStageUi(pageArtboards()); }
+  if(act==='follow'){S.follow=!S.follow;if(S.follow)fitView();else renderStageUi(pageArtboards());return;}if(act==='panel'){togglePanel(btn.getAttribute('data-side'));return;}if(act==='right-tab'){showInspector(btn.getAttribute('data-tab'));return;}if(act==='start-design'){startDesignJob();return;}if(act==='stop-design'){stopDesignJob();return;} if(S.gatewayOk!==true&&!['go-chat','fit','zoom-in','zoom-out','page','tab-art','layer'].includes(act)){notify(t('localOnly'));return;} if (act === 'tool') { S.tool = btn.getAttribute('data-tool'); if (S.tool === 'image') S.el.file.click(); renderStageUi(pageArtboards()); }
   else if (act === 'go-chat') { if (typeof S.ctx.goChat === 'function') S.ctx.goChat(); }
   else if (act === 'undo') doUndo();
   else if (act === 'redo') doRedo();
   else if (act === 'proto') { S.proto = !S.proto; renderAll(); }
-  else if (act === 'zoom-in') zoomBy(1.2);
-  else if (act === 'zoom-out') zoomBy(1 / 1.2);
+  else if (act === 'zoom-in') {disengageFollow();zoomBy(1.2);}
+  else if (act === 'zoom-out') {disengageFollow();zoomBy(1 / 1.2);}
   else if (act === 'fit') fitView();
-  else if (act === 'fit-art') centerArt(artById(S.selArt));
+  else if (act === 'fit-art') {disengageFollow();centerArt(artById(S.selArt));}
   else if (act === 'page') { S.pageId = id; S.sel = {}; S.selArt = null; renderAll(); fitView(); }
   else if (act === 'new-page') createPage();
   else if (act === 'del-page') deletePage(id);
   else if (act === 'new-art') createArtboard(btn.getAttribute('data-kind'));
-  else if (act === 'tab-art') {
+  else if (act === 'tab-art') {disengageFollow();
     var a = artById(id);
     if (a) { S.pageId = a.pageId; S.selArt = a.id; S.sel = {}; renderAll(); centerArt(a); }
   }
@@ -1320,7 +1352,16 @@ function setPath(obj, path, val) {
   cur[parts[parts.length - 1]] = val;
 }
 function onChange(ev) {
-  var inp = ev.target;
+  var inp=ev.target;
+  if(inp.hasAttribute?.('data-design-room')){
+    if(S.pending||S.drag){notify(studioText('Selesaikan penyimpanan terlebih dahulu.','Wait for edits to save first.'));renderTop();return;}
+    var key=inp.value;if(key===S.ctx.room)return;
+    if(key==='global'&&!(S.ctx.rooms||[]).some(r=>r.id==='global')){mount({...S.ctx,room:'global',roomLabel:studioText('Desain lama','Legacy design'),legacy:true,team:[]});return;}
+    if(typeof S.ctx.chooseRoom==='function')S.ctx.chooseRoom(key);return;
+  }
+  if(inp.hasAttribute?.('data-job-member')){S.jobSelection[inp.getAttribute('data-job-member')]=inp.checked;return;}
+  if(inp.hasAttribute?.('data-edit-selected')){S.editSelected=inp.checked;return;}
+  if(S.gatewayOk!==true)return;
   if (inp.hasAttribute && inp.hasAttribute('data-token')) {
     var parts = inp.getAttribute('data-token').split('|');
     pushUndo();
@@ -1361,7 +1402,7 @@ function onChange(ev) {
       var dx = el.x - old.x, dy = el.y - old.y;
       S.state.elements.forEach(function (c) { if (c.parentId === el.id) { c.x += dx; c.y += dy; } });
     }
-  } else if (prop === 'name' || prop === 'text') {
+  } else if (prop === 'rotation') {el.rotation=clamp(num(inp.value),-360,360);} else if (prop === 'name' || prop === 'text') {
     el[prop] = inp.value;
   } else if (prop === 'prototype.target') {
     el.prototype = el.prototype || {};
@@ -1378,7 +1419,12 @@ function onChange(ev) {
   updateElements(updates);
 }
 function onInput(ev) {
-  var inp = ev.target;
+  var inp=ev.target;
+  if(inp.hasAttribute?.('data-design-brief')){S.brief=inp.value;return;}
+  if(inp.hasAttribute?.('data-layer-search')){
+    S.layerQuery=inp.value;S.el.left.querySelectorAll('[data-ds-act="layer"]').forEach(b=>{b.hidden=!!S.layerQuery&&!b.textContent.toLowerCase().includes(S.layerQuery.toLowerCase());});return;
+  }
+  if(S.gatewayOk!==true)return;
   if (!inp.hasAttribute) return;
   /* warna & opasitas: pratinjau hidup tanpa menggambar ulang panel kanan */
   if (inp.type === 'color' && inp.hasAttribute('data-prop')) {
@@ -1392,12 +1438,12 @@ function onInput(ev) {
     if (s2.length === 1) { s2[0].style.opacity = clamp(num(inp.value, 100) / 100, 0, 1); renderCanvas(); }
   }
 }
-function onFile(ev) {
+function onFile(ev) { var session=S;if(S.gatewayOk!==true)return;
   var file = ev.target.files && ev.target.files[0];
   ev.target.value = '';
-  if (!file) return;
+  if (!file) return;if(file.size>1000000){notify(studioText('Aset maksimum 1 MB untuk versi ini.','Asset limit is 1 MB in this version.'));return;}
   var reader = new FileReader();
-  reader.onload = function () {
+  reader.onload = function () { if(S!==session||!session.root.isConnected)return;
     var dataUrl = String(reader.result || '');
     pushUndo();
     var asset = { id: uid('asset'), name: file.name, type: file.type || 'image', src: dataUrl };
@@ -1440,6 +1486,7 @@ function zoomBy(f, cx, cy) {
   renderCanvas();
 }
 function onWheel(ev) {
+  if(ev.target.closest('.ds-empty-card,.ds-stage-status,.ds-tools,.ds-zoom,.ds-minimap'))return;disengageFollow();
   ev.preventDefault();
   var r = S.el.stage.getBoundingClientRect();
   zoomBy(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX - r.left, ev.clientY - r.top);
@@ -1462,8 +1509,8 @@ function artAt(p) {
 }
 
 function onPointerDown(ev) {
-  if (ev.target.closest('.ds-tools,.ds-zoom,.ds-minimap,.ds-empty-card,.ds-banner')) return;
-  S.root.focus();
+  if (S.gatewayOk!==true || ev.target.closest('.ds-tools,.ds-zoom,.ds-minimap,.ds-empty-card,.ds-banner,.ds-stage-status')) return;
+  disengageFollow();S.root.focus();
   var p = toWorld(ev);
   var handle = ev.target.closest('[data-handle]');
   var elNode = ev.target.closest('[data-el]');
@@ -1774,7 +1821,7 @@ function onDblClick(ev) {
     if (e2.key === 'Enter' && (e2.ctrlKey || e2.metaKey)) commit();
   });
 }
-function onKey(ev) {
+function onKey(ev) { if(S.gatewayOk!==true)return;
   var tag = (ev.target.tagName || '').toUpperCase();
   var typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.target.isContentEditable;
   if (ev.code === 'Space' && !typing) { S.space = true; renderStageUi(pageArtboards()); ev.preventDefault(); return; }
@@ -1822,7 +1869,7 @@ function cssFor(el, art) {
   var st = elStyle(el);
   var parts = ['position:absolute', 'left:' + el.x + 'px', 'top:' + el.y + 'px',
     'width:' + el.w + 'px', 'height:' + el.h + 'px',
-    'border-radius:' + (el.type === 'ellipse' ? '50%' : num(st.radius, 0) + 'px'),
+    'border-radius:' + ((el.type === 'ellipse'||el.shape==='ellipse') ? '50%' : num(st.radius, 0) + 'px'),
     'opacity:' + (st.opacity != null ? clamp(num(st.opacity, 1), 0, 1) : 1)];
   if (el.type !== 'text' && el.type !== 'group') {
     parts.push('background:' + (st.gradient ? gradientCss(st.gradient) : (st.fill || 'transparent')));
@@ -1858,7 +1905,7 @@ function genReact() {
   function styleObj(el) {
     var st = elStyle(el);
     var o = { position: 'absolute', left: el.x, top: el.y, width: el.w, height: el.h,
-      borderRadius: el.type === 'ellipse' ? '50%' : num(st.radius, 0),
+      borderRadius: (el.type === 'ellipse'||el.shape==='ellipse') ? '50%' : num(st.radius, 0),
       opacity: st.opacity != null ? clamp(num(st.opacity, 1), 0, 1) : 1 };
     if (el.type !== 'text' && el.type !== 'group') o.background = st.gradient ? gradientCss(st.gradient) : (st.fill || 'transparent');
     if (num(st.borderWidth, 0) > 0) o.border = num(st.borderWidth) + 'px solid ' + (st.border || '#9ca3af');
@@ -1887,7 +1934,7 @@ function genTailwind() {
       var st = elStyle(el);
       var cls = 'absolute left-[' + Math.round(el.x) + 'px] top-[' + Math.round(el.y) + 'px] w-[' +
         Math.round(el.w) + 'px] h-[' + Math.round(el.h) + 'px] rounded-[' +
-        (el.type === 'ellipse' ? '50%' : num(st.radius, 0) + 'px') + ']';
+        ((el.type === 'ellipse'||el.shape==='ellipse') ? '50%' : num(st.radius, 0) + 'px') + ']';
       var style = '';
       if (el.type !== 'text') style += 'background:' + (st.gradient ? gradientCss(st.gradient) : (st.fill || 'transparent')) + ';';
       if (el.text) style += 'color:' + (st.color || '#111827') + ';font-size:' + num(st.fontSize, 16) +
@@ -1925,67 +1972,27 @@ function genSvg() {
 function genTokens() {
   return JSON.stringify(S.state.tokens, null, 2);
 }
-function exportPng() {
-  var a = exportArts()[0];
-  if (!a) { notify(t('emptyTitle')); return; }
-  var scale = Math.min(2, 4096 / Math.max(a.w, a.h));
-  var cv = document.createElement('canvas');
-  cv.width = Math.round(a.w * scale); cv.height = Math.round(a.h * scale);
-  var c = cv.getContext('2d');
-  c.scale(scale, scale);
-  c.fillStyle = a.bg || '#ffffff';
-  c.fillRect(0, 0, a.w, a.h);
-  var els = artElements(a.id);
-  var pending = [];
-  els.forEach(function (el) {
-    var st = elStyle(el);
-    c.save();
-    c.globalAlpha = st.opacity != null ? clamp(num(st.opacity, 1), 0, 1) : 1;
-    if (el.type === 'image' && assetSrc(el)) {
-      pending.push(new Promise(function (res) {
-        var img = new Image();
-        img.onload = function () {
-          try { c.drawImage(img, el.x, el.y, el.w, el.h); } catch (e) { /* abaikan */ }
-          res();
-        };
-        img.onerror = function () { res(); };
-        img.src = assetSrc(el);
-      }));
-    } else if (el.type !== 'text' && el.type !== 'group') {
-      if (st.gradient && typeof st.gradient === 'object') {
-        var gr = c.createLinearGradient(el.x, el.y, el.x + el.w, el.y + el.h);
-        gr.addColorStop(0, st.gradient.from || '#3b82f6');
-        gr.addColorStop(1, st.gradient.to || '#8b5cf6');
-        c.fillStyle = gr;
-      } else c.fillStyle = st.fill || '#e5e7eb';
-      c.beginPath();
-      if (el.type === 'ellipse') c.ellipse(el.x + el.w / 2, el.y + el.h / 2, el.w / 2, el.h / 2, 0, 0, Math.PI * 2);
-      else if (c.roundRect) c.roundRect(el.x, el.y, el.w, el.h, num(st.radius, 0));
-      else c.rect(el.x, el.y, el.w, el.h);
-      c.fill();
-      if (num(st.borderWidth, 0) > 0) { c.strokeStyle = st.border || '#9ca3af'; c.lineWidth = num(st.borderWidth); c.stroke(); }
-    }
-    if (el.text) {
-      c.fillStyle = st.color || '#111827';
-      c.font = (st.fontWeight || 400) + ' ' + num(st.fontSize, 16) + 'px ' + (st.fontFamily || 'Inter,sans-serif');
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      var lines = String(el.text).split('\n');
-      lines.forEach(function (ln, i) {
-        c.fillText(ln, el.x + el.w / 2, el.y + el.h / 2 + (i - (lines.length - 1) / 2) * num(st.fontSize, 16) * 1.3, el.w);
-      });
-    }
-    c.restore();
-  });
-  Promise.all(pending).then(function () {
-    try {
-      cv.toBlob(function (blob) {
-        if (blob) { download(a.name.replace(/\s+/g, '-').toLowerCase() + '.png', blob); notify(t('exportDone') + ': PNG'); }
-        else notify(t('exportFail') + ': PNG');
-      }, 'image/png');
-    } catch (err) {
-      notify(t('exportFail') + ': ' + (err && err.message ? err.message : 'PNG'));
-    }
-  });
+async function exportPng(format) {
+ var session=S,a=exportArts()[0],gateway=api(),url=null;
+ if(!a){notify(t('emptyTitle'));return;}
+ if(S.pending||S.drag||S.gatewayOk!==true){notify(t('saving'));return;}
+ if(typeof gateway.designCapture!=='function'||typeof gateway.designSaveRendered!=='function'){notify(t('exportFail'));return;}
+ try{
+  var r=await gateway.designCapture({room:session.ctx.room||'global',artboardId:a.id});
+  if(!r?.ok)throw Error(r?.error||'Capture failed');
+  var board=r.artboard,scale=Math.min(2,4096/Math.max(board.w,board.h));
+  var cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(board.w*scale));cv.height=Math.max(1,Math.round(board.h*scale));
+  var c=cv.getContext('2d'),img=new Image();
+  url=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));img.src=url;await img.decode();
+  c.fillStyle=board.bg||'#ffffff';c.fillRect(0,0,cv.width,cv.height);c.drawImage(img,0,0,cv.width,cv.height);
+  var blob=await new Promise((resolve,reject)=>cv.toBlob(b=>b?resolve(b):reject(Error('Image rendering failed')),format==='png'?'image/png':'image/jpeg',0.95));
+  var data=await new Promise((resolve,reject)=>{var reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(blob)});
+  var saved=await gateway.designSaveRendered({room:session.ctx.room||'global',artboardId:board.id,revision:r.revision,format:format,base64:data});
+  if(!saved?.ok)throw Error(saved?.error||'Export not saved');
+  if(S!==session)return;
+  S.exportResult=esc(t('exportDone'))+' · '+esc(saved.files.join(', '))+'<br>'+esc(saved.path);renderRight();notify(t('exportDone')+': '+format.toUpperCase());
+ }catch(e){if(S===session){S.exportResult=esc(t('exportFail'))+': '+esc(e.message||e);renderRight();notify(t('exportFail')+': '+String(e.message||e));}}
+ finally{if(url)URL.revokeObjectURL(url);}
 }
 function localExport(format) {
   var name = ((S.state.project && S.state.project.name) || 'synera-design').replace(/\s+/g, '-').toLowerCase();
@@ -1993,10 +2000,10 @@ function localExport(format) {
   else if (format === 'react') download('Design.jsx', genReact(), 'text/plain');
   else if (format === 'tailwind') download(name + '-tailwind.html', genTailwind(), 'text/html');
   else if (format === 'svg') download(name + '.svg', genSvg(), 'image/svg+xml');
-  else if (format === 'tokens') download('design-tokens.json', genTokens(), 'application/json');
+  else if (format === 'tokens') download('design-tokens.json', genTokens(), 'application/json'); else if(format==='project')download('design.synera.json',JSON.stringify({version:2,document:designSlice(S.state)},null,2),'application/json');
 }
 function doExport(format) {
-  if (format === 'png') { exportPng(); return; }
+  if (format === 'png'||format==='jpg'||format==='pdf') { exportPng(format); return; }
   var a = api();
   if (typeof a.designExport !== 'function') {
     localExport(format);
@@ -2005,7 +2012,7 @@ function doExport(format) {
     notify(t('exportDone') + ': ' + format);
     return;
   }
-  Promise.resolve(a.designExport({ format: format, room: S.ctx.room })).then(function (r) {
+  Promise.resolve(a.designExport({ format: format, room: S.ctx.room||'global', artboardId:format==='project'?null:S.selArt })).then(function (r) {
     if (r && r.ok) {
       var bits = [];
       if (r.path) bits.push(esc(r.path));
@@ -2027,5 +2034,5 @@ function doExport(format) {
   });
 }
 
-window.SYNERA_DS = { page: page, mount: mount };
+window.SYNERA_DS = { page: page, mount: mount, refresh:refresh };
 })();
