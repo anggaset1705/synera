@@ -114,7 +114,7 @@ Dark theme, English interface:
 ### Comfort
 
 - **Dark and light theme** from the moon/sun icon in the top bar.
-- **English and Indonesian** interface from the globe icon — menus, panels, notifications, and live status lines all follow your choice. Member replies follow the language you write in.
+- **English, Indonesian, and Simplified Chinese** interface from the globe icon — menus, panels, notifications, and live status lines all follow your choice. Member replies follow the language you write in.
 - Overview, Conversations, Members, Project, Design Studio, Activity, and Settings in one window. No Git menu and no manual terminal to babysit; the machinery works behind the scenes and Activity keeps the evidence.
 
 ## Getting started

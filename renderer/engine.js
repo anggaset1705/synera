@@ -1,3 +1,4 @@
+const et=(id,en,zh)=>{const l=localStorage.getItem('synera-lang');return l==='zh'?(zh??en):l==='en'?en:id;};
 (function(){
 // Kantor AI — logika renderer.
 // Chat grup/DM lokal, routing sapaan terarah, kartu anggota,
@@ -190,12 +191,12 @@ function richText(text) {
   if(named&&window.SyneraSyntax.lang(named[2],named[3])!=='text')source=named[1]+'\n\x60\x60\x60'+named[2]+'\n'+named[3]+'\n\x60\x60\x60';
  }
  const parts=source.split(/\x60\x60\x60([\w.+#-]*)[ \t]*\r?\n?([\s\S]*?)\x60\x60\x60/g);
- const en=localStorage.getItem('synera-lang')==='en';let out='';
+ let out='';
  for(let i=0;i<parts.length;i+=3){
   if(parts[i])out+=esc(parts[i]).replace(/\n/g,'<br>');
   if(parts[i+2]!==undefined){
    const code=parts[i+2].replace(/\r?\n$/,''),lang=window.SyneraSyntax.lang(parts[i+1],code),attrs='data-code="'+esc(code)+'" data-lang="'+esc(lang)+'"';
-   out+='<div class="code-block"><div class="code-head"><span>'+chatIcon('code')+esc(lang)+'</span><span class="code-actions">'+iconAction('code-copy',attrs,en?'Copy code':'Salin kode','copy')+iconAction('code-dl',attrs,en?'Download code':'Unduh kode','download')+iconAction('code-open',attrs,en?'Open in Workspace':'Buka Workspace','expand')+'</span></div><div class="syntax-body" tabindex="0">'+window.SyneraSyntax.lines(code,lang)+'</div></div>';
+   out+='<div class="code-block"><div class="code-head"><span>'+chatIcon('code')+esc(lang)+'</span><span class="code-actions">'+iconAction('code-copy',attrs,et('Salin kode','Copy code','复制代码'),'copy')+iconAction('code-dl',attrs,et('Unduh kode','Download code','下载代码'),'download')+iconAction('code-open',attrs,et('Buka Workspace','Open in Workspace','在工作区打开'),'expand')+'</span></div><div class="syntax-body" tabindex="0">'+window.SyneraSyntax.lines(code,lang)+'</div></div>';
   }
  }
  return out;
@@ -206,20 +207,20 @@ const fileSize=n=>n>=1024*1024?(n/(1024*1024)).toFixed(1)+' MB':Math.max(1,Math.
 function mediaHtml(files){
  return (files||[]).map(f=>{
   const preview=typeof f.preview==='string'&&/^(?:file:\/\/\/|asset:\/\/localhost\/|http:\/\/asset\.localhost\/)/i.test(f.preview)?esc(f.preview):'';
-  const en=localStorage.getItem('synera-lang')==='en',view=en?'Open in Workspace':'Buka di Workspace',id=esc(f.id),isMedia=['image','video'].includes(f.kind)&&preview;
+  const view=et('Buka di Workspace','Open in Workspace','在工作区打开'),id=esc(f.id),isMedia=['image','video'].includes(f.kind)&&preview;
   const w=Number(f.width),h=Number(f.height),valid=w>0&&h>0&&Number.isFinite(w)&&Number.isFinite(h);
   const width=valid?Math.min(640,440*w/h):f.kind==='video'?480:320;
   const cls='attachment-card '+(isMedia?'attachment-visual':'attachment-document'),sizing=isMedia?' style="--media-width:'+Math.round(width)+'px"':'';
   const image=f.kind==='image'&&preview?'<button type="button" class="media-open" data-act="media-preview" data-id="'+id+'" title="'+view+'" aria-label="'+view+'"><img class="chat-img" src="'+preview+'" alt="'+esc(f.name)+'" loading="lazy"></button>':'';
   const video=f.kind==='video'&&preview?'<video class="chat-video" src="'+preview+'" controls preload="metadata" playsinline></video>':'';
   const dimensions=valid?' · '+w+' × '+h+' px':'';
-  const quality=f.quality==='original'?(en?' · Original':' · Unduhan asli'):f.quality==='display'?(en?' · Provider display':' · Versi tampilan layanan'):f.quality==='display-reencoded'?(en?' · Gemini preview':' · Pratinjau Gemini'):f.quality==='claude-export'?' · Claude PNG':f.quality==='claude-preview'?' · Artifact preview':'';
+  const quality=f.quality==='original'?(et(' · Unduhan asli',' · Original',' · 原始')):f.quality==='display'?(et(' · Versi tampilan layanan',' · Provider display',' · 服务商显示版')):f.quality==='display-reencoded'?(et(' · Pratinjau Gemini',' · Gemini preview',' · Gemini 预览')):f.quality==='claude-export'?' · Claude PNG':f.quality==='claude-preview'?' · Artifact preview':'';
   const stored=f.kind!=='artifact';
-  const meta=esc(stored?fileSize(f.size)+dimensions+quality:'Claude Artifact · '+(en?'Account access':'Akses akun'));
+  const meta=esc(stored?fileSize(f.size)+dimensions+quality:'Claude Artifact · '+(et('Akses akun','Account access','账号访问')));
   const info='<div class="attachment-details"><span class="attachment-name" title="'+esc(f.name)+'">'+esc(f.name)+'</span><small title="'+meta+'">'+meta+'</small></div>';
   const head=isMedia?image+video+info:'<button type="button" class="attachment-file-open" data-act="media-preview" data-id="'+id+'" title="'+view+'"><span class="attachment-file-symbol">'+chatIcon('file')+'</span>'+info+'</button>';
   const attrs='data-file-id="'+id+'"';
-  const actions=(f.artifact?iconAction('attachment-open-artifact',attrs,en?'Open original artifact':'Buka artifact asli','expand'):'')+(stored?iconAction('attachment-save',attrs,en?'Download':'Unduh','download')+iconAction('attachment-forward',attrs,en?'Forward':'Teruskan','forward'):'')+(isMedia?iconAction('media-preview-link','data-act="media-preview" data-id="'+id+'"',view,'expand'):'');
+  const actions=(f.artifact?iconAction('attachment-open-artifact',attrs,et('Buka artifact asli','Open original artifact','打开原始 artifact'),'expand'):'')+(stored?iconAction('attachment-save',attrs,et('Unduh','Download','下载'),'download')+iconAction('attachment-forward',attrs,et('Teruskan','Forward','转发'),'forward'):'')+(isMedia?iconAction('media-preview-link','data-act="media-preview" data-id="'+id+'"',view,'expand'):'');
   return '<div class="'+cls+'"'+sizing+'>'+head+'<div class="attachment-actions">'+actions+'</div></div>';
  }).join('');
 }
@@ -613,7 +614,6 @@ $('member-save').onclick=async()=>{
 };
 function confirmDeleteMember(m){
  return new Promise(resolve=>{
-  const en=localStorage.getItem('synera-lang')==='en';
   const overlay=document.createElement('div');
   overlay.id='delete-member-confirm';
   overlay.setAttribute('role','alertdialog');
@@ -622,17 +622,17 @@ function confirmDeleteMember(m){
   const card=document.createElement('div');
   card.style.cssText='width:min(480px,100%);border-radius:18px;padding:24px;background:var(--surface,#fff);color:var(--ink,#172033);box-shadow:0 24px 70px rgba(0,0,0,.35);border:1px solid var(--line,#dbe3ef)';
   const title=document.createElement('h2');
-  title.textContent=en?('Remove '+m.name+'?'):('Hapus '+m.name+'?');
+  title.textContent=et('Hapus '+m.name+'?','Remove '+m.name+'?','移除 '+m.name+'？');
   title.style.cssText='margin:0 0 12px;font-size:22px';
   const body=document.createElement('p');
-  body.textContent=en?('Remove '+m.name+' from SYNERA and every group? Any draft or unconfirmed message will be discarded. The member session/profile, PC permission, and DM data in SYNERA will be cleaned. Project files will not be deleted.'):('Hapus '+m.name+' dari SYNERA dan semua grup? Draf atau pesan yang belum terkonfirmasi akan dibuang. Sesi/profil anggota, izin kendali PC, dan data DM di SYNERA akan dibersihkan. File proyek tidak ikut dihapus.');
+  body.textContent=et('Hapus '+m.name+' dari SYNERA dan semua grup? Draf atau pesan yang belum terkonfirmasi akan dibuang. Sesi/profil anggota, izin kendali PC, dan data DM di SYNERA akan dibersihkan. File proyek tidak ikut dihapus.','Remove '+m.name+' from SYNERA and every group? Any draft or unconfirmed message will be discarded. The member session/profile, PC permission, and DM data in SYNERA will be cleaned. Project files will not be deleted.','将 '+m.name+' 从 SYNERA 和所有群组中移除？任何草稿或未确认消息将被丢弃。该成员在 SYNERA 中的会话/资料、PC 权限和私信数据将被清理。项目文件不会被删除。');
   body.style.cssText='margin:0 0 22px;line-height:1.55;color:var(--muted,#5b6b82)';
   const row=document.createElement('div');
   row.style.cssText='display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap';
   const cancel=document.createElement('button');
-  cancel.type='button';cancel.className='btn-ghost';cancel.textContent=en?'Cancel':'Batal';cancel.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid var(--line,#dbe3ef);background:transparent;color:inherit;cursor:pointer;font-weight:600';
+  cancel.type='button';cancel.className='btn-ghost';cancel.textContent=et('Batal','Cancel','取消');cancel.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid var(--line,#dbe3ef);background:transparent;color:inherit;cursor:pointer;font-weight:600';
   const accept=document.createElement('button');
-  accept.type='button';accept.className='btn-danger';accept.textContent=en?'Remove account':'Tetap hapus';accept.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid #dc2626;background:#dc2626;color:#fff;cursor:pointer;font-weight:700';
+  accept.type='button';accept.className='btn-danger';accept.textContent=et('Tetap hapus','Remove account','移除账号');accept.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid #dc2626;background:#dc2626;color:#fff;cursor:pointer;font-weight:700';
   const done=value=>{document.removeEventListener('keydown',onKey);overlay.remove();resolve(value);};
   const onKey=e=>{if(e.key==='Escape')done(false);};
   cancel.onclick=()=>done(false);

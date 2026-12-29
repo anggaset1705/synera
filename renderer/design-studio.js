@@ -91,6 +91,42 @@ var L = {
     tools: { select: 'Select (V)', hand: 'Pan canvas (H)', frame: 'Frame/artboard (F)', rect: 'Rectangle (R)', ellipse: 'Ellipse (O)', line: 'Line (L)', text: 'Text (T)', image: 'Image (I)', zoom: 'Zoom (Z)' },
     align: { left: 'Align left', center: 'Center horizontally', right: 'Align right', top: 'Align top', middle: 'Center vertically', bottom: 'Align bottom', distH: 'Distribute horizontally', distV: 'Distribute vertically' },
     noTarget: '— no target —', variant: 'Variant', owner: 'Owner'
+  },
+  zh: {
+    studio: 'Design Studio', membersWorking: '位成员并行工作中', saved: '已保存',
+    saving: '保存中…', saveErr: '尚未保存', localOnly: '设计网关未连接 — 更改仅保留在此屏幕',
+    chat: '打开聊天', undo: '撤销 (Ctrl+Z)', redo: '重做 (Ctrl+Y)', prototype: '原型',
+    project: '项目', pages: '页面', layers: '图层', artboards: '画板',
+    components: '组件', assets: '素材', addPage: '新建页面', noPages: '尚无页面',
+    noLayers: '选择画板以查看其图层', noComponents: '尚无组件',
+    noAssets: '尚无素材 — 导入图片/SVG', importAsset: '导入图片/SVG',
+    newArtboard: '新建画板', desktop: '桌面', tablet: '平板', mobile: '移动',
+    emptyTitle: '画布是空的',
+    emptyBody: '本房间尚未设计任何内容。创建第一个画板，或在聊天中指示成员并观看他们在此画布上工作。',
+    hint: '拖动平移 · 鼠标滚轮缩放 · 点击元素选择 · Shift 多选',
+    protoHint: '原型模式：点击元素跳转到目标画板',
+    properties: '属性', agents: '正在工作的 Agent', handoff: '交接', activity: '活动',
+    noActivity: '暂无活动', name: '名称', position: '位置与大小', layout: '布局',
+    autoLayout: '自动布局', typography: '排版', fill: '填充', gradient: '渐变',
+    border: '边框', radius: '圆角半径', opacity: '不透明度', shadow: '阴影',
+    alignment: '对齐', protoTarget: '原型目标', tokens: '设计 token', exportT: '导出',
+    selectSomething: '选择画布上的画板或元素以编辑其属性。',
+    font: '字体', size: '大小', weight: '字重', textColor: '文本颜色', text: '文本',
+    bg: '画板背景', kind: '类型', constraint: '锚点', gap: '间距', padding: '内边距',
+    mode: '模式', none: '无', row: '行', column: '列', applyToken: '应用',
+    pause: '暂停', resume: '继续', takeover: '接管', working: '工作中',
+    paused: '已暂停', idle: '待命', reviewing: '审查中',
+    makeComponent: '创建组件', insert: '插入', duplicate: '复制', group: '编组',
+    ungroup: '取消编组', del: '删除', bringFront: '移到最前', sendBack: '移到最后',
+    colors: '颜色', spacing: '间距', shadows: '阴影', breakpoints: '断点',
+    addToken: '新建 token', exportDone: '导出完成', exportFail: '导出失败',
+    downloadedLocal: '网关失败，文件已下载到本地', pauseFail: '网关拒绝暂停该成员',
+    pausedMsg: '已暂停', resumedMsg: '已继续', takeoverMsg: '已接管 — 其工作已暂停，从画布/聊天继续',
+    pageName: '页面名称', deletePage: '删除页面', deleteArtboard: '删除画板',
+    elements: '个元素', fit: '适应屏幕', zoomIn: '放大', zoomOut: '缩小',
+    tools: { select: '选择 (V)', hand: '平移画布 (H)', frame: '画框/画板 (F)', rect: '矩形 (R)', ellipse: '椭圆 (O)', line: '线条 (L)', text: '文本 (T)', image: '图片 (I)', zoom: '缩放 (Z)' },
+    align: { left: '左对齐', center: '水平居中', right: '右对齐', top: '顶对齐', middle: '垂直居中', bottom: '底对齐', distH: '水平分布', distV: '垂直分布' },
+    noTarget: '— 无目标 —', variant: '变体', owner: '所有者'
   }
 };
 
@@ -131,7 +167,7 @@ function svgIcon(name) {
 
 var S = null; /* sesi editor aktif */
 
-function t(key) { var d = L[S && S.lang === 'en' ? 'en' : 'id']; return d[key] || key; }
+function t(key) { var d = L[(S && L[S.lang]) ? S.lang : 'id']; return d[key] || key; }
 function esc(s) {
   if (S && S.ctx && typeof S.ctx.e === 'function') return S.ctx.e(s);
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -257,7 +293,7 @@ function assetSrc(el) {
 function page(ctx) {
   ctx = ctx || {};
   var mode = ctx.uiMode === 'dark' ? 'dark' : 'light';
-  var loading = ctx.uiLang === 'en' ? 'Loading Design Studio…' : 'Memuat Design Studio…';
+  var loading = ctx.uiLang === 'zh' ? '正在加载 Design Studio…' : ctx.uiLang === 'en' ? 'Loading Design Studio…' : 'Memuat Design Studio…';
   return '<div class="ds" data-mode="' + mode + '" tabindex="0" aria-label="Design Studio">' +
     '<div class="ds-loading">' + esc(loading) + '</div></div>';
 }
@@ -268,7 +304,7 @@ function mount(ctx) {
   if (!root) return;
   if (S && S.poll) clearInterval(S.poll);
   S = {
-    ctx: ctx, root: root, lang: ctx.uiLang === 'en' ? 'en' : 'id',
+    ctx: ctx, root: root, lang: ['en','zh'].includes(ctx.uiLang) ? ctx.uiLang : 'id',
     state: emptyState(ctx), pageId: null, sel: {}, selArt: null,
     tool: 'select', proto: false, view: { x: 40, y: 40, k: 0.6 }, revision:0,saveTail:Promise.resolve(),queueError:false,job:null,brief:'',jobSelection:{},rightTab:'design',layerQuery:'',editSelected:false,
     undo: [], redo: [], clip: [], pending: 0, saveErr: false, gatewayOk: null,
@@ -329,27 +365,27 @@ function togglePanel(side){
 }
 function showInspector(tab){S.panels.right=true;S.rightTab=tab;renderChrome();renderTop();renderRight();renderCanvas();}
 function teamList() { return Array.isArray(S.ctx.team) ? S.ctx.team : []; }
-function studioText(id,en){return S.lang==='en'?en:id;}
+function studioText(id,en,zh){return S.lang==='zh'?(zh??en):S.lang==='en'?en:id;}
 function jobWorker(name){return S.job?.workers?.find(w=>w.name===name)||null;}
-function jobStatus(s){return ({running:studioText('Berjalan','Running'),working:studioText('Bekerja','Working'),queued:studioText('Antrean','Queued'),planned:studioText('Rencana siap','Plan ready'),paused:studioText('Dijeda','Paused'),done:studioText('Selesai','Done'),blocked:studioText('Terhalang','Blocked'),stopping:studioText('Menghentikan','Stopping'),stopped:studioText('Dihentikan','Stopped')})[s]||studioText('Siap','Ready');}
+function jobStatus(s){return ({running:studioText('Berjalan','Running','运行中'),working:studioText('Bekerja','Working','工作中'),queued:studioText('Antrean','Queued','排队中'),planned:studioText('Rencana siap','Plan ready','计划就绪'),paused:studioText('Dijeda','Paused','已暂停'),done:studioText('Selesai','Done','已完成'),blocked:studioText('Terhalang','Blocked','已阻塞'),stopping:studioText('Menghentikan','Stopping','正在停止'),stopped:studioText('Dihentikan','Stopped','已停止')})[s]||studioText('Siap','Ready','就绪');}
 function agentPromptHtml(){
  var team=teamList().filter(m=>m.connected),job=S.job,running=!!job?.running;
  var names=team.map(function(m){return '<label class="ds-agent-choice"><input type="checkbox" data-job-member="'+esc(m.accountId||m.id)+'" '+(S.jobSelection[m.accountId||m.id]?'checked ':'')+(running?'disabled':'')+'><span class="ds-av" style="background:'+esc(memberColor(m.name))+'">'+esc(initials(m.name))+'</span><span class="ds-choice-label"><b>'+esc(m.name)+'</b><small>'+esc(m.role||m.service||'')+'</small></span></label>';}).join('');
  var disabled=running||S.starting||!team.length||S.gatewayOk!==true||!!S.ctx.legacy;
  var rows=job?.workers?.map(w=>'<div class="ds-job-worker"><span class="ds-dot" style="background:'+esc(memberColor(w.name))+'"></span><span class="ds-worker-info"><b>'+esc(w.name)+'</b><small>'+esc(w.detail||'')+'</small></span><span class="ds-worker-count">'+w.operations+'</span><span class="ds-worker-status">'+esc(jobStatus(w.status))+'</span></div>').join('')||'';
- return '<section class="ds-agent-command"><div class="ds-kicker">'+studioText('DESIGN AGENTS','DESIGN AGENTS')+'</div><h3>'+studioText('Kerjakan bersama AI','Design with AI')+'</h3><p>'+studioText('Pilih anggota yang terhubung dan beri instruksi. Untuk tim, pilih satu Muse Master Orchestrator. Perubahan akan tersimpan sebagai elemen yang dapat diedit.','Choose connected agents and give a brief. For a team, select one Muse Master Orchestrator. Changes are saved as editable elements.')+'</p><textarea class="ds-in ds-brief" data-design-brief placeholder="'+esc(studioText('Contoh: buat dashboard kasir modern...','Example: design a modern POS dashboard...'))+'" maxlength="6000" '+(running?'disabled':'')+'>'+esc(S.brief)+'</textarea><div class="ds-job-options">'+(names||'<small>'+studioText('Tidak ada anggota terhubung di ruang ini.','No connected members in this room.')+'</small>')+'</div><label class="ds-check"><input type="checkbox" data-edit-selected '+(S.editSelected?'checked ':'')+(running||!S.selArt?'disabled':'')+'>'+studioText('Ubah artboard terpilih (1 agent)','Edit selected artboard (1 agent)')+'</label><div class="ds-btnrow"><button class="ds-btn ds-primary" data-ds-act="start-design" '+(disabled?'disabled':'')+'>'+studioText('Mulai desain','Start design')+'</button>'+(running?'<button class="ds-btn danger" data-ds-act="stop-design">'+studioText('Stop','Stop')+'</button>':'')+'</div></section>'+(job?'<section class="ds-job-card"><div class="ds-kicker">'+studioText('TUGAS DESAIN','DESIGN TASK')+' · '+esc(jobStatus(job.status))+'</div><p>'+esc(job.task)+'</p>'+rows+(job.error?'<p class="ds-error">'+esc(job.error)+'</p>':'')+'</section>':'');
+ return '<section class="ds-agent-command"><div class="ds-kicker">'+studioText('DESIGN AGENTS','DESIGN AGENTS','设计 AGENT')+'</div><h3>'+studioText('Kerjakan bersama AI','Design with AI','与 AI 一起设计')+'</h3><p>'+studioText('Pilih anggota yang terhubung dan beri instruksi. Untuk tim, pilih satu Muse Master Orchestrator. Perubahan akan tersimpan sebagai elemen yang dapat diedit.','Choose connected agents and give a brief. For a team, select one Muse Master Orchestrator. Changes are saved as editable elements.','选择已连接的 Agent 并给出简报。团队协作时，选择一位 Muse 主协调者。更改将保存为可编辑元素。')+'</p><textarea class="ds-in ds-brief" data-design-brief placeholder="'+esc(studioText('Contoh: buat dashboard kasir modern...','Example: design a modern POS dashboard...','例如：设计一个现代 POS 仪表盘...'))+'" maxlength="6000" '+(running?'disabled':'')+'>'+esc(S.brief)+'</textarea><div class="ds-job-options">'+(names||'<small>'+studioText('Tidak ada anggota terhubung di ruang ini.','No connected members in this room.','本房间没有已连接成员。')+'</small>')+'</div><label class="ds-check"><input type="checkbox" data-edit-selected '+(S.editSelected?'checked ':'')+(running||!S.selArt?'disabled':'')+'>'+studioText('Ubah artboard terpilih (1 agent)','Edit selected artboard (1 agent)','编辑所选画板（1 位 Agent）')+'</label><div class="ds-btnrow"><button class="ds-btn ds-primary" data-ds-act="start-design" '+(disabled?'disabled':'')+'>'+studioText('Mulai desain','Start design','开始设计')+'</button>'+(running?'<button class="ds-btn danger" data-ds-act="stop-design">'+studioText('Stop','Stop','停止')+'</button>':'')+'</div></section>'+(job?'<section class="ds-job-card"><div class="ds-kicker">'+studioText('TUGAS DESAIN','DESIGN TASK','设计任务')+' · '+esc(jobStatus(job.status))+'</div><p>'+esc(job.task)+'</p>'+rows+(job.error?'<p class="ds-error">'+esc(job.error)+'</p>':'')+'</section>':'');
 }
 async function startDesignJob(){
  var session=S,a=api(),members=teamList().filter(m=>m.connected&&S.jobSelection[m.accountId||m.id]);
- if(!S.brief.trim()||!members.length){notify(studioText('Isi brief dan pilih anggota.','Enter a brief and select agents.'));return;}
+ if(!S.brief.trim()||!members.length){notify(studioText('Isi brief dan pilih anggota.','Enter a brief and select agents.','输入简报并选择 Agent。'));return;}
  if(S.job?.running||S.starting||S.pending||S.gatewayOk!==true||typeof a.designStart!=='function')return;
- if(S.editSelected&&(!S.selArt||members.length!==1)){notify(studioText('Pilih satu anggota dan satu artboard.','Select one agent and an artboard.'));return;}
+ if(S.editSelected&&(!S.selArt||members.length!==1)){notify(studioText('Pilih satu anggota dan satu artboard.','Select one agent and an artboard.','选择一位 Agent 和一个画板。'));return;}
  S.starting=true;renderRight();
- try{var r=await a.designStart({room:session.ctx.room||'global',task:session.brief,members:members.map(m=>({accountId:m.accountId||m.id,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service||m.provider,model:m.model,models:m.models,reasoning:m.reasoning})),artboardId:session.editSelected?session.selArt:null});if(S!==session)return;if(!r?.ok)notify(r?.error||studioText('Tugas ditolak','Task rejected'));else{S.job=r.job;S.rightTab='agents';S.follow=true;}}
+ try{var r=await a.designStart({room:session.ctx.room||'global',task:session.brief,members:members.map(m=>({accountId:m.accountId||m.id,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service||m.provider,model:m.model,models:m.models,reasoning:m.reasoning})),artboardId:session.editSelected?session.selArt:null});if(S!==session)return;if(!r?.ok)notify(r?.error||studioText('Tugas ditolak','Task rejected','任务被拒绝'));else{S.job=r.job;S.rightTab='agents';S.follow=true;}}
  catch(e){if(S===session)notify(String(e.message||e));}finally{if(S===session){S.starting=false;renderAll();}}
 }
 async function stopDesignJob(){var session=S;if(typeof api().designStop!=='function')return;try{var r=await api().designStop({room:session.ctx.room||'global'});if(S!==session)return;if(r?.ok){S.job=r.job;renderAll();}else notify(r?.error||'Stop failed');}catch(e){if(S===session)notify(String(e.message||e));}}
-function refresh(ctx){if(!S||!S.root.isConnected)return false;if(!S.ctx.legacy&&S.ctx.room!==ctx.room)return false;S.ctx=Object.assign({},S.ctx,S.ctx.legacy?{uiLang:ctx.uiLang,uiMode:ctx.uiMode}:ctx);var oldLang=S.lang;S.lang=ctx.uiLang==='en'?'en':'id';S.root.setAttribute('data-mode',ctx.uiMode==='dark'?'dark':'light');S.refreshing=true;if(oldLang!==S.lang){renderAll();S.root.querySelectorAll('[data-tool]').forEach(b=>{b.title=t('tools')[b.dataset.tool];b.setAttribute('aria-label',b.title);});}else{renderTop();renderRight();}S.refreshing=false;return true;}
+function refresh(ctx){if(!S||!S.root.isConnected)return false;if(!S.ctx.legacy&&S.ctx.room!==ctx.room)return false;S.ctx=Object.assign({},S.ctx,S.ctx.legacy?{uiLang:ctx.uiLang,uiMode:ctx.uiMode}:ctx);var oldLang=S.lang;S.lang=['en','zh'].includes(ctx.uiLang)?ctx.uiLang:'id';S.root.setAttribute('data-mode',ctx.uiMode==='dark'?'dark':'light');S.refreshing=true;if(oldLang!==S.lang){renderAll();S.root.querySelectorAll('[data-tool]').forEach(b=>{b.title=t('tools')[b.dataset.tool];b.setAttribute('aria-label',b.title);});}else{renderTop();renderRight();}S.refreshing=false;return true;}
 function isPaused(name) {
   if (S.pausedLocal[name] != null) return !!S.pausedLocal[name];
   return !!(S.state.paused && S.state.paused[name]);
@@ -377,9 +413,9 @@ function renderTop() {
   var tabs = pageArtboards().map(function (a) {
     return '<button type="button" class="ds-tab' + (S.selArt === a.id ? ' on' : '') + '" data-ds-act="tab-art" data-id="' + esc(a.id) + '" title="' + esc(a.name) + '">' + esc(a.name) + '</button>';
   }).join('');
-  var rooms=(S.ctx.rooms||[]).slice();if(!rooms.some(r=>r.id==='global'))rooms.push({id:'global',name:studioText('Design Studio lama','Legacy design canvas')});var chooser='<select class="ds-room-select" data-design-room aria-label="'+esc(studioText('Ruang desain','Design room'))+'">'+rooms.map(r=>'<option value="'+esc(r.id)+'" '+(r.id===S.ctx.room?'selected':'')+'>'+esc(r.name||r.label||r.id)+'</option>').join('')+'</select>'; var active=S.job?.running?(S.job.workers||[]).filter(w=>w.status==='working').length:0; S.el.top.innerHTML =
+  var rooms=(S.ctx.rooms||[]).slice();if(!rooms.some(r=>r.id==='global'))rooms.push({id:'global',name:studioText('Design Studio lama','Legacy design canvas','旧版设计画布')});var chooser='<select class="ds-room-select" data-design-room aria-label="'+esc(studioText('Ruang desain','Design room','设计房间'))+'">'+rooms.map(r=>'<option value="'+esc(r.id)+'" '+(r.id===S.ctx.room?'selected':'')+'>'+esc(r.name||r.label||r.id)+'</option>').join('')+'</select>'; var active=S.job?.running?(S.job.workers||[]).filter(w=>w.status==='working').length:0; S.el.top.innerHTML =
     '<div class="ds-doc-identity"><div><b>Design Studio</b>'+chooser+'</div></div><nav class="ds-tabs" aria-label="' + esc(projName) + '">' + tabs + '</nav>' +
-    '<div class="ds-topbtns"><button type="button" class="ds-tbtn ds-panel-toggle" data-ds-act="panel" data-side="left" aria-pressed="'+S.panels.left+'" title="'+esc(studioText('Panel dokumen','Document panel'))+'" aria-label="'+esc(studioText('Panel dokumen','Document panel'))+'">'+svgIcon('panelLeft')+'</button><button type="button" class="ds-tbtn ds-panel-toggle" data-ds-act="panel" data-side="right" aria-pressed="'+S.panels.right+'" title="'+esc(studioText('Panel properti','Inspector panel'))+'" aria-label="'+esc(studioText('Panel properti','Inspector panel'))+'">'+svgIcon('panelRight')+'</button>' + saveLabel() + '<button class="ds-tbtn ds-live" data-ds-act="right-tab" data-tab="agents"><i class="'+(active?'running':'')+'"></i>'+svgIcon('spark')+esc(active?active+' '+studioText('aktif','active'):S.job?.running?jobStatus(S.job.status):studioText('Agent','Agents'))+'</button>' +
+    '<div class="ds-topbtns"><button type="button" class="ds-tbtn ds-panel-toggle" data-ds-act="panel" data-side="left" aria-pressed="'+S.panels.left+'" title="'+esc(studioText('Panel dokumen','Document panel','文档面板'))+'" aria-label="'+esc(studioText('Panel dokumen','Document panel','文档面板'))+'">'+svgIcon('panelLeft')+'</button><button type="button" class="ds-tbtn ds-panel-toggle" data-ds-act="panel" data-side="right" aria-pressed="'+S.panels.right+'" title="'+esc(studioText('Panel properti','Inspector panel','检查器面板'))+'" aria-label="'+esc(studioText('Panel properti','Inspector panel','检查器面板'))+'">'+svgIcon('panelRight')+'</button>' + saveLabel() + '<button class="ds-tbtn ds-live" data-ds-act="right-tab" data-tab="agents"><i class="'+(active?'running':'')+'"></i>'+svgIcon('spark')+esc(active?active+' '+studioText('aktif','active','活跃'):S.job?.running?jobStatus(S.job.status):studioText('Agent','Agents','Agent'))+'</button>' +
       '<button type="button" class="ds-tbtn" data-ds-act="undo" title="' + esc(t('undo')) + '"' + (S.state.history.length&&!S.pending&&!S.job?.running ? '' : ' disabled') + '>' + svgIcon('undo') + '</button>' +
       '<button type="button" class="ds-tbtn" data-ds-act="redo" title="' + esc(t('redo')) + '"' + (S.state.redoCount&&!S.pending&&!S.job?.running ? '' : ' disabled') + '>' + svgIcon('redo') + '</button>' +
       '<button type="button" class="ds-tbtn' + (S.proto ? ' on' : '') + '" data-ds-act="proto" title="' + esc(t('prototype')) + '">' + svgIcon('play') + esc(t('prototype')) + '</button>' +
@@ -437,13 +473,13 @@ function projNameForRoom(){return (S.state.project?.name||'SYNERA');} function r
   }).join('') || '<div class="ds-empty-note">' + esc(t('noAssets')) + '</div>';
 
   S.el.left.innerHTML =
-    '<div class="ds-panel-heading"><b>'+studioText('Dokumen','Document')+'</b><small>'+esc(S.ctx.roomLabel||projNameForRoom())+'</small></div><div class="ds-h">' + esc(t('project')) + '</div>' +
+    '<div class="ds-panel-heading"><b>'+studioText('Dokumen','Document','文档')+'</b><small>'+esc(S.ctx.roomLabel||projNameForRoom())+'</small></div><div class="ds-h">' + esc(t('project')) + '</div>' +
     '<div class="ds-row"><span class="ell" title="' + esc(S.ctx.projectPath || '') + '">' + esc((st.project && st.project.name) || S.ctx.projectName || 'SYNERA') + '</span></div>' +
     '<details class="ds-sec"' + secAttr('pages', true) + '><summary>' + esc(t('pages')) +
       '<span class="ds-add" data-ds-act="new-page" title="' + esc(t('addPage')) + '">+</span></summary>' + pages + '</details>' +
     '<details class="ds-sec"' + secAttr('artboards', true) + '><summary>' + esc(t('artboards')) + '</summary>' + arts +
       '<div class="ds-h">' + esc(t('newArtboard')) + '</div>' + kindBtns() + '</details>' +
-    '<details class="ds-sec"' + secAttr('layers', true) + '><summary>' + esc(t('layers')) + '</summary><input class="ds-in ds-layer-search" data-layer-search placeholder="'+esc(studioText('Cari layer','Search layers'))+'" value="'+esc(S.layerQuery)+'">' + layers + '</details>' +
+    '<details class="ds-sec"' + secAttr('layers', true) + '><summary>' + esc(t('layers')) + '</summary><input class="ds-in ds-layer-search" data-layer-search placeholder="'+esc(studioText('Cari layer','Search layers','搜索图层'))+'" value="'+esc(S.layerQuery)+'">' + layers + '</details>' +
     '<details class="ds-sec"' + secAttr('components', true) + '><summary>' + esc(t('components')) + '</summary>' + comps + '</details>' +
     '<details class="ds-sec"' + secAttr('assets', true) + '><summary>' + esc(t('assets')) +
       '<span class="ds-add" data-ds-act="import" title="' + esc(t('importAsset')) + '">+</span></summary>' + assets +
@@ -513,11 +549,11 @@ function renderStageUi(arts) {
   if (S.gatewayOk === false) ui += '<div class="ds-banner">' + esc(t('localOnly')) + '</div>';
   if (!arts.length) {
     ui += '<div class="ds-empty"><div class="ds-empty-card"><div class="ds-empty-symbol">'+svgIcon('frame')+'</div><h3>' + esc(t('emptyTitle')) + '</h3><p>' +
-      esc(t('emptyBody')) + '</p><div class="ds-empty-actions"><button class="ds-btn ds-primary" data-ds-act="right-tab" data-tab="agents">'+svgIcon('spark')+esc(studioText('Desain dengan AI','Design with AI'))+'</button></div><div class="ds-empty-divider">'+esc(studioText('Atau mulai sendiri','Or start with an artboard'))+'</div>' + kindBtns() + '</div></div>';
+      esc(t('emptyBody')) + '</p><div class="ds-empty-actions"><button class="ds-btn ds-primary" data-ds-act="right-tab" data-tab="agents">'+svgIcon('spark')+esc(studioText('Desain dengan AI','Design with AI','与 AI 一起设计'))+'</button></div><div class="ds-empty-divider">'+esc(studioText('Atau mulai sendiri','Or start with an artboard','或从画板开始'))+'</div>' + kindBtns() + '</div></div>';
   }
   if(S.job?.running){
  var workers=S.job.workers||[],done=workers.filter(w=>w.status==='done').length;
- ui+='<div class="ds-stage-status" role="status"><span class="ds-live-dot"></span><span><b>'+esc(jobStatus(S.job.status))+'</b><small>'+esc(studioText('Agen selesai','Agents done'))+' '+done+'/'+workers.length+'</small></span><button type="button" class="ds-btn" data-ds-act="right-tab" data-tab="agents">'+esc(studioText('Lihat tugas','View task'))+'</button><button type="button" class="ds-btn ds-follow" data-ds-act="follow" aria-pressed="'+S.follow+'">'+esc(studioText('Ikuti agen','Follow agents'))+'</button><button type="button" class="ds-btn danger" data-ds-act="stop-design">'+esc(studioText('Stop','Stop'))+'</button></div>';
+ ui+='<div class="ds-stage-status" role="status"><span class="ds-live-dot"></span><span><b>'+esc(jobStatus(S.job.status))+'</b><small>'+esc(studioText('Agen selesai','Agents done','Agent 已完成'))+' '+done+'/'+workers.length+'</small></span><button type="button" class="ds-btn" data-ds-act="right-tab" data-tab="agents">'+esc(studioText('Lihat tugas','View task','查看任务'))+'</button><button type="button" class="ds-btn ds-follow" data-ds-act="follow" aria-pressed="'+S.follow+'">'+esc(studioText('Ikuti agen','Follow agents','跟随 Agent'))+'</button><button type="button" class="ds-btn danger" data-ds-act="stop-design">'+esc(studioText('Stop','Stop','停止'))+'</button></div>';
 }
  S.el['stage-ui'].innerHTML = ui;
   S.el.hint.textContent = S.proto ? t('protoHint') : t('hint');
@@ -650,16 +686,16 @@ function colorField(label, prop, val) {
 function renderRight() {
   if(!S.el.right)return;
   var active=document.activeElement;if((S.fromPoll||S.refreshing)&&active&&S.el.right.contains(active)&&/INPUT|TEXTAREA|SELECT/.test(active.tagName))return;
-  var tabs=[['design',studioText('Desain','Design')],['prototype',studioText('Prototipe','Prototype')],['agents',studioText('Agen','Agents')],['export',studioText('Ekspor','Export')]];
+  var tabs=[['design',studioText('Desain','Design','设计')],['prototype',studioText('Prototipe','Prototype','原型')],['agents',studioText('Agen','Agents','Agent')],['export',studioText('Ekspor','Export','导出')]];
   var html='<nav class="ds-inspector-tabs">'+tabs.map(x=>'<button type="button" data-ds-act="right-tab" data-tab="'+x[0]+'" class="'+(S.rightTab===x[0]?'on':'')+'">'+esc(x[1])+'</button>').join('')+'</nav><div class="ds-inspector-content">';
   var sel=selEls(),art=artById(S.selArt);
   if(S.rightTab==='agents')html+=agentPromptHtml()+agentsHtml()+activityHtml();
-  else if(S.rightTab==='export')html+=exportHtml()+'<div class="ds-export-note">'+studioText('Ekspor proyek menyimpan dokumen editable dalam format SYNERA JSON.','Project export saves editable SYNERA JSON.')+'</div>';
+  else if(S.rightTab==='export')html+=exportHtml()+'<div class="ds-export-note">'+studioText('Ekspor proyek menyimpan dokumen editable dalam format SYNERA JSON.','Project export saves editable SYNERA JSON.','项目导出会保存可编辑的 SYNERA JSON。')+'</div>';
   else if(S.rightTab==='prototype'){
-    html+='<div class="ds-panel-heading"><b>'+studioText('Prototype interaktif','Interactive prototype')+'</b><small>'+studioText('Hubungkan elemen ke artboard tujuan.','Link elements to a destination artboard.')+'</small></div>';
+    html+='<div class="ds-panel-heading"><b>'+studioText('Prototype interaktif','Interactive prototype','交互式原型')+'</b><small>'+studioText('Hubungkan elemen ke artboard tujuan.','Link elements to a destination artboard.','将元素链接到目标画板。')+'</small></div>';
     if(sel.length===1)html+='<div class="ds-field"><label>'+esc(sel[0].name)+'</label><select class="ds-in" data-prop="prototype.target"><option value="">'+esc(t('noTarget'))+'</option>'+S.state.artboards.map(a=>'<option value="'+esc(a.id)+'" '+(sel[0].prototype?.target===a.id?'selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select></div>';
     else html+='<p class="ds-empty-note">'+esc(t('selectSomething'))+'</p>';
-    html+='<button class="ds-btn ds-primary" data-ds-act="proto">'+(S.proto?studioText('Keluar preview','Exit preview'):studioText('Jalankan preview','Run preview'))+'</button>';
+    html+='<button class="ds-btn ds-primary" data-ds-act="proto">'+(S.proto?studioText('Keluar preview','Exit preview','退出预览'):studioText('Jalankan preview','Run preview','运行预览'))+'</button>';
   }else{
     html+='<details class="ds-sec"'+secAttr('properties',true)+'><summary>'+esc(t('properties'))+'</summary>';
     if(sel.length===1)html+=elProps(sel[0]);else if(sel.length>1)html+=multiProps(sel);else if(art)html+=artProps(art);else html+='<div class="ds-empty-note">'+esc(t('selectSomething'))+'</div>';
@@ -936,14 +972,14 @@ function doRedo() { if(S.pending||S.job?.running||!S.state.redoCount)return;appl
 /* ---------- mutasi desain ---------- */
 function ensurePage() {
   if (S.pageId && S.state.pages.some(function (p) { return p.id === S.pageId; })) return S.pageId;
-  var p = { id: uid('page'), name: (S.lang === 'en' ? 'Page ' : 'Halaman ') + (S.state.pages.length + 1) };
+  var p = { id: uid('page'), name: (S.lang === 'zh' ? '页面 ' : S.lang === 'en' ? 'Page ' : 'Halaman ') + (S.state.pages.length + 1) };
   S.state.pages.push(p); S.pageId = p.id;
   apply('create_page', { page: clone(p) });
   return p.id;
 }
 function createPage() {
   pushUndo();
-  var p = { id: uid('page'), name: (S.lang === 'en' ? 'Page ' : 'Halaman ') + (S.state.pages.length + 1) };
+  var p = { id: uid('page'), name: (S.lang === 'zh' ? '页面 ' : S.lang === 'en' ? 'Page ' : 'Halaman ') + (S.state.pages.length + 1) };
   S.state.pages.push(p); S.pageId = p.id; S.sel = {}; S.selArt = null;
   renderAll();
   apply('create_page', { page: clone(p) });
@@ -1003,7 +1039,7 @@ function createElement(type, art, rect, extra) {
   var el = Object.assign({
     id: uid('el'), artboardId: art.id, parentId: null, type: type,
     name: names[type] || type, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-    text: type === 'text' ? (S.lang === 'en' ? 'Double-click to edit' : 'Klik dua kali untuk ubah') : '',
+    text: type === 'text' ? (S.lang === 'zh' ? '双击编辑' : S.lang === 'en' ? 'Double-click to edit' : 'Klik dua kali untuk ubah') : '',
     style: defaultStyle(type), layout: { mode: 'none', gap: 12, padding: 16, constraint: 'left' },
     prototype: { target: null }, componentId: null, tokenRefs: {}, owner: 'user'
   }, extra || {});
@@ -1354,9 +1390,9 @@ function setPath(obj, path, val) {
 function onChange(ev) {
   var inp=ev.target;
   if(inp.hasAttribute?.('data-design-room')){
-    if(S.pending||S.drag){notify(studioText('Selesaikan penyimpanan terlebih dahulu.','Wait for edits to save first.'));renderTop();return;}
+    if(S.pending||S.drag){notify(studioText('Selesaikan penyimpanan terlebih dahulu.','Wait for edits to save first.','请先等待编辑保存。'));renderTop();return;}
     var key=inp.value;if(key===S.ctx.room)return;
-    if(key==='global'&&!(S.ctx.rooms||[]).some(r=>r.id==='global')){mount({...S.ctx,room:'global',roomLabel:studioText('Desain lama','Legacy design'),legacy:true,team:[]});return;}
+    if(key==='global'&&!(S.ctx.rooms||[]).some(r=>r.id==='global')){mount({...S.ctx,room:'global',roomLabel:studioText('Desain lama','Legacy design','旧版设计'),legacy:true,team:[]});return;}
     if(typeof S.ctx.chooseRoom==='function')S.ctx.chooseRoom(key);return;
   }
   if(inp.hasAttribute?.('data-job-member')){S.jobSelection[inp.getAttribute('data-job-member')]=inp.checked;return;}
@@ -1441,7 +1477,7 @@ function onInput(ev) {
 function onFile(ev) { var session=S;if(S.gatewayOk!==true)return;
   var file = ev.target.files && ev.target.files[0];
   ev.target.value = '';
-  if (!file) return;if(file.size>1000000){notify(studioText('Aset maksimum 1 MB untuk versi ini.','Asset limit is 1 MB in this version.'));return;}
+  if (!file) return;if(file.size>1000000){notify(studioText('Aset maksimum 1 MB untuk versi ini.','Asset limit is 1 MB in this version.','此版本素材上限为 1 MB。'));return;}
   var reader = new FileReader();
   reader.onload = function () { if(S!==session||!session.root.isConnected)return;
     var dataUrl = String(reader.result || '');

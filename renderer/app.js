@@ -23,7 +23,8 @@ function modeSelect(id,selected='auto'){return '<div class="field"><label>Jenis 
 
 // --- Theme (light/dark) + language (ID/EN) preferences, stored per PC ---
 let uiMode=localStorage.getItem('synera-mode')==='dark'?'dark':'light';
-let uiLang=localStorage.getItem('synera-lang')==='en'?'en':'id';
+let uiLang=['en','zh'].includes(localStorage.getItem('synera-lang'))?localStorage.getItem('synera-lang'):'id';
+const tt=(id,en,zh)=>uiLang==='zh'?(zh??en):uiLang==='en'?en:id;
 const I18N={
 'Skill':'Skills','Skill terpasang':'Installed skills','Menunggu persetujuan':'Awaiting approval','Pasang skill':'Install skill','Cari di GitHub':'Search GitHub','Pasang dari tautan':'Install from link','Setujui':'Approve','Tolak':'Reject','Hapus':'Remove','Aktif':'On','Mati':'Off','Belum ada skill terpasang. Pasang folder, SKILL.md, atau ZIP skill.':'No skills installed yet. Install a skill folder, SKILL.md, or ZIP.','Skill yang cocok diambil otomatis saat tugas berjalan. Skill dari anggota, ZIP, dan pencarian menunggu persetujuan pemilik.':'Matching skills are picked automatically when a task runs. Skills from members, ZIPs, and search wait for owner approval.','Kata pencarian skill, mis. frontend design':'Skill search words, e.g. frontend design','Tautan GitHub atau ZIP skill':'GitHub link or skill ZIP','file':'files','Sumber':'Source','Skill terpasang dan aktif.':'Skill installed and active.','Skill menunggu persetujuan di menu Skill.':'Skill awaiting approval in the Skills menu.','Ringkasan':'Overview','Kanvas':'Canvas','Kanvas tim':'Team canvas','Serah terima langsung':'Live handoffs','Semua hasil':'All results','Buka hasil':'Open result','Buka chat grup':'Open group chat','bekerja barengan':'working in parallel','Geser kanvas':'Drag canvas','Klik frame untuk membuka hasil asli':'Click a frame to open the real result','Belum ada hasil':'No result yet','Menunggu tugas':'Waiting for a task','Kuota':'Quota','Meninjau':'Reviewing','Kemajuan proyek':'Project progress','Hanya anggota yang disebut yang membalas. Yang lain standby.':'Only named members reply. Others stay standby.','Design system — warna & komponen':'Design system — colors & components','Kartu radius 16, tombol utama biru, status hanya berwarna untuk makna.':'16px radius cards, blue primary button, color only for status meaning.','Hasil kerja anggota tampil di sini saat tugas berjalan.':'Member results appear here while tasks run.','Percakapan':'Conversations','Anggota':'Members','Proyek':'Project','Aktivitas':'Activity','Setelan':'Settings',
 'Ruang kerja':'Workspace','Proyek aktif':'Active project','Pemilik workspace':'Workspace owner','terhubung':'connected','Aktivitas terbaru':'Recent activity','Setelan workspace':'Workspace settings',
@@ -37,6 +38,365 @@ const I18N={
 'Belum ada folder proyek yang terhubung ke ruang ini. Pilih folder melalui Kerjakan proyek atau menu Proyek.':'No project folder is linked to this room yet. Choose a folder via Work on project or the Project menu.','Proyek terpilih:':'Selected project:','Folder PC:':'PC folder:','Status:':'Status:','Info ini dari data internal SYNERA; pesan bos tidak diteruskan ke anggota.':'This info comes from SYNERA internal data; your message was not forwarded to the member.','Belum ada tugas aktif':'No active task','Mingguan':'Weekly','Saat ini':'Current','Bulanan':'Monthly','Token tambahan':'Extra tokens','Harian':'Daily'
 };
 Object.assign(I18N,{'File paralel terisolasi (uji coba)':'Isolated parallel files (preview)','Terintegrasi (salinan)':'Integrated (copy)','Siap ditinjau pemilik':'Ready for owner review','Batas worker paralel':'Parallel worker limit','Progres integrasi salinan':'Copy integration progress','Mode isolasi hanya bekerja pada salinan Git bersih. Source asli tidak digabung atau diubah otomatis.':'Isolation uses a clean Git snapshot. Original source is not merged or changed automatically.','Hasil isolasi':'Isolated result','Revisi integrasi':'Integration revision','Pemeriksaan struktur saja; belum ada pengujian fungsi/build atau penerapan ke source.':'Structural checks only; no functional/build tests or promotion to source.','Menyiapkan pekerjaan terisolasi…':'Preparing isolated work…','Mengerjakan tugas terisolasi…':'Working on isolated task…','Menunggu review':'Awaiting review','Terhalang':'Blocked','Gagal':'Failed','Status belum diketahui':'Unknown status','Lihat detail':'View details','Detail pekerjaan':'Task details','Belum ada laporan':'No report yet','Tidak diperlukan':'Not required','Belum terverifikasi':'Not verified','Tidak ada review visual untuk jenis tugas ini.':'Visual review is not required for this task type.','Review localhost':'Localhost review','Buka pratinjau':'Open preview','Buka browser':'Open browser','Kontrol browser':'Control browser','Salin jawaban':'Copy response','Memulihkan koneksi…':'Reconnecting…','Mengaktifkan koneksi…':'Activating connection…','Membuka halaman…':'Opening page…','Memeriksa…':'Checking…','Mencari…':'Searching…','Membaca…':'Reading…','Sedang bekerja…':'Working…','Menunggu proses provider…':'Waiting for provider…','Status pekerjaan provider belum terverifikasi…':'Provider activity not verified…','Memverifikasi balasan…':'Verifying response…','Tugas perlu tindakan':'Task needs action','Gambar':'Image','Bukti aktual':'Actual evidence','Lihat log lengkap':'View full log'});
+const I18N_ZH={
+ 'Skill':'技能',
+ 'Skill terpasang':'已安装技能',
+ 'Menunggu persetujuan':'等待批准',
+ 'Pasang skill':'安装技能',
+ 'Cari di GitHub':'在 GitHub 搜索',
+ 'Pasang dari tautan':'从链接安装',
+ 'Setujui':'批准',
+ 'Tolak':'拒绝',
+ 'Hapus':'移除',
+ 'Aktif':'已启用',
+ 'Mati':'关闭',
+ 'Belum ada skill terpasang. Pasang folder, SKILL.md, atau ZIP skill.':'尚未安装技能。可安装技能文件夹、SKILL.md 或 ZIP。',
+ 'Skill yang cocok diambil otomatis saat tugas berjalan. Skill dari anggota, ZIP, dan pencarian menunggu persetujuan pemilik.':'任务运行时会自动选取匹配的技能。来自成员、ZIP 和搜索的技能需等待所有者批准。',
+ 'Kata pencarian skill, mis. frontend design':'技能搜索词，如 frontend design',
+ 'Tautan GitHub atau ZIP skill':'GitHub 链接或技能 ZIP',
+ 'file':'文件',
+ 'Sumber':'来源',
+ 'Skill terpasang dan aktif.':'技能已安装并启用。',
+ 'Skill menunggu persetujuan di menu Skill.':'技能正在技能菜单中等待批准。',
+ 'Ringkasan':'概览',
+ 'Kanvas':'画布',
+ 'Kanvas tim':'团队画布',
+ 'Serah terima langsung':'实时交接',
+ 'Semua hasil':'全部结果',
+ 'Buka hasil':'打开结果',
+ 'Buka chat grup':'打开群组聊天',
+ 'bekerja barengan':'并行工作中',
+ 'Geser kanvas':'拖动画布',
+ 'Klik frame untuk membuka hasil asli':'点击画框打开真实结果',
+ 'Belum ada hasil':'暂无结果',
+ 'Menunggu tugas':'等待任务',
+ 'Kuota':'额度',
+ 'Meninjau':'审查中',
+ 'Kemajuan proyek':'项目进度',
+ 'Hanya anggota yang disebut yang membalas. Yang lain standby.':'只有被点名的成员会回复，其他成员待命。',
+ 'Design system — warna & komponen':'设计系统 — 颜色与组件',
+ 'Kartu radius 16, tombol utama biru, status hanya berwarna untuk makna.':'16px 圆角卡片、蓝色主按钮、颜色仅用于状态含义。',
+ 'Hasil kerja anggota tampil di sini saat tugas berjalan.':'任务运行时，成员结果会显示在这里。',
+ 'Percakapan':'对话',
+ 'Anggota':'成员',
+ 'Proyek':'项目',
+ 'Aktivitas':'活动',
+ 'Setelan':'设置',
+ 'Ruang kerja':'工作区',
+ 'Proyek aktif':'当前项目',
+ 'Pemilik workspace':'工作区所有者',
+ 'terhubung':'已连接',
+ 'Aktivitas terbaru':'最新活动',
+ 'Setelan workspace':'工作区设置',
+ 'Ringkasan workspace':'工作区概览',
+ 'Pantau kerja tim, kuota akun, dan proyek dari satu tempat.':'在一个地方监控团队工作、账号额度和项目。',
+ 'Mulai proyek':'开始项目',
+ 'Anggota aktif':'活跃成员',
+ 'Akun terhubung':'已连接账号',
+ 'Sedang bekerja':'正在工作',
+ 'Bekerja':'工作中',
+ 'Tugas dalam proses':'进行中的任务',
+ 'Tugas selesai':'已完成任务',
+ 'Pemeriksaan lulus':'检查已通过',
+ 'PROYEK AKTIF':'当前项目',
+ 'Pilih folder dan masukkan tugas proyek':'选择文件夹并输入项目任务',
+ 'Progres terverifikasi':'已验证进度',
+ 'Buka proyek':'打开项目',
+ 'Tugas tim':'团队任务',
+ 'Lihat semua':'查看全部',
+ 'Selesai':'已完成',
+ 'Koneksi tim':'团队连接',
+ 'Kelola':'管理',
+ 'Aktivitas terakhir':'最近活动',
+ 'Belum ada aktivitas':'暂无活动',
+ 'Log pekerjaan akan tampil di sini':'工作日志将显示在这里',
+ 'Siap':'就绪',
+ 'Dijeda':'已暂停',
+ 'Perlu tindakan':'需要处理',
+ 'Dibatalkan':'已取消',
+ 'Belum ada proyek':'尚无项目',
+ 'Anda':'你',
+ 'Sistem':'系统',
+ 'Hari ini':'今天',
+ 'Belum ada percakapan. Kirim pesan untuk memulai.':'暂无对话。发送消息开始。',
+ 'Kirim':'发送',
+ 'Konteks ruang terpisah':'房间上下文相互独立',
+ 'Enter untuk kirim · Shift+Enter baris baru':'Enter 发送 · Shift+Enter 换行',
+ 'Grup':'群组',
+ 'Pesan pribadi':'私信',
+ 'Buat grup baru':'创建新群组',
+ 'Buat grup':'创建群组',
+ 'Cari grup atau anggota':'搜索群组或成员',
+ 'anggota':'成员',
+ 'Proyek tim':'团队项目',
+ 'Reset chat':'重置聊天',
+ 'Kerjakan proyek':'开始项目工作',
+ 'Buka chat asli':'打开原生聊天',
+ 'Buka tab':'打开标签页',
+ 'Mengerjakan':'处理中',
+ 'Menunggu bantuan':'等待协助',
+ 'Diambil alih pemilik':'已被所有者接管',
+ 'Kembalikan ke anggota':'交还给成员',
+ 'Pratinjau halaman belum tersedia':'页面预览尚不可用',
+ 'Kembali ke chat SYNERA':'返回 SYNERA 聊天',
+ 'Chat asli':'原生聊天',
+ 'Belum ada grup. Buat grup dan pilih anggotanya sendiri.':'尚无群组。创建群组并自行选择成员。',
+ 'Buat grup dan pilih anggota sendiri.':'创建群组并自行选择成员。',
+ 'Login untuk membuka chat asli.':'登录以打开原生聊天。',
+ '3. Buat grup sendiri':'3. 创建你自己的群组',
+ 'Tidak ada grup bawaan. Buat grup, pilih anggota dan perannya, lalu pilih folder proyek.':'没有内置群组。创建群组、选择成员和角色，然后选择项目文件夹。',
+ 'Riwayat SYNERA lokal':'本地 SYNERA 历史',
+ 'Pulihkan tampilan chat':'恢复聊天视图',
+ 'Panel ruang kerja':'工作区面板',
+ 'Pengaturan ruang':'房间设置',
+ 'Ketik pesan atau @nama anggota…':'输入消息或 @成员名…',
+ 'Panggil anggota':'提及成员',
+ 'Lampirkan file':'附加文件',
+ 'Pilih gambar':'选择图片',
+ 'Ke pesan terbaru':'跳到最新消息',
+ '@semuanya':'@所有人',
+ 'Seluruh anggota grup ini':'本群组全部成员',
+ 'Pilih anggota':'选择成员',
+ 'Anggota ruang':'房间成员',
+ 'Proyek ruang':'房间项目',
+ 'Folder belum dipilih':'未选择文件夹',
+ 'Pengawas':'监督者',
+ 'Nonaktif':'未启用',
+ 'Pantau anggota idle dan hasil tugas.':'监控空闲成员和任务结果。',
+ 'Pengawasan otomatis dihentikan.':'自动监督已关闭。',
+ 'Review sebelum selesai':'完成前审查',
+ 'Bukti sesuai jenis tugas':'与任务类型匹配的证据',
+ 'Gunakan sebagai DM':'用作私信',
+ 'Menyiapkan konteks proyek SYNERA.':'正在准备原生 AI 聊天中的项目关联。',
+ 'Hasil tugas tersedia':'任务结果可用',
+ 'Proyek siap':'项目就绪',
+ 'Lokal siap':'本地就绪',
+ 'Tugas lokal diterima':'本地任务已接受',
+ 'Sinkronisasi...':'同步中...',
+ 'Menunggu AI':'等待 AI',
+ 'Konteks belum terverifikasi':'上下文尚未验证',
+ 'Pesan tertahan':'消息已暂留',
+ 'Chat ruang lama':'旧房间聊天',
+ 'Sinkronisasi gagal':'同步失败',
+ 'Pilih folder':'选择文件夹',
+ 'Info proyek':'项目信息',
+ 'Folder terpilih':'已选择文件夹',
+ 'Koneksi mesin proyek lokal':'本地项目引擎连接',
+ 'Lampiran diteruskan':'转发的附件',
+ 'Simpan':'保存',
+ 'Buang':'丢弃',
+ 'Simpan lalu lampirkan langsung di chat layanan.':'保存后，直接在服务聊天中附加。',
+ 'Pilih anggota untuk membuka percakapan.':'选择成员以打开对话。',
+ 'Login akun untuk membuka chat asli.':'登录以打开原生聊天。',
+ 'Coba lagi':'重试',
+ 'Anggota AI':'AI 成员',
+ 'Kelola akun, peran, dan penggunaan kuota.':'管理账号、角色和额度用量。',
+ 'Refresh kuota':'刷新额度',
+ 'Tambah anggota':'添加成员',
+ 'Terhubung':'已连接',
+ 'Belum login':'未登录',
+ 'Sisa kuota':'剩余额度',
+ 'Segarkan kuota':'刷新额度',
+ 'Kuota belum tersedia dari akun ini.':'此账号暂无额度信息。',
+ 'Login untuk melihat kuota akun.':'登录以查看账号额度。',
+ 'Diperbarui':'已更新',
+ 'Kuota belum diperbarui':'额度尚未更新',
+ 'Menunggu login':'等待登录',
+ 'Hapus akun':'移除账号',
+ 'Pengaturan':'设置',
+ 'Izin kendali PC':'PC 控制权限',
+ 'Folder proyek':'项目文件夹',
+ 'Penuh':'完全',
+ 'Chat saja':'仅聊天',
+ 'Folder proyek tertentu (default aman)':'指定项目文件夹（安全默认）',
+ 'Penuh — pegang PC seperti pemilik':'完全 — 像所有者一样控制 PC',
+ 'Chat saja — tanpa kendali PC':'仅聊天 — 无 PC 控制',
+ 'Izinkan file sensitif (.env/.ssh) — hanya izin penuh':'允许敏感文件 (.env/.ssh) — 仅限完全权限',
+ 'Simpan izin':'保存权限',
+ 'Pilih foto':'选择照片',
+ 'Hapus foto':'移除照片',
+ 'Opsional · JPG atau PNG, maks. 10 MB':'可选 · JPG 或 PNG，最大 10 MB',
+ 'Informasi akun':'账号信息',
+ 'Peran':'角色',
+ 'Layanan AI':'AI 服务',
+ 'Tutup':'关闭',
+ 'Workspace lokal terpisah untuk setiap grup dan DM.':'每个群组和私信都有独立的本地工作区。',
+ 'Ganti ruang':'切换房间',
+ 'Belum ada folder dipilih':'尚未选择文件夹',
+ 'Jeda':'暂停',
+ 'Lanjutkan':'继续',
+ 'Batalkan':'取消',
+ 'Papan pekerjaan':'工作看板',
+ 'Tambah tugas':'添加任务',
+ 'Antrean':'排队中',
+ 'Dikerjakan':'进行中',
+ 'Instruksi proyek':'项目指令',
+ 'Otomatis':'自动',
+ 'Tujuan pekerjaan':'工作目标',
+ 'Jelaskan pekerjaan yang harus diselesaikan...':'描述需要完成的工作...',
+ 'Jenis tugas':'任务类型',
+ 'Pemeriksaan read-only':'只读检查',
+ 'Pekerjaan file / dokumen':'文件 / 文档工作',
+ 'Pengembangan & validasi script':'开发与脚本验证',
+ 'Pengembangan & review visual':'开发与视觉审查',
+ 'URL preview':'预览 URL',
+ 'Peninjau':'审查者',
+ 'Mulai kerja tim':'开始团队工作',
+ 'Mulai kerja pribadi':'开始个人工作',
+ 'Opsi kerja':'工作选项',
+ 'Review visual':'视觉审查',
+ 'Belum ada screenshot QA':'尚无 QA 截图',
+ 'Hasil review localhost akan muncul di sini.':'Localhost 审查结果将显示在这里。',
+ 'Belum ada peninjau':'尚无审查者',
+ 'Terverifikasi':'已验证',
+ 'Perlu review':'需要审查',
+ 'Lihat hasil':'查看结果',
+ 'Minta revisi':'请求修改',
+ 'Log pengawasan':'监督日志',
+ 'Log perintah dan hasil kerja ruang ini. Perintah dijalankan anggota AI, bukan ketik manual.':'本房间的命令与结果日志。命令由 AI 成员运行，而非手动输入。',
+ 'Bersihkan tampilan':'清除视图',
+ 'Hentikan proses':'停止进程',
+ 'Log perintah & hasil':'命令与结果日志',
+ 'Belum ada log pekerjaan di ruang ini.':'本房间尚无工作日志。',
+ 'Bukti pemeriksaan':'检查证据',
+ 'Pemeriksaan':'检查',
+ 'Lulus':'已通过',
+ 'Belum ada bukti pemeriksaan.':'尚无检查证据。',
+ 'Belum ada aktivitas ·':'暂无活动 ·',
+ 'Pengaturan sistem dan preferensi SYNERA.':'SYNERA 系统设置与偏好。',
+ 'Umum':'通用',
+ 'Otomatisasi':'自动化',
+ 'Akun & keamanan':'账号与安全',
+ 'Tentang & update':'关于与更新',
+ 'Tampilan aplikasi':'应用外观',
+ 'Konsep visual':'视觉概念',
+ 'Pilih tampilan yang akan digunakan.':'选择要使用的外观。',
+ 'Pembaruan kuota otomatis':'自动更新额度',
+ 'Segarkan data kuota saat halaman anggota terbuka.':'打开成员页面时刷新额度数据。',
+ 'Pemberitahuan aktivitas':'活动通知',
+ 'Tampilkan aktivitas anggota dan hasil tugas.':'显示成员活动和任务结果。',
+ 'Penyimpanan lokal':'本地存储',
+ 'Data workspace':'工作区数据',
+ 'Profil, proyek, percakapan, dan pengaturan disimpan di PC.':'个人资料、项目、对话和设置保存在此 PC 上。',
+ 'Data aplikasi':'应用数据',
+ 'Data Kantor AI tetap tersimpan aman di lokasi lama.':'Kantor AI 数据仍安全保存在原位置。',
+ 'Buka pengelolaan akun':'打开账号管理',
+ 'Otomatisasi kerja':'工作自动化',
+ 'Turbo & persetujuan otomatis':'Turbo 与自动批准',
+ 'Otomatis untuk operasi yang diizinkan dalam folder proyek.':'自动执行项目文件夹内允许的操作。',
+ 'Pengawas tugas':'任务监督者',
+ 'Tindak lanjuti anggota yang idle ketika tugas masih aktif.':'任务仍在进行时跟进空闲成员。',
+ 'Pindah konteks otomatis':'自动切换上下文',
+ 'Gunakan ringkasan serah-terima saat konteks penuh.':'上下文已满时使用交接摘要。',
+ 'Mode hemat':'省电模式',
+ 'Istirahatkan browser anggota yang standby.':'让待命成员的浏览器休眠。',
+ 'Diatur oleh engine saat ini':'目前由引擎管理',
+ 'Akun dan keamanan':'账号与安全',
+ 'Profil anggota terisolasi':'隔离的成员资料',
+ 'Session browser per akun, login manual.':'每个账号独立浏览器会话，手动登录。',
+ 'Pengelola akun AI':'AI 账号管理器',
+ 'Tambah, ubah, hapus, dan login akun.':'添加、编辑、移除账号并登录。',
+ 'Versi aplikasi':'应用版本',
+ 'Versi aplikasi terpasang.':'已安装的应用版本。',
+ 'Cek pembaruan':'检查更新',
+ 'Update tersedia':'有可用更新',
+ 'Update sekarang':'立即更新',
+ 'Versi baru SYNERA tersedia. Update dipasang otomatis tanpa menu setup, aplikasi keluar dan masuk lagi, data tetap utuh.':'有新版 SYNERA 可用。更新将自动安装，无需设置界面；应用会重启，数据保持完整。',
+ 'Mengunduh update...':'正在下载更新...',
+ 'Update gagal':'更新失败',
+ 'Tidak ada versi terbaru.':'没有更新的版本。',
+ 'Nanti saja':'稍后',
+ 'Selamat datang di SYNERA':'欢迎使用 SYNERA',
+ 'Tiga langkah, semua bisa dilewati dan dilanjutkan dari Setelan.':'三个步骤，均可跳过并从设置继续。',
+ '1. Tambah anggota pertama':'1. 添加你的第一位成员',
+ 'Pilih layanan Muse, ChatGPT, Gemini, atau Claude, lalu login manual di jendela anggota. Password tidak disimpan aplikasi.':'选择 Muse、ChatGPT、Gemini 或 Claude，然后在成员窗口手动登录。应用绝不保存密码。',
+ '2. Pilih folder proyek lokal':'2. 选择本地项目文件夹',
+ 'Anggota bekerja langsung di folder proyek PC ini. Chat bersih tanpa kata tambahan; SYNERA mengenali proyek secara internal.':'成员直接在此 PC 的项目文件夹中工作。聊天保持干净，不添加额外文字；SYNERA 会在内部识别项目。',
+ 'Lewati dulu':'暂时跳过',
+ 'Pengaturan grup':'群组设置',
+ 'Nama grup':'群组名称',
+ 'Anggota grup':'群组成员',
+ 'Hapus grup':'删除群组',
+ 'Batal':'取消',
+ 'Pengaturan anggota':'成员设置',
+ 'Nama anggota':'成员名称',
+ 'Login manual; password tidak disimpan aplikasi.':'手动登录；应用绝不保存密码。',
+ 'Hapus anggota':'移除成员',
+ 'Tambah grup':'添加群组',
+ 'Buka akun ruang':'打开房间账号',
+ 'Pilih ruang proyek':'选择项目房间',
+ 'Ruang':'房间',
+ 'Pilih':'选择',
+ 'Instruksi':'指令',
+ 'Tambahkan':'添加',
+ 'Server preview':'预览服务器',
+ 'Sudah berjalan / tidak perlu':'已在运行 / 不需要',
+ 'Commit lokal otomatis':'自动本地提交',
+ 'Push dan buat PR otomatis setelah review lulus':'审查通过后自动推送并创建 PR',
+ 'Merge PR otomatis setelah review lulus':'审查通过后自动合并 PR',
+ 'Izinkan AI menjalankan perintah sistem dengan hak akun Windows saya':'允许 AI 以我的 Windows 账号权限运行系统命令',
+ 'Catatan QA':'QA 备注',
+ 'Tambahkan ke instruksi':'添加到指令',
+ 'Explorer proyek':'项目浏览器',
+ 'Gambar':'图片',
+ 'Teruskan lampiran':'转发附件',
+ 'Teruskan':'转发',
+ 'Folder proyek lokal':'本地项目文件夹',
+ 'Mulai kerja':'开始工作',
+ 'Pilih folder untuk menghubungkan konteks. Instruksi lokal bisa dikirim lewat DM atau tombol Mulai kerja.':'选择文件夹以关联上下文。本地指令可通过私信或“开始工作”按钮发送。',
+ 'Riwayat SYNERA sebelumnya':'之前的 SYNERA 历史',
+ 'Belum ada riwayat custom sebelumnya.':'没有之前的自定义历史。',
+ 'Belum ada folder proyek yang terhubung ke ruang ini. Pilih folder melalui Kerjakan proyek atau menu Proyek.':'本房间尚未关联项目文件夹。通过“开始项目工作”或项目菜单选择文件夹。',
+ 'Proyek terpilih:':'已选项目：',
+ 'Folder PC:':'PC 文件夹：',
+ 'Status:':'状态：',
+ 'Info ini dari data internal SYNERA; pesan bos tidak diteruskan ke anggota.':'此信息来自 SYNERA 内部数据；你的消息未转发给成员。',
+ 'Belum ada tugas aktif':'没有进行中的任务',
+ 'Mingguan':'每周',
+ 'Saat ini':'当前',
+ 'Bulanan':'每月',
+ 'Token tambahan':'额外 token',
+ 'Harian':'每日',
+ 'File paralel terisolasi (uji coba)':'隔离并行文件（预览）',
+ 'Terintegrasi (salinan)':'已集成（副本）',
+ 'Siap ditinjau pemilik':'等待所有者审查',
+ 'Batas worker paralel':'并行 worker 上限',
+ 'Progres integrasi salinan':'副本集成进度',
+ 'Mode isolasi hanya bekerja pada salinan Git bersih. Source asli tidak digabung atau diubah otomatis.':'隔离使用干净的 Git 快照。原始源码不会被自动合并或修改。',
+ 'Hasil isolasi':'隔离结果',
+ 'Revisi integrasi':'集成版本',
+ 'Pemeriksaan struktur saja; belum ada pengujian fungsi/build atau penerapan ke source.':'仅结构检查；尚未进行功能/build 测试，也未应用到源码。',
+ 'Menyiapkan pekerjaan terisolasi…':'正在准备隔离工作…',
+ 'Mengerjakan tugas terisolasi…':'正在处理隔离任务…',
+ 'Menunggu review':'等待审查',
+ 'Terhalang':'已阻塞',
+ 'Gagal':'失败',
+ 'Status belum diketahui':'状态未知',
+ 'Lihat detail':'查看详情',
+ 'Detail pekerjaan':'任务详情',
+ 'Belum ada laporan':'尚无报告',
+ 'Tidak diperlukan':'不需要',
+ 'Belum terverifikasi':'未验证',
+ 'Tidak ada review visual untuk jenis tugas ini.':'此任务类型不需要视觉审查。',
+ 'Review localhost':'Localhost 审查',
+ 'Buka pratinjau':'打开预览',
+ 'Buka browser':'打开浏览器',
+ 'Kontrol browser':'控制浏览器',
+ 'Salin jawaban':'复制回复',
+ 'Memulihkan koneksi…':'正在重新连接…',
+ 'Mengaktifkan koneksi…':'正在激活连接…',
+ 'Membuka halaman…':'正在打开页面…',
+ 'Memeriksa…':'正在检查…',
+ 'Mencari…':'正在搜索…',
+ 'Membaca…':'正在读取…',
+ 'Sedang bekerja…':'工作中…',
+ 'Menunggu proses provider…':'等待服务商…',
+ 'Status pekerjaan provider belum terverifikasi…':'服务商活动尚未验证…',
+ 'Memverifikasi balasan…':'正在验证回复…',
+ 'Tugas perlu tindakan':'任务需要处理',
+ 'Bukti aktual':'实际证据',
+ 'Lihat log lengkap':'查看完整日志',
+};
 const I18N_PATTERNS=[
  [/^Mengaktifkan sesi (.+)…$/,'Activating $1 session…'],[/^Informasi akun (.+)$/,'Account info: $1'],
  [/^(.+) mesin SYNERA berjalan…$/,'$1 SYNERA engine running…'],[/^(.+) alat lokal (.+)$/,'$1 local tool $2'],[/^(.+) hasil alat (.+) diterima, melanjutkan…$/,'$1 tool result $2 received, continuing…'],[/^(.+) hasil alat (.+) belum berhasil, melanjutkan…$/,'$1 tool result $2 not yet successful, continuing…'],[/^(.+) sedang mengetik…$/,'$1 is typing…'],[/^(.+) memeriksa hasil tim…$/,'$1 is reviewing the team result…'],[/^(.+) menyiapkan pembagian tugas tim…$/,'$1 is preparing the team assignments…'],[/^(.+) bagian selesai, menunggu penggabungan…$/,'$1 part done, waiting for merge…'],[/^(.+) menunggu bantuan pemilik di Browser SYNERA…$/,'$1 waiting for owner help in Browser SYNERA…'],[/^(.+) membuka Browser SYNERA…$/,'$1 opening SYNERA Browser…'],[/^(.+) menyinkronkan riwayat chat…$/,'$1 syncing chat history…'],[/^(.+) terhalang, pengawas menindaklanjuti…$/,'$1 blocked, supervisor following up…'],
@@ -49,16 +409,59 @@ const I18N_PATTERNS=[
  [/^Informasi akun (.+)$/,'Account info $1'],
  [/^(\d+) members · Belum ada proyek$/,'$1 members · No project yet'],[/^(\d+) anggota · Belum ada proyek$/,'$1 members · No project yet'],
 ];
+const I18N_PATTERNS_ZH=[
+ [/^Mengaktifkan sesi (.+)…$/, '正在激活 $1 会话…'],
+ [/^Informasi akun (.+)$/, '账号信息：$1'],
+ [/^(.+) mesin SYNERA berjalan…$/, '$1 SYNERA 引擎运行中…'],
+ [/^(.+) alat lokal (.+)$/, '$1 本地工具 $2'],
+ [/^(.+) hasil alat (.+) diterima, melanjutkan…$/, '$1 工具结果 $2 已收到，继续中…'],
+ [/^(.+) hasil alat (.+) belum berhasil, melanjutkan…$/, '$1 工具结果 $2 尚未成功，继续中…'],
+ [/^(.+) sedang mengetik…$/, '$1 正在输入…'],
+ [/^(.+) memeriksa hasil tim…$/, '$1 正在审查团队结果…'],
+ [/^(.+) menyiapkan pembagian tugas tim…$/, '$1 正在准备团队分工…'],
+ [/^(.+) bagian selesai, menunggu penggabungan…$/, '$1 部分已完成，等待合并…'],
+ [/^(.+) menunggu bantuan pemilik di Browser SYNERA…$/, '$1 正在 SYNERA 浏览器中等待所有者协助…'],
+ [/^(.+) membuka Browser SYNERA…$/, '$1 正在打开 SYNERA 浏览器…'],
+ [/^(.+) menyinkronkan riwayat chat…$/, '$1 正在同步聊天历史…'],
+ [/^(.+) terhalang, pengawas menindaklanjuti…$/, '$1 已阻塞，监督者跟进中…'],
+ [/^(.+) pengawas mengingatkan: masih bekerja, menunggu hasil…$/, '$1 监督者提醒：仍在工作，等待结果…'],
+ [/^(.+) serah terima belum masuk, pengawas tetap memegang pekerjaan ini…$/, '$1 交接尚未送达，监督者仍在跟进此工作…'],
+ [/^(.+) pengawas: belum ada laporan selesai, titik macet di anggota ini — periksa akunnya$/, '$1 监督者：尚无完成报告，卡点在此成员 — 请检查其账号'],
+ [/^(.+) menunggu giliran…$/, '$1 等待轮次…'],
+ [/^(.+) sedang membuat media…$/, '$1 正在创建媒体…'],
+ [/^(\d+) terhubung$/, '$1 已连接'],
+ [/^(\d+) bekerja barengan$/, '$1 并行工作中'],
+ [/^Kanvas tim — (.+)$/, '团队画布 — $1'],
+ [/^(.+) · (\d+) bekerja barengan$/, '$1 · $2 并行工作中'],
+ [/^(\d+) anggota$/, '$1 位成员'],
+ [/^(\d+) anggota · Belum ada proyek$/, '$1 位成员 · 尚无项目'],
+ [/^(.+) · Belum ada proyek$/, '$1 · 尚无项目'],
+ [/^(\d+) anggota · (.+)$/, '$1 位成员 · $2'],
+ [/^Ketik pesan untuk (.+)…$/, '给 $1 发消息…'],
+ [/^Memuat chat asli (.+)\.\.\.$/, '正在加载原生 $1 聊天...'],
+ [/^Sisa kuota (.+)$/, '$1 剩余额度'],
+ [/^Diperbarui (.+)$/, '已更新 $1'],
+ [/^Progres terverifikasi · (\d+)%$/, '已验证进度 · $1%'],
+ [/^Izin (.+) disimpan: (.+)$/, '$1 的权限已保存：$2'],
+ [/^PC dicabut: (.+)$/, 'PC 已撤销：$1'],
+ [/^Versi (.+) tersedia\. Buka unduhan\?$/, '版本 $1 可用。打开下载？'],
+ [/^Folder izin, mis\. (.+)$/, '允许的文件夹，如 $1'],
+ [/^Instruksi untuk (.+)$/, '给 $1 的指令'],
+ [/^Kerjakan proyek - (.+)$/, '开始项目工作 - $1'],
+ [/^Informasi akun (.+)$/, '账号信息 $1'],
+ [/^(\d+) members · Belum ada proyek$/, '$1 位成员 · 尚无项目'],
+ [/^(\d+) anggota · Belum ada proyek$/, '$1 位成员 · 尚无项目'],
+];
 function trText(txt){
- if(uiLang!=='en'||!txt)return txt;
+ if(uiLang==='id'||!txt)return txt;
  const trimmed=txt.trim();if(!trimmed)return txt;
- let out=I18N[trimmed];
- if(!out){for(const [re,rep] of I18N_PATTERNS){if(re.test(trimmed)){out=trimmed.replace(re,rep);break;}}}
+ let out=(uiLang==='zh'?I18N_ZH:I18N)[trimmed];
+ if(!out){for(const [re,rep] of (uiLang==='zh'?I18N_PATTERNS_ZH:I18N_PATTERNS)){if(re.test(trimmed)){out=trimmed.replace(re,rep);break;}}}
  if(!out)return txt;
  return txt.replace(trimmed,out);
 }
 function translateUi(root){
- if(uiLang!=='en'||!root)return;
+ if(uiLang==='id'||!root)return;
  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
  for(const n of nodes){
@@ -82,8 +485,8 @@ const moonIcon=()=>svgIcon('<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8
 const globeIcon=()=>svgIcon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/>');
 function prefButtons(){
  const dark=uiMode==='dark';
- const modeTitle=uiLang==='en'?(dark?'Switch to light mode':'Switch to dark mode'):(dark?'Ganti ke mode terang':'Ganti ke mode gelap');
- const langTitle=uiLang==='en'?'Switch language to Indonesian (ID)':'Ganti bahasa ke English (EN)';
+ const modeTitle=dark?tt('Ganti ke mode terang','Switch to light mode','切换到浅色模式'):tt('Ganti ke mode gelap','Switch to dark mode','切换到深色模式');
+ const langTitle=uiLang==='en'?'Switch language to Chinese (ZH)':uiLang==='zh'?'切换语言为印尼语 (ID)':'Ganti bahasa ke English (EN)';
  return '<button type="button" class="icon-btn pref-btn" data-act="toggle-mode" title="'+modeTitle+'" aria-label="'+modeTitle+'">'+(dark?sunIcon():moonIcon())+'</button>'
  +'<button type="button" class="icon-btn pref-btn lang-btn" data-act="toggle-lang" title="'+langTitle+'" aria-label="'+langTitle+'">'+globeIcon()+'<span>'+uiLang.toUpperCase()+'</span></button>';
 }
@@ -114,9 +517,9 @@ function avatarStack(list){return '<div class="avatars">'+list.map(t=>avatar(t,'
 function logo(){return '<img class="logo" alt="Logo SYNERA" src="synera-logo.webp">'}
 function timeNow(){return new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}
 let updateInfo=null,updateBusy=false;
-function bellButton(){const label=updateInfo?.updateAvailable?(uiLang==='en'?'Update available':'Update tersedia'):(uiLang==='en'?'Latest activity':'Aktivitas terbaru');return '<span class="bell-wrap">'+ib('bell','notifications',label)+(updateInfo?.updateAvailable?'<span class="bell-badge" aria-label="1">1</span>':'')+'</span>'}
+function bellButton(){const label=updateInfo?.updateAvailable?(tt('Update tersedia','Update available','有可用更新')):(tt('Aktivitas terbaru','Latest activity','最新活动'));return '<span class="bell-wrap">'+ib('bell','notifications',label)+(updateInfo?.updateAvailable?'<span class="bell-badge" aria-label="1">1</span>':'')+'</span>'}
 async function refreshUpdate(){try{const r=await api.checkUpdate();if(r&&(r.updateAvailable!==!!updateInfo?.updateAvailable||r.latestVersion!==updateInfo?.latestVersion)){updateInfo=r;shell();}else updateInfo=r;}catch{}}
-function updatePanel(){if(!updateInfo?.updateAvailable)return '';const en=uiLang==='en';return '<section class="card padded update-panel"><div class="card-head"><h2>'+(en?'Update available':'Update tersedia')+'</h2>'+badge('v'+e(updateInfo.latestVersion),'accent')+'</div><p>'+(en?'A new SYNERA version is available. The update installs automatically with no setup screens; the app restarts and your data stays intact.':'Versi baru SYNERA tersedia. Update dipasang otomatis tanpa menu setup, aplikasi keluar dan masuk lagi, data tetap utuh.')+'</p><p><small>'+(en?'Current version':'Versi sekarang')+' v'+e(updateInfo.currentVersion||updateInfo.current||'')+' → v'+e(updateInfo.latestVersion)+'</small></p></section>'}
+function updatePanel(){if(!updateInfo?.updateAvailable)return '';return '<section class="card padded update-panel"><div class="card-head"><h2>'+tt('Update tersedia','Update available','有可用更新')+'</h2>'+badge('v'+e(updateInfo.latestVersion),'accent')+'</div><p>'+tt('Versi baru SYNERA tersedia. Update dipasang otomatis tanpa menu setup, aplikasi keluar dan masuk lagi, data tetap utuh.','A new SYNERA version is available. The update installs automatically with no setup screens; the app restarts and your data stays intact.','有新版 SYNERA 可用。更新将自动安装，无需设置界面；应用会重启，数据保持完整。')+'</p><p><small>'+tt('Versi sekarang','Current version','当前版本')+' v'+e(updateInfo.currentVersion||updateInfo.current||'')+' → v'+e(updateInfo.latestVersion)+'</small></p></section>'}
 function notify(text){const t=$('#toast');t.innerHTML=icon('checkcircle')+'<span>'+e(trText(text))+'</span>';t.hidden=false;clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>t.hidden=true,2800)}
 function navBtn([id,label,ico]){return '<button class="nav-btn '+(currentPage===id?'active':'')+'" data-nav="'+id+'" title="'+label+'">'+icon(ico)+'<span class="nav-label">'+label+'</span>'+(id==='chat'?'<span class="nav-num">'+groups.length+'</span>':'')+'</button>'}
 function oldShell(){const app=$('#app');app.dataset.theme=theme;app.dataset.mode=uiMode;app.dataset.lang=uiLang;document.documentElement.lang=uiLang;app.innerHTML='<aside class="sidebar"><div class="brand">'+logo()+'<div><div class="brand-title">SYNERA</div><div class="brand-sub">AI Workspace</div></div></div><div class="section-label">Ruang kerja</div><nav class="nav">'+navItems.slice(0,6).map(navBtn).join('')+'</nav><div class="section-label">Developer tools</div><nav class="nav">'+navItems.slice(6,7).map(navBtn).join('')+'</nav><div class="side-footer"><button class="mini-project" data-nav="project"><span class="picon">'+icon('project','sm')+'</span><span><b style="font-size:11px">SYNERA Desktop</b><small style="display:block;margin-top:4px">Proyek aktif</small></span></button><nav class="nav">'+navBtn(navItems[7])+'</nav><div class="side-user"><span class="useravatar">A</span><div class="user-copy"><b>Angga</b><small>Pemilik workspace</small></div>'+icon('chevron','sm')+'</div></div></aside><header class="topbar"><div class="top-brand">'+logo()+'<b>SYNERA</b></div><div class="crumb"><span>Workspace</span>'+icon('right','sm')+'<b>'+navItems.find(x=>x[0]===currentPage)[1]+'</b></div><nav class="top-nav">'+navItems.map(navBtn).join('')+'</nav><div class="top-actions"><span class="live-chip"><span class="status-dot"></span>'+team.filter(t=>t.connected).length+' terhubung</span>'+prefButtons()+bellButton()+'<button type="button" class="useravatar" data-nav="settings" title="Setelan workspace">A</button></div></header><main id="main" class="main"></main><dialog id="dialog"></dialog><div id="toast" class="toast" hidden></div>';renderPage()}
@@ -243,7 +646,7 @@ function baseMessageMarkup(m){if(m.browser){let t=getAgent(m.sender)||{name:m.na
 function baseChatPage(){
  let cr=currentRoom(),g=groups.find(x=>x.id===room),rs=roster(),ms=messages.get(room)||[];
  let attachments=clipboardDraftHtml(room);
- return '<div class="chat-layout '+(!contextOpen?'hide-context':'')+'"><aside class="conversations"><div class="conv-head"><h2>Percakapan</h2>'+ib('plus','new-group','Buat grup')+'</div><label class="search">'+icon('search','sm')+'<input id="conv-search" placeholder="Cari grup atau anggota"></label><div class="conv-scroll"><div class="conv-label">Grup <button data-act="new-group" title="Tambah grup">'+icon('plus','sm')+'</button></div><div id="group-rows">'+groups.map(x=>chatRow(x,true)).join('')+'</div><div class="conv-label">Pesan pribadi <span>'+team.length+'</span></div><div id="dm-rows">'+team.map(x=>chatRow(x,false)).join('')+'</div></div><div class="conv-bottom">'+button('Buat grup baru','new-group','plus')+'</div></aside><section class="chat-area"><header class="chat-head">'+(cr?(g?groupAvatar(g):profileAvatar(cr)):avatar({name:'S',color:'#486d94'}))+'<button class="room-title" '+(g?'data-act="edit-group"':'data-act="account-info" data-id="'+e(cr?.id)+'"')+'><strong>'+e(cr?.name||'Percakapan')+icon('chevron','sm')+'</strong><small>'+e(g?rs.length+' anggota · '+g.project:cr?.role+(projectPath?' · Proyek: '+projectName:' · Belum ada proyek'))+(!g&&projectPath?' <span id="dm-inline-status" title="'+e(dmContextStates.get(room)?.message||'Koneksi mesin proyek lokal')+'" style="color:#2563eb">· '+e(dmInlineStatus(dmContextStates.get(room)))+'</span>':'')+'</small></button><div class="chat-actions">'+(g?button('Proyek tim','open-project','project','primary')+button(uiLang==='en'?'Restore session':'Pulihkan sesi','reset-chat','refresh'):(projectPath?'<button type="button" data-act="claim-dm" class="btn primary" '+(dmContextStates.get(room)?.state==='foreign'?'':'hidden')+'>Gunakan sebagai DM</button>':'')+button('Kerjakan proyek','dm-project','project','primary')+(cr?.connected?(nativeOpenRoom===room?button('Kembali ke chat SYNERA','close-native','chat'):button('Buka chat asli','open-native','external')):button('Login '+(cr?.provider||''),'open-account','external','primary','data-id="'+e(cr?.id)+'"'))+button(uiLang==='en'?'Restore session':'Pulihkan sesi','reset-chat','refresh')+ib('clock','dm-archive','Riwayat SYNERA lokal'))+ib('panel','toggle-context','Panel ruang kerja')+ib('menu','room-menu','Pengaturan ruang')+'</div></header>'+((!g&&cr&&!cr.connected)||(!g&&nativeOpenRoom===room)?nativeDmMarkup(cr):'<div class="message-stream"><div class="messages" data-room="'+e(room)+'"><div class="date-label">Hari ini</div>'+ms.map(messageMarkup).join('')+(!ms.length?'<div class="empty">Belum ada percakapan. Kirim pesan untuk memulai.</div>':'')+(typingByRoom.get(room)||[]).map(line=>'<div class="typing work-status"><span class="dots"><i></i><i></i><i></i></span><span>'+e(line)+'</span></div>').join('')+'</div><button type="button" class="jump-bottom" data-act="jump-bottom" aria-label="Ke pesan terbaru" title="Ke pesan terbaru" hidden><span class="jump-arrow" aria-hidden="true"></span></button></div><footer class="message-footer"><form id="compose-form" class="composer"><div class="pill-row">'+attachments+'</div><textarea id="message" class="composer-input" placeholder="'+(g?'Ketik pesan atau @nama anggota…':'Ketik pesan untuk '+e(cr?.name||'anggota')+'…')+'">'+e(drafts.get(room)||'')+'</textarea><div class="composer-bottom"><div class="mention-anchor"><button type="button" class="ico-button mention-button" data-act="mention" title="Panggil anggota" aria-expanded="'+mentionOpen+'">@</button><div id="mention-wrap">'+mentionMarkup()+'</div></div><button type="button" class="ico-button" data-act="attach" title="Lampirkan file">'+icon('attach')+'</button><button type="button" class="ico-button" data-act="send-image" title="Pilih gambar">'+icon('image')+'</button><input id="attachment-input" type="file" multiple hidden><button type="submit" class="btn primary">'+icon('send','sm')+' Kirim</button></div></form><div class="composer-hint">'+icon('shield','sm')+' Konteks ruang terpisah <span style="margin-left:auto">Enter untuk kirim · Shift+Enter baris baru</span></div></footer>')+'</section><aside class="context"><div class="context-title"><h2>Anggota ruang</h2><span class="badge good">'+rs.filter(x=>x.connected).length+' Live</span></div>'+rs.map(t=>'<div class="list-row">'+avatar(t,'',true)+'<div class="grow"><b>'+e(t.name)+'</b><small>'+e(t.role)+'</small></div>'+badge(t.status,t.status==='Bekerja'?'accent':'')+'</div>').join('')+'<div class="context-section"><div class="context-title"><h2>Proyek ruang</h2>'+icon('project','sm')+'</div><div class="room-project"><b style="font-size:13px">'+e(projectName)+'</b><small style="display:block;margin-top:5px">'+e(projectPath||'Folder belum dipilih')+'</small>'+progress(projectPct)+'<div style="display:flex;justify-content:space-between"><small>'+e(projectStatus)+'</small><b style="font-size:11px">'+projectPct+'%</b></div>'+button('Buka proyek','open-project','arrow')+(!g?dmContextMarkup():'')+'</div></div><div class="context-section"><div class="context-title"><h2>Pengawas</h2>'+badge(settingState.supervisor?'Aktif':'Nonaktif',settingState.supervisor?'good':'warn')+'</div><p class="screen-note" style="margin-top:8px">'+e(settingState.supervisor?'Pantau anggota idle dan hasil tugas.':'Pengawasan otomatis dihentikan.')+'</p><div class="list-row" style="padding:9px 0"><span class="stat-icon" style="width:27px;height:27px">'+icon('shield','sm')+'</span><div class="grow"><b>Review sebelum selesai</b><small>Bukti sesuai jenis tugas</small></div></div></div></aside></div>'
+ return '<div class="chat-layout '+(!contextOpen?'hide-context':'')+'"><aside class="conversations"><div class="conv-head"><h2>Percakapan</h2>'+ib('plus','new-group','Buat grup')+'</div><label class="search">'+icon('search','sm')+'<input id="conv-search" placeholder="Cari grup atau anggota"></label><div class="conv-scroll"><div class="conv-label">Grup <button data-act="new-group" title="Tambah grup">'+icon('plus','sm')+'</button></div><div id="group-rows">'+groups.map(x=>chatRow(x,true)).join('')+'</div><div class="conv-label">Pesan pribadi <span>'+team.length+'</span></div><div id="dm-rows">'+team.map(x=>chatRow(x,false)).join('')+'</div></div><div class="conv-bottom">'+button('Buat grup baru','new-group','plus')+'</div></aside><section class="chat-area"><header class="chat-head">'+(cr?(g?groupAvatar(g):profileAvatar(cr)):avatar({name:'S',color:'#486d94'}))+'<button class="room-title" '+(g?'data-act="edit-group"':'data-act="account-info" data-id="'+e(cr?.id)+'"')+'><strong>'+e(cr?.name||'Percakapan')+icon('chevron','sm')+'</strong><small>'+e(g?rs.length+' anggota · '+g.project:cr?.role+(projectPath?' · Proyek: '+projectName:' · Belum ada proyek'))+(!g&&projectPath?' <span id="dm-inline-status" title="'+e(dmContextStates.get(room)?.message||'Koneksi mesin proyek lokal')+'" style="color:#2563eb">· '+e(dmInlineStatus(dmContextStates.get(room)))+'</span>':'')+'</small></button><div class="chat-actions">'+(g?button('Proyek tim','open-project','project','primary')+button(tt('Pulihkan sesi','Restore session','恢复会话'),'reset-chat','refresh'):(projectPath?'<button type="button" data-act="claim-dm" class="btn primary" '+(dmContextStates.get(room)?.state==='foreign'?'':'hidden')+'>Gunakan sebagai DM</button>':'')+button('Kerjakan proyek','dm-project','project','primary')+(cr?.connected?(nativeOpenRoom===room?button('Kembali ke chat SYNERA','close-native','chat'):button('Buka chat asli','open-native','external')):button('Login '+(cr?.provider||''),'open-account','external','primary','data-id="'+e(cr?.id)+'"'))+button(tt('Pulihkan sesi','Restore session','恢复会话'),'reset-chat','refresh')+ib('clock','dm-archive','Riwayat SYNERA lokal'))+ib('panel','toggle-context','Panel ruang kerja')+ib('menu','room-menu','Pengaturan ruang')+'</div></header>'+((!g&&cr&&!cr.connected)||(!g&&nativeOpenRoom===room)?nativeDmMarkup(cr):'<div class="message-stream"><div class="messages" data-room="'+e(room)+'"><div class="date-label">Hari ini</div>'+ms.map(messageMarkup).join('')+(!ms.length?'<div class="empty">Belum ada percakapan. Kirim pesan untuk memulai.</div>':'')+(typingByRoom.get(room)||[]).map(line=>'<div class="typing work-status"><span class="dots"><i></i><i></i><i></i></span><span>'+e(line)+'</span></div>').join('')+'</div><button type="button" class="jump-bottom" data-act="jump-bottom" aria-label="Ke pesan terbaru" title="Ke pesan terbaru" hidden><span class="jump-arrow" aria-hidden="true"></span></button></div><footer class="message-footer"><form id="compose-form" class="composer"><div class="pill-row">'+attachments+'</div><textarea id="message" class="composer-input" placeholder="'+(g?'Ketik pesan atau @nama anggota…':'Ketik pesan untuk '+e(cr?.name||'anggota')+'…')+'">'+e(drafts.get(room)||'')+'</textarea><div class="composer-bottom"><div class="mention-anchor"><button type="button" class="ico-button mention-button" data-act="mention" title="Panggil anggota" aria-expanded="'+mentionOpen+'">@</button><div id="mention-wrap">'+mentionMarkup()+'</div></div><button type="button" class="ico-button" data-act="attach" title="Lampirkan file">'+icon('attach')+'</button><button type="button" class="ico-button" data-act="send-image" title="Pilih gambar">'+icon('image')+'</button><input id="attachment-input" type="file" multiple hidden><button type="submit" class="btn primary">'+icon('send','sm')+' Kirim</button></div></form><div class="composer-hint">'+icon('shield','sm')+' Konteks ruang terpisah <span style="margin-left:auto">Enter untuk kirim · Shift+Enter baris baru</span></div></footer>')+'</section><aside class="context"><div class="context-title"><h2>Anggota ruang</h2><span class="badge good">'+rs.filter(x=>x.connected).length+' Live</span></div>'+rs.map(t=>'<div class="list-row">'+avatar(t,'',true)+'<div class="grow"><b>'+e(t.name)+'</b><small>'+e(t.role)+'</small></div>'+badge(t.status,t.status==='Bekerja'?'accent':'')+'</div>').join('')+'<div class="context-section"><div class="context-title"><h2>Proyek ruang</h2>'+icon('project','sm')+'</div><div class="room-project"><b style="font-size:13px">'+e(projectName)+'</b><small style="display:block;margin-top:5px">'+e(projectPath||'Folder belum dipilih')+'</small>'+progress(projectPct)+'<div style="display:flex;justify-content:space-between"><small>'+e(projectStatus)+'</small><b style="font-size:11px">'+projectPct+'%</b></div>'+button('Buka proyek','open-project','arrow')+(!g?dmContextMarkup():'')+'</div></div><div class="context-section"><div class="context-title"><h2>Pengawas</h2>'+badge(settingState.supervisor?'Aktif':'Nonaktif',settingState.supervisor?'good':'warn')+'</div><p class="screen-note" style="margin-top:8px">'+e(settingState.supervisor?'Pantau anggota idle dan hasil tugas.':'Pengawasan otomatis dihentikan.')+'</p><div class="list-row" style="padding:9px 0"><span class="stat-icon" style="width:27px;height:27px">'+icon('shield','sm')+'</span><div class="grow"><b>Review sebelum selesai</b><small>Bukti sesuai jenis tugas</small></div></div></div></aside></div>'
 }
 function autoControls(t){if(String(t.provider||'').toLowerCase()==='muse')return '';if(String(t.provider||'').toLowerCase()==='gemini')return '<div class="quota-panel"><div class="quota-title"><span>Auto reasoning</span>'+badge(wt('Model provider','Provider model'),'warn')+'</div><small>'+e(wt('Gemini memakai model yang dipilih di chat asli agar pengiriman tetap stabil. Pemilihan otomatis belum tersedia.','Gemini retains the model selected in native chat for reliable sending. Automatic selection is not available yet.'))+'</small></div>';const auto=t.autoReasoning!==false,cap=t.reasoningCap||'Tinggi';return '<div class="quota-panel"><div class="quota-title"><span>Auto reasoning</span>'+badge(auto?'Hemat kuota':'Manual',auto?'good':'warn')+'</div><select data-auto="'+e(t.id)+'" class="select" style="width:100%;margin-bottom:8px"><option value="on" '+(auto?'selected':'')+'>Hemat kuota (auto)</option><option value="off" '+(!auto?'selected':'')+'>Manual</option></select><label style="display:block;font-size:12px;margin-bottom:4px">Batas tertinggi</label><select data-cap="'+e(t.id)+'" class="select" style="width:100%">'+['Rendah','Sedang','Tinggi'].map(x=>'<option '+(x===cap?'selected':'')+'>'+x+'</option>').join('')+'</select>'+(t.model?'<small style="display:block;margin-top:6px">Model terakhir: '+e(t.model)+'</small>':'')+'</div>'}
 function baseTeamPage(){return '<div class="page">'+pageHead('Anggota AI','Kelola akun, peran, dan penggunaan kuota.',button('Refresh kuota','refresh-all','refresh')+button('Tambah anggota','new-agent','plus','primary'))+'<div class="quota-grid">'+team.map(t=>'<section class="card agent-card"><div class="agent-head">'+avatar(t,'large')+'<div><h2>'+e(t.name)+'</h2><small>'+e(t.role)+'</small></div>'+badge(t.status,t.status==='Bekerja'?'accent':'good')+'</div><div class="pill-row">'+badge(t.provider,'accent')+badge(t.connected?'Terhubung':'Belum login',t.connected?'good':'warn')+'</div><div class="quota-panel"><div class="quota-title"><span>Sisa kuota '+e(t.provider)+'</span><button data-act="refresh-quota" data-id="'+t.id+'" title="Segarkan kuota">'+icon('refresh','sm')+'</button></div>'+(t.connected?t.quota.length?t.quota.map(q=>'<div class="quota-line"><div class="quota-metric"><span>'+q.name+'</span><strong>'+q.n+'%</strong></div>'+progress(q.n,q.n<20?'danger':q.n<35?'warn':'')+'<small>'+e(q.reset)+'</small></div>').join(''):'<div class="quota-empty">'+e(t.quotaStatus||'Kuota belum tersedia dari akun ini.')+'</div>':'<div class="quota-empty">Login untuk melihat kuota akun.</div>')+'</div>'+autoControls(t)+permControls(t)+'<div class="agent-meta"><span class="status-dot" style="'+(t.connected?'':'background:var(--muted)')+'"></span><span>'+e(t.connected?t.refreshed?'Diperbarui '+t.refreshed:'Kuota belum diperbarui':'Menunggu login')+'</span><span style="margin-left:auto">'+e(t.provider)+'</span></div><div class="agent-foot">'+button(t.connected?'Hapus akun':'Login',t.connected?'delete-agent':'open-account',t.connected?'trash':'external',t.connected?'danger':'primary','data-id="'+t.id+'"')+button('Pengaturan','edit-agent','gear','','data-id="'+t.id+'"')+'</div></section>').join('')+'</div></div>'}
@@ -273,20 +676,20 @@ function projectBoardColumns(j,members){
  return columns.concat([...extra.values()]);
 }
 function taskBoard(){return '<div class="board">'+taskColumns.map(([name,items])=>'<div class="board-col"><h3><span class="board-label">'+e(trText(name))+'</span><span class="board-count">'+items.length+'</span></h3>'+items.map(([id,text,index,key])=>{const t=getAgent(id)||{name:id,color:'#52638b'},label={integrated:'Terintegrasi (salinan)',queued:'Antrean',running:'Dikerjakan',done:'Selesai',review:'Menunggu review',blocked:'Terhalang',paused:'Dijeda',cancelled:'Dibatalkan',unknown:'Status belum diketahui'}[key];return '<div class="board-task" data-task-state="'+e(key)+'"><div class="board-worker">'+avatar(t,'small',false)+'<strong data-user-content>'+e(t.name)+'</strong></div><div class="board-state">'+badge(trText(label),key==='done'?'good':key==='blocked'?'warn':'')+'</div><p class="board-summary" data-user-content>'+e(text||trText('Belum ada laporan'))+'</p>'+button('Lihat detail','task-detail','','quiet','data-index="'+index+'"')+'</div>'}).join('')+'</div>').join('')+'</div>'}
-function projectLog(){const entries=(job?.log||[]).slice(-5).reverse();if(!entries.length)return '<p class="muted">'+e(trText('Belum ada aktivitas'))+'</p>';return '<div class="timeline project-log">'+entries.map(l=>'<details class="project-log-item"><summary class="timeline-entry"><span class="timeline-dot">'+icon('activity','sm')+'</span><div><b data-user-content>'+e(String(l.text||''))+'</b><p data-user-content>'+e((l.who||'')+' · '+new Date(l.at).toLocaleTimeString(uiLang==='en'?'en-US':'id-ID'))+'</p><small>'+e(trText('Lihat log lengkap'))+'</small></div></summary><pre data-user-content>'+e(String(l.text||''))+'</pre></details>').join('')+'</div>'}
-function isolatedProjectOptions(){if(!groups.some(g=>g.id===room))return '';return '<div class="field"><label for="isolation-limit">'+e(trText('Batas worker paralel'))+'</label><select class="select" id="isolation-limit">'+Array.from({length:20},(_,i)=>i+1).map(n=>'<option value="'+n+'" '+(n===Number(workEdits.get(room)?.maxConcurrency||job?.maxConcurrency||5)?'selected':'')+'>'+n+'</option>').join('')+'</select><small>'+e(trText('Mode isolasi hanya bekerja pada salinan Git bersih. Source asli tidak digabung atau diubah otomatis.'))+'</small><label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="project-intelligence" '+((workEdits.get(room)?.projectIntelligence??job?.projectIntelligence??true)?'checked':'')+'> '+e(uiLang==='en'?'Share project documents and run quality gates':'Bagikan dokumen proyek dan jalankan quality gate')+'</label><small>'+e(uiLang==='en'?'Only for isolated files. Tracked canonical documents are shared with selected AI accounts; configured quality gates. A committed production policy requires offline Docker and five external owner reviews.':'Khusus file terisolasi. Dokumen Git acuan dibagikan ke akun AI terpilih; quality gate sesuai konfigurasi. Kebijakan produksi terkomit memerlukan Docker offline dan lima review eksternal pemilik.')+'</small><label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="trusted-node-tests" '+(workEdits.get(room)?.trustedNodeTests===true?'checked':'')+'> '+e(uiLang==='en'?'Allow owner-configured tests/build/browser QA (trusted project only)':'Izinkan tes/build/QA browser pemilik (proyek tepercaya saja)')+'</label></div>'}
-function isolatedProjectResult(){if(job?.safetyPolicy!=='isolated-files-v1')return '';const c=job.contextSummary,q=job.quality,a=job.approval,en=uiLang==='en',L=(id,enText)=>en?enText:id;let details='';
- if(c){details+='<h3>'+e(L('Konteks proyek','Project context'))+'</h3><small>'+e(L('Revisi dokumen','Document revision'))+' · <code>'+e(c.revision.slice(0,12))+'</code></small><p>'+e(c.documents.length+' '+L('dokumen acuan','reference documents')+' · '+c.handoffCount+' handoff')+'</p>'+(c.documents.length?'<ul style="overflow-wrap:anywhere">'+c.documents.map(d=>'<li data-user-content>'+e(d.path)+' · <small>'+e(d.hash.slice(0,10))+'</small></li>').join('')+'</ul>':'<p>'+e(L('Tidak ada dokumen acuan Git yang dikenali.','No recognized tracked reference documents.'))+'</p>');}
- if(c?.history?.length){details+='<h3>'+e(L('Riwayat proyek','Project history'))+'</h3><ul style="overflow-wrap:anywhere">'+c.history.slice(0,8).map(h=>'<li data-user-content>'+e(h.createdAt.slice(0,10)+' · '+h.type+' · '+h.head.slice(0,10)+(h.eligible?' · '+L('sesuai revisi','matching revision'):''))+'</li>').join('')+'</ul>';}if(q){details+='<h3>'+e(L('Pemeriksaan kualitas','Quality checks'))+'</h3><p>'+e(q.checks.filter(x=>x.ok).length+'/'+q.checks.length+' '+L('pemeriksaan lulus','checks passed'))+'</p><ul style="overflow-wrap:anywhere">'+q.checks.slice(0,25).map(x=>'<li data-user-content>'+e((x.ok?'✓ ':'✕ ')+x.name)+' <small>'+e(x.detail)+'</small></li>').join('')+'</ul><small>'+e(q.advanced?L('Hanya pemeriksaan yang tercantum memiliki bukti.','Only listed checks have evidence.'):q.ownerNodeTests?L('Tes Node pemilik lulus sesuai bukti; build, visual, performa, dan audit keamanan penuh belum diuji.','Configured owner Node tests have evidence; build, visual, performance and full security audit not run.'):L('Belum diuji: runtime, build, visual, performa, audit keamanan penuh.','Not run: runtime, build, visual, performance, full security audit.'))+'</small>';}
- if(job.production||q?.production){const pr=q?.production||job.production;details+='<h3>'+e(L('Mode rilis produksi lokal','Local production release mode'))+'</h3><p>'+e(q?.production?L('Tes dan build container lulus. Bukti eksternal pemilik tetap wajib.','Container tests and build passed. External owner evidence remains required.'):L('Sandbox terverifikasi; pemeriksaan produk belum selesai.','Sandbox verified; product checks not yet complete.'))+'</p><small style="overflow-wrap:anywhere" data-user-content>'+e(pr.engine+' · '+pr.image)+'</small>';}
- if(job.manualReview?.required?.length){details+='<h3>'+e(L('Bukti QA pemilik','Owner QA evidence'))+'</h3><ul>'+job.manualReview.required.map(x=>'<li data-user-content>'+e(x.category+' · '+x.status)+(x.evidence?' — '+e(x.evidence):'')+'</li>').join('')+'</ul><small>'+e(L('Pernyataan pemilik, bukan verifikasi otomatis.','Owner attestation, not automatically verified.'))+'</small>';if(job.status==='review_ready'&&!a&&!job.running)details+=button(L('Catat bukti QA','Record QA evidence'),'project-evidence','check');}
- if(q?.advanced){details+='<h3>'+e(L('Bukti otomatis','Automated evidence'))+'</h3><p>'+e(q.advanced.coverage.join(' · '))+'</p><ul style="overflow-wrap:anywhere">'+q.advanced.artifacts.map(x=>'<li data-user-content>'+e((x.evidencePath||x.path)+' · '+x.sha256.slice(0,12))+'</li>').join('')+'</ul><small>'+e(q.advanced.coverage.includes('interactive-chromium')?L('Interaksi DOM lokal yang dikonfigurasi teruji; bukan audit keamanan penuh atau pengujian backend produksi.','Configured local DOM interactions tested; not a full security audit or production backend test.'):L('Pratinjau statis, bukan pengujian interaksi atau audit keamanan penuh.','Static preview, not interactive testing or a full security audit.'))+'</small>';}
- if(a?.releasePacket){details+='<h3>'+e(L('Paket bukti rilis','Release evidence packet'))+'</h3><p style="overflow-wrap:anywhere" data-user-content>'+e(a.releasePacket.path)+'</p><small style="overflow-wrap:anywhere" data-user-content>'+e('SHA-256 '+a.releasePacket.sha256)+'</small><p>'+e(L('Bukti terikat revisi lokal, bukan sertifikasi atau deployment.','Local revision-bound evidence, not certification or deployment.'))+'</p>';}
+function projectLog(){const entries=(job?.log||[]).slice(-5).reverse();if(!entries.length)return '<p class="muted">'+e(trText('Belum ada aktivitas'))+'</p>';return '<div class="timeline project-log">'+entries.map(l=>'<details class="project-log-item"><summary class="timeline-entry"><span class="timeline-dot">'+icon('activity','sm')+'</span><div><b data-user-content>'+e(String(l.text||''))+'</b><p data-user-content>'+e((l.who||'')+' · '+new Date(l.at).toLocaleTimeString(uiLang==='zh'?'zh-CN':uiLang==='en'?'en-US':'id-ID'))+'</p><small>'+e(trText('Lihat log lengkap'))+'</small></div></summary><pre data-user-content>'+e(String(l.text||''))+'</pre></details>').join('')+'</div>'}
+function isolatedProjectOptions(){if(!groups.some(g=>g.id===room))return '';return '<div class="field"><label for="isolation-limit">'+e(trText('Batas worker paralel'))+'</label><select class="select" id="isolation-limit">'+Array.from({length:20},(_,i)=>i+1).map(n=>'<option value="'+n+'" '+(n===Number(workEdits.get(room)?.maxConcurrency||job?.maxConcurrency||5)?'selected':'')+'>'+n+'</option>').join('')+'</select><small>'+e(trText('Mode isolasi hanya bekerja pada salinan Git bersih. Source asli tidak digabung atau diubah otomatis.'))+'</small><label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="project-intelligence" '+((workEdits.get(room)?.projectIntelligence??job?.projectIntelligence??true)?'checked':'')+'> '+e(tt('Bagikan dokumen proyek dan jalankan quality gate','Share project documents and run quality gates','共享项目文档并运行质量门禁'))+'</label><small>'+e(tt('Khusus file terisolasi. Dokumen Git acuan dibagikan ke akun AI terpilih; quality gate sesuai konfigurasi. Kebijakan produksi terkomit memerlukan Docker offline dan lima review eksternal pemilik.','Only for isolated files. Tracked canonical documents are shared with selected AI accounts; configured quality gates. A committed production policy requires offline Docker and five external owner reviews.','仅限隔离文件。受跟踪的基准文档会与所选 AI 账号共享；质量门禁按配置执行。已提交的生产策略需要离线 Docker 和五次外部所有者审查。'))+'</small><label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="trusted-node-tests" '+(workEdits.get(room)?.trustedNodeTests===true?'checked':'')+'> '+e(tt('Izinkan tes/build/QA browser pemilik (proyek tepercaya saja)','Allow owner-configured tests/build/browser QA (trusted project only)','允许运行所有者配置的测试/build/浏览器 QA（仅限受信任项目）'))+'</label></div>'}
+function isolatedProjectResult(){if(job?.safetyPolicy!=='isolated-files-v1')return '';const c=job.contextSummary,q=job.quality,a=job.approval,L=tt;let details='';
+ if(c){details+='<h3>'+e(L('Konteks proyek','Project context','项目上下文'))+'</h3><small>'+e(L('Revisi dokumen','Document revision','文档版本'))+' · <code>'+e(c.revision.slice(0,12))+'</code></small><p>'+e(c.documents.length+' '+L('dokumen acuan','reference documents','份参考文档')+' · '+c.handoffCount+' handoff')+'</p>'+(c.documents.length?'<ul style="overflow-wrap:anywhere">'+c.documents.map(d=>'<li data-user-content>'+e(d.path)+' · <small>'+e(d.hash.slice(0,10))+'</small></li>').join('')+'</ul>':'<p>'+e(L('Tidak ada dokumen acuan Git yang dikenali.','No recognized tracked reference documents.','没有可识别的受跟踪参考文档。'))+'</p>');}
+ if(c?.history?.length){details+='<h3>'+e(L('Riwayat proyek','Project history','项目历史'))+'</h3><ul style="overflow-wrap:anywhere">'+c.history.slice(0,8).map(h=>'<li data-user-content>'+e(h.createdAt.slice(0,10)+' · '+h.type+' · '+h.head.slice(0,10)+(h.eligible?' · '+L('sesuai revisi','matching revision','版本匹配'):''))+'</li>').join('')+'</ul>';}if(q){details+='<h3>'+e(L('Pemeriksaan kualitas','Quality checks','质量检查'))+'</h3><p>'+e(q.checks.filter(x=>x.ok).length+'/'+q.checks.length+' '+L('pemeriksaan lulus','checks passed','项检查已通过'))+'</p><ul style="overflow-wrap:anywhere">'+q.checks.slice(0,25).map(x=>'<li data-user-content>'+e((x.ok?'✓ ':'✕ ')+x.name)+' <small>'+e(x.detail)+'</small></li>').join('')+'</ul><small>'+e(q.advanced?L('Hanya pemeriksaan yang tercantum memiliki bukti.','Only listed checks have evidence.','仅所列检查有证据。'):q.ownerNodeTests?L('Tes Node pemilik lulus sesuai bukti; build, visual, performa, dan audit keamanan penuh belum diuji.','Configured owner Node tests have evidence; build, visual, performance and full security audit not run.','已配置的所有者 Node 测试有证据；build、视觉、性能和完整安全审计未运行。'):L('Belum diuji: runtime, build, visual, performa, audit keamanan penuh.','Not run: runtime, build, visual, performance, full security audit.','未运行：运行时、build、视觉、性能、完整安全审计。'))+'</small>';}
+ if(job.production||q?.production){const pr=q?.production||job.production;details+='<h3>'+e(L('Mode rilis produksi lokal','Local production release mode','本地生产发布模式'))+'</h3><p>'+e(q?.production?L('Tes dan build container lulus. Bukti eksternal pemilik tetap wajib.','Container tests and build passed. External owner evidence remains required.','容器测试和 build 已通过。仍需要外部所有者证据。'):L('Sandbox terverifikasi; pemeriksaan produk belum selesai.','Sandbox verified; product checks not yet complete.','沙箱已验证；产品检查尚未完成。'))+'</p><small style="overflow-wrap:anywhere" data-user-content>'+e(pr.engine+' · '+pr.image)+'</small>';}
+ if(job.manualReview?.required?.length){details+='<h3>'+e(L('Bukti QA pemilik','Owner QA evidence','所有者 QA 证据'))+'</h3><ul>'+job.manualReview.required.map(x=>'<li data-user-content>'+e(x.category+' · '+x.status)+(x.evidence?' — '+e(x.evidence):'')+'</li>').join('')+'</ul><small>'+e(L('Pernyataan pemilik, bukan verifikasi otomatis.','Owner attestation, not automatically verified.','所有者声明，非自动验证。'))+'</small>';if(job.status==='review_ready'&&!a&&!job.running)details+=button(L('Catat bukti QA','Record QA evidence','记录 QA 证据'),'project-evidence','check');}
+ if(q?.advanced){details+='<h3>'+e(L('Bukti otomatis','Automated evidence','自动证据'))+'</h3><p>'+e(q.advanced.coverage.join(' · '))+'</p><ul style="overflow-wrap:anywhere">'+q.advanced.artifacts.map(x=>'<li data-user-content>'+e((x.evidencePath||x.path)+' · '+x.sha256.slice(0,12))+'</li>').join('')+'</ul><small>'+e(q.advanced.coverage.includes('interactive-chromium')?L('Interaksi DOM lokal yang dikonfigurasi teruji; bukan audit keamanan penuh atau pengujian backend produksi.','Configured local DOM interactions tested; not a full security audit or production backend test.','已测试配置的本地 DOM 交互；这不是完整安全审计或生产后端测试。'):L('Pratinjau statis, bukan pengujian interaksi atau audit keamanan penuh.','Static preview, not interactive testing or a full security audit.','静态预览，非交互测试或完整安全审计。'))+'</small>';}
+ if(a?.releasePacket){details+='<h3>'+e(L('Paket bukti rilis','Release evidence packet','发布证据包'))+'</h3><p style="overflow-wrap:anywhere" data-user-content>'+e(a.releasePacket.path)+'</p><small style="overflow-wrap:anywhere" data-user-content>'+e('SHA-256 '+a.releasePacket.sha256)+'</small><p>'+e(L('Bukti terikat revisi lokal, bukan sertifikasi atau deployment.','Local revision-bound evidence, not certification or deployment.','绑定本地版本的证据，非认证或部署。'))+'</p>';}
  if(job.delivery)details+='<p data-user-content>'+e(job.delivery.status+' · '+job.delivery.to)+'</p>';
- if(a?.status==='published'&&!job.running&&groups.some(g=>g.id===room)){if(!job.delivery)details+=button(L('Terapkan hasil ke proyek','Apply reviewed revision'),'project-deliver','check','primary');else if(job.delivery.status==='applied')details+=button(L('Rollback hasil','Rollback delivery'),'project-rollback','refresh');}
+ if(a?.status==='published'&&!job.running&&groups.some(g=>g.id===room)){if(!job.delivery)details+=button(L('Terapkan hasil ke proyek','Apply reviewed revision','应用已审查版本'),'project-deliver','check','primary');else if(job.delivery.status==='applied')details+=button(L('Rollback hasil','Rollback delivery','回滚交付'),'project-rollback','refresh');}
  if(a)details+='<p data-user-content>'+e(a.status+' · '+(a.branch||''))+'</p>';
- if(c&&q?.ok&&job.manualReview?.ok!==false&&job.status==='review_ready'&&!a&&!job.running&&groups.some(g=>g.id===room))details+=button(L('Setujui branch review','Approve review branch'),'project-approve','check','primary')+'<small>'+e(L('Membuat branch lokal baru; tidak merge atau push.','Creates a new local branch; no merge or push.'))+'</small>';
- return '<section class="card padded" style="margin-bottom:16px"><h2>'+e(trText('Hasil isolasi'))+'</h2><p>'+e(c?L('Konteks proyek terikat revisi. Persetujuan hanya membuat branch review.','Revision-bound project context. Approval creates a review branch only.'):trText('Pemeriksaan struktur saja; belum ada pengujian fungsi/build atau penerapan ke source.'))+'</p><small>'+e(trText('Revisi integrasi'))+': '+e(job.integrationHead||'—')+'</small><p class="isolated-path" data-user-content>'+e(job.integrationPath||'')+'</p><p data-user-content>'+e(job.note||'')+'</p>'+details+'</section>'}
+ if(c&&q?.ok&&job.manualReview?.ok!==false&&job.status==='review_ready'&&!a&&!job.running&&groups.some(g=>g.id===room))details+=button(L('Setujui branch review','Approve review branch','批准审查分支'),'project-approve','check','primary')+'<small>'+e(L('Membuat branch lokal baru; tidak merge atau push.','Creates a new local branch; no merge or push.','创建新的本地分支；不合并、不推送。'))+'</small>';
+ return '<section class="card padded" style="margin-bottom:16px"><h2>'+e(trText('Hasil isolasi'))+'</h2><p>'+e(c?L('Konteks proyek terikat revisi. Persetujuan hanya membuat branch review.','Revision-bound project context. Approval creates a review branch only.','绑定版本的项目上下文。批准仅创建审查分支。'):trText('Pemeriksaan struktur saja; belum ada pengujian fungsi/build atau penerapan ke source.'))+'</p><small>'+e(trText('Revisi integrasi'))+': '+e(job.integrationHead||'—')+'</small><p class="isolated-path" data-user-content>'+e(job.integrationPath||'')+'</p><p data-user-content>'+e(job.note||'')+'</p>'+details+'</section>'}
 function baseProjectPage(){return '<div class="page">'+pageHead('Proyek','Workspace lokal terpisah untuk setiap grup dan DM.',button('Pilih folder','pick-folder','folder')+button('Ganti ruang','choose-room','chevron')+button('Explorer','explorer','folder'))+'<section class="card padded" style="margin-bottom:17px"><div class="project-info"><span class="picon">'+icon('project','lg')+'</span><div class="grow"><h2>'+e(projectName)+'</h2><p class="ellipsis">'+e(projectPath||'Belum ada folder dipilih')+'</p></div>'+badge(projectStatus,projectStatus==='Bekerja'?'good':projectStatus==='Selesai'?'good':'warn')+'</div><div class="grid2" style="align-items:center"><div>'+progress(projectPct)+'<small style="display:block;margin-top:7px">'+(job?.mode==='isolated-files'?trText('Progres integrasi salinan'):trText('Progres terverifikasi'))+' · '+projectPct+'%</small></div><div style="display:flex;justify-content:flex-end;gap:8px">'+button(projectStatus==='Bekerja'?'Jeda':'Lanjutkan','project-toggle',projectStatus==='Bekerja'?'pause':'play')+button('Batalkan','project-cancel','stop','danger')+'</div></div></section><div class="project-main"><div><section class="card padded" style="margin-bottom:16px"><div class="card-head"><h2>Papan pekerjaan</h2>'+button('Tambah tugas','new-task','plus')+'</div>'+taskBoard()+'</section><section class="card padded task-form"><div class="card-head"><h2>Instruksi proyek</h2>'+badge('Otomatis','accent')+'</div><div class="field"><label>Tujuan pekerjaan</label><textarea id="task-input" placeholder="Jelaskan pekerjaan yang harus diselesaikan...">'+e(workEdits.get(room)?.task||job?.task||'')+'</textarea></div>'+modeSelect('project-mode',workEdits.get(room)?.mode||job?.mode||'auto')+isolatedProjectOptions()+'<div class="twofields"><div class="field"><label>URL preview</label><input class="input" id="project-url" value="'+e(workEdits.get(room)?.url||job?.url||'')+'" placeholder="http://localhost:5173"></div><div class="field"><label>Peninjau</label><select id="project-reviewer" class="select"><option value="">Otomatis</option>'+roster().filter(t=>t.connected).map(t=>'<option value="'+e(t.id)+'" '+((workEdits.get(room)?.reviewer===t.id||(!workEdits.get(room)?.reviewer&&t.name===job?.reviewer))?'selected':'')+'>'+e(t.name)+'</option>').join('')+'</select></div></div>'+button(groups.some(g=>g.id===room)?'Mulai kerja tim':'Mulai kerja pribadi','project-start','play','primary')+button('Opsi kerja','work-options','gear')+'</section></div><div>'+isolatedProjectResult()+'<section class="card padded project-review" style="margin-bottom:16px"><div class="card-head" style="margin-bottom:3px"><h2>Review visual</h2>'+badge('QA','accent')+'</div>'+projectPreview()+'<div style="display:flex;gap:8px;align-items:center">'+avatar(team.find(t=>t.name===job?.reviewer)||{name:'B',color:'#b97726'},'small')+'<div style="flex:1"><b style="font-size:12px">'+e(job?.reviewer||'Belum ada peninjau')+'</b><small style="display:block;margin-top:3px">Review localhost</small></div>'+badge(job?.mode==='isolated-files'||job?.mode&&job.mode!=='visual'&&!reviewFile()?'Tidak diperlukan':job?.status==='completed'&&reviewFile()?'Terverifikasi':'Belum terverifikasi',job?.mode!=='isolated-files'&&job?.status==='completed'&&!!reviewFile()?'good':'')+'</div><div class="preview-footer">'+button('Lihat hasil','preview-review','monitor')+button('Minta revisi','review-revise','edit','primary')+'</div></section><section class="card padded project-log-card"><div class="card-head"><h2>Log pengawasan</h2>'+badge(settingState.supervisor?'Aktif':'Nonaktif',settingState.supervisor?'good':'warn')+'</div>'+projectLog()+'</section></div></div></div>'}
 function baseActivityPage(){const log=(job?.log||[]).slice().reverse();return '<div class="page">'+pageHead('Aktivitas','Log perintah dan hasil kerja ruang ini. Perintah dijalankan anggota AI, bukan ketik manual.',button('Bersihkan tampilan','activity-clear','trash')+button('Hentikan proses','activity-stop','stop'))+'<div class="terminal-grid"><section class="card terminal-card"><div class="terminal-top">'+icon('activity')+'<b style="font-size:12px">Log perintah & hasil</b><span class="grow ellipsis" style="font-size:11px;color:#8fa4c1">'+e(projectPath)+'</span></div><div class="terminal-output" id="terminal-output">'+terminalLines.join('\n')+'</div></section><div><section class="card padded"><div class="card-head"><h2>Log pengawasan</h2>'+badge(projectStatus,projectStatus==='Bekerja'?'good':'warn')+'</div>'+(log.length?'<div class="timeline">'+log.map(l=>'<div class="timeline-entry"><span class="timeline-dot">'+icon('activity','sm')+'</span><div><b>'+e(String(l.text||'').slice(0,300))+'</b><p>'+e(l.who||'')+' · '+e(new Date(l.at).toLocaleString('id-ID'))+'</p></div></div>').join('')+'</div>':'<p class="screen-note">Belum ada log pekerjaan di ruang ini.</p>')+'</section><section class="card padded" style="margin-top:15px"><div class="card-head"><h2>Bukti pemeriksaan</h2></div>'+((job?.checks||[]).length?(job.checks).map(c=>'<div class="list-row">'+icon(c.ok?'check':'shield')+'<div class="grow"><b>'+e(c.name||c.label||'Pemeriksaan')+'</b><small>'+e(c.detail||c.note||'')+'</small></div>'+badge(c.ok?'Lulus':'Perlu tindakan',c.ok?'good':'warn')+'</div>').join(''):'<p class="screen-note">Belum ada bukti pemeriksaan.</p>')+'</section></div></div></div>'}
 
@@ -386,24 +789,24 @@ case'delete-agent':{const result=await engine.deleteAgent(id);if(result.ok){clos
 case'open-account':await engine.account(id);updateView(true);break;
 case'refresh-quota':await engine.quota(id);updateView(true);break;case'refresh-all':await engine.allQuotas();updateView(true);break;
 case'toggle-context':contextOpen=!contextOpen;remember();renderPage();break;case'room-menu':modal('Pengaturan ruang',button('Pengaturan '+(groups.some(x=>x.id===room)?'grup':'anggota'),groups.some(x=>x.id===room)?'edit-group':'edit-agent','gear')+(groups.some(g=>g.id===room)?'':button('Buka akun ruang','open-room-browser','external'))+button('Buka proyek','open-project','folder'),button('Tutup','close-modal'));break;
-case'open-synera-browser':await ok(await api.openSyneraBrowser({room,member:el.dataset.member,url:el.dataset.url,cardId:el.dataset.card,status:el.dataset.status}));break;case'handback-synera-browser':await ok(await api.handBackSyneraBrowser({room,member:el.dataset.member,url:el.dataset.url,cardId:el.dataset.card,status:el.dataset.status}));break;case'open-room-browser':closeModal();if(!groups.some(g=>g.id===room)&&team.some(t=>t.dmRoom===room&&t.connected)){remember();saveChatScroll();nativeOpenRoom=room;renderPage();}break;case'reset-chat':{const k=room;if(recoveryRooms.has(k))break;recoveryRooms.add(k);updateView(true);try{const r=await engine.recoverRoom(k);notify(r.ok?(uiLang==='en'?'Session restored':'Sesi dipulihkan'):(r.error||(uiLang==='en'?'Recovery incomplete':'Pemulihan belum selesai')));}finally{recoveryRooms.delete(k);updateView(true)}break;}
+case'open-synera-browser':await ok(await api.openSyneraBrowser({room,member:el.dataset.member,url:el.dataset.url,cardId:el.dataset.card,status:el.dataset.status}));break;case'handback-synera-browser':await ok(await api.handBackSyneraBrowser({room,member:el.dataset.member,url:el.dataset.url,cardId:el.dataset.card,status:el.dataset.status}));break;case'open-room-browser':closeModal();if(!groups.some(g=>g.id===room)&&team.some(t=>t.dmRoom===room&&t.connected)){remember();saveChatScroll();nativeOpenRoom=room;renderPage();}break;case'reset-chat':{const k=room;if(recoveryRooms.has(k))break;recoveryRooms.add(k);updateView(true);try{const r=await engine.recoverRoom(k);notify(r.ok?(tt('Sesi dipulihkan','Session restored','会话已恢复')):(r.error||(tt('Pemulihan belum selesai','Recovery incomplete','恢复未完成'))));}finally{recoveryRooms.delete(k);updateView(true)}break;}
 case'attach':case'send-image':remember();await engine.attach();updateView(true);break;
 case'remove-file':engine.removeFile(room,id);updateView(true);break;
 case'mention':toggleMention();break;case'mention-select':if(t&&roster().some(x=>x.id===t.id))addMention(t.name);break;case'mention-all':if(groups.some(g=>g.id===room))addMention('semuanya');break;case'jump-bottom':jumpBottom();break;
-case'chat-stop':{const k=room;if(stopRooms.has(k))break;stopRooms.add(k);updateView(true);try{const r=await api.chatStop(k);notify(r.ok?(uiLang==='en'?'Stop requested; waiting for provider confirmation.':'Permintaan berhenti dikirim; menunggu konfirmasi layanan.'):(r.error||'Stop unavailable'));}finally{stopRooms.delete(k);updateView(true)}break;}
- case'media-preview':{const f=(messages.get(room)||[]).flatMap(m=>m.files||[]).find(f=>f.id===id);if(!f)break;if(wsState().control?.takenOver){notify(uiLang==='en'?'Return browser control first':'Kembalikan kontrol browser dahulu');break}await wsOpenAttachment(f);break;}
+case'chat-stop':{const k=room;if(stopRooms.has(k))break;stopRooms.add(k);updateView(true);try{const r=await api.chatStop(k);notify(r.ok?(tt('Permintaan berhenti dikirim; menunggu konfirmasi layanan.','Stop requested; waiting for provider confirmation.','已请求停止；等待服务商确认。')):(r.error||'Stop unavailable'));}finally{stopRooms.delete(k);updateView(true)}break;}
+ case'media-preview':{const f=(messages.get(room)||[]).flatMap(m=>m.files||[]).find(f=>f.id===id);if(!f)break;if(wsState().control?.takenOver){notify(tt('Kembalikan kontrol browser dahulu','Return browser control first','请先交还浏览器控制'));break}await wsOpenAttachment(f);break;}
  case'media-back':if(wsClearPreview(wsState()))refreshWorkspace(true);break;case'pdf-prev':await wsPdfPage(-1);break;case'pdf-next':await wsPdfPage(1);break;case'editor-copy':case'editor-find':case'editor-undo':case'editor-redo':case'editor-save':await wsEditorAction(name);break;
  case'media-fullscreen':{const v=$('.ws-media-view .chat-video')||$('.ws-media-view .chat-img');if(v?.requestFullscreen)await v.requestFullscreen();break;}
  case'preview-file':break;
 case'choose-room':modal('Pilih ruang proyek','<div class="field"><label>Ruang</label><select id="choose-room-select" class="select">'+[...groups,...team].map(x=>'<option value="'+e(x.dmRoom||x.id)+'" '+((x.dmRoom||x.id)===room?'selected':'')+'>'+e(x.name)+'</option>').join('')+'</select></div>',cancel()+button('Pilih','confirm-room','check','primary'));break;
 case'confirm-room':{const key=$('#choose-room-select').value;closeModal();await chooseRoom(key);break;}
 case'pick-folder':await engine.project();updateView(true);break;
-case'project-toggle':if(job?.running)await engine.workAction('workPause');else if(['paused','blocked'].includes(job?.status)){if(job?.safetyPolicy==='isolated-files-v1'&&job.status==='blocked'&&!confirm(uiLang==='en'?'Resume verified checkpoint? A failed read-only review or a settled timed-out task may start a new independent attempt and use provider quota. Completed work and old receipts are retained. Uncertain sends are never replayed.':'Lanjutkan checkpoint terverifikasi? Review yang gagal atau tugas timeout yang sudah tidak aktif dapat memulai percobaan baru dan memakai kuota. Hasil selesai dan jurnal lama dipertahankan. Pesan ambigu tidak dikirim ulang.'))break;await engine.workAction('workResume');}else notify('Mulai kerja dari instruksi proyek.');updateView(true);break;
+case'project-toggle':if(job?.running)await engine.workAction('workPause');else if(['paused','blocked'].includes(job?.status)){if(job?.safetyPolicy==='isolated-files-v1'&&job.status==='blocked'&&!confirm(tt('Lanjutkan checkpoint terverifikasi? Review yang gagal atau tugas timeout yang sudah tidak aktif dapat memulai percobaan baru dan memakai kuota. Hasil selesai dan jurnal lama dipertahankan. Pesan ambigu tidak dikirim ulang.','Resume verified checkpoint? A failed read-only review or a settled timed-out task may start a new independent attempt and use provider quota. Completed work and old receipts are retained. Uncertain sends are never replayed.','恢复已验证检查点？失败的只读审查或已结束的超时任务可能会开始新的独立尝试并消耗服务商额度。已完成工作和旧回执会保留。不确定的发送绝不重放。')))break;await engine.workAction('workResume');}else notify('Mulai kerja dari instruksi proyek.');updateView(true);break;
 case'project-start':await engine.startWork(workDraft());updateView(true);break;
-case'project-evidence':{const required=job?.manualReview?.required;if(!required?.length||job.status!=='review_ready'||job.approval)break;modal(uiLang==='en'?'Record owner QA evidence':'Catat bukti QA pemilik','<p>'+e(uiLang==='en'?'Only record checks you actually performed on revision '+job.integrationHead:'Catat hanya pemeriksaan yang benar-benar dilakukan pada revisi '+job.integrationHead)+'</p><input type="hidden" id="owner-qa-head" value="'+e(job.integrationHead)+'"><input type="hidden" id="owner-qa-room" value="'+e(room)+'"><div class="field"><label>'+e(uiLang==='en'?'Category':'Kategori')+'</label><select class="select" id="owner-qa-category">'+required.map(x=>'<option value="'+e(x.category)+'">'+e(x.category)+'</option>').join('')+'</select></div><div class="field"><label>'+e(uiLang==='en'?'Result':'Hasil')+'</label><select class="select" id="owner-qa-status"><option value="pass">PASS</option><option value="fail">FAIL</option></select></div><div class="field"><label>'+e(uiLang==='en'?'Evidence description (not verified automatically)':'Deskripsi bukti (tidak diverifikasi otomatis)')+'</label><textarea id="owner-qa-evidence" maxlength="2000" rows="4"></textarea></div>',cancel()+button(uiLang==='en'?'Record':'Simpan','project-evidence-save','check','primary'));break;}
-case'project-evidence-save':{if($('#owner-qa-head').value!==job?.integrationHead||$('#owner-qa-room').value!==room){closeModal();notify(uiLang==='en'?'Review revision changed.':'Revisi review berubah.');break;}const payload={head:$('#owner-qa-head').value,category:$('#owner-qa-category').value,status:$('#owner-qa-status').value,evidence:$('#owner-qa-evidence').value,confirm:true};if(payload.evidence.trim().length<12){notify(uiLang==='en'?'Describe actual evidence.':'Jelaskan bukti nyata.');break;}closeModal();await engine.workAction('workOwnerEvidence',payload);updateView(true);break;}
-case'project-deliver':case'project-rollback':{const operation=name==='project-deliver'?'apply':'rollback';if(job?.approval?.status==='published'&&confirm(operation==='apply'?(uiLang==='en'?'Apply this exact reviewed revision to the local source branch? No remote push. Close other Git operations first.':'Terapkan revisi review ini ke branch sumber lokal? Tidak push. Tutup operasi Git lain dahulu.'):(uiLang==='en'?'Restore the previous tree with a new rollback commit? Only if there are no newer edits or commits.':'Pulihkan tree sebelumnya dengan commit rollback baru? Hanya jika tidak ada perubahan atau commit baru.'))){await engine.workAction('workDeliver',{head:job.integrationHead,operation,confirm:true});updateView(true);}break;}
-case'project-approve':if(job?.contextSummary&&job?.quality?.ok&&job.manualReview?.ok!==false&&job.status==='review_ready'&&!job.approval&&confirm(uiLang==='en'?'Publish this reviewed revision to a NEW local branch? Source checkout will not be merged or pushed. Only configured quality checks have evidence.':'Terbitkan revisi review ke branch lokal BARU? Source aktif tidak di-merge atau di-push. Hanya pemeriksaan yang dikonfigurasi memiliki bukti.')){await engine.workAction('workApprove',{head:job.integrationHead,confirm:true});updateView(true);}break;
+case'project-evidence':{const required=job?.manualReview?.required;if(!required?.length||job.status!=='review_ready'||job.approval)break;modal(tt('Catat bukti QA pemilik','Record owner QA evidence','记录所有者 QA 证据'),'<p>'+e(tt('Catat hanya pemeriksaan yang benar-benar dilakukan pada revisi ','Only record checks you actually performed on revision ','仅记录你实际在版本上执行的检查：')+job.integrationHead)+'</p><input type="hidden" id="owner-qa-head" value="'+e(job.integrationHead)+'"><input type="hidden" id="owner-qa-room" value="'+e(room)+'"><div class="field"><label>'+e(tt('Kategori','Category','类别'))+'</label><select class="select" id="owner-qa-category">'+required.map(x=>'<option value="'+e(x.category)+'">'+e(x.category)+'</option>').join('')+'</select></div><div class="field"><label>'+e(tt('Hasil','Result','结果'))+'</label><select class="select" id="owner-qa-status"><option value="pass">PASS</option><option value="fail">FAIL</option></select></div><div class="field"><label>'+e(tt('Deskripsi bukti (tidak diverifikasi otomatis)','Evidence description (not verified automatically)','证据描述（不会自动验证）'))+'</label><textarea id="owner-qa-evidence" maxlength="2000" rows="4"></textarea></div>',cancel()+button(tt('Simpan','Record','记录'),'project-evidence-save','check','primary'));break;}
+case'project-evidence-save':{if($('#owner-qa-head').value!==job?.integrationHead||$('#owner-qa-room').value!==room){closeModal();notify(tt('Revisi review berubah.','Review revision changed.','审查版本已变更。'));break;}const payload={head:$('#owner-qa-head').value,category:$('#owner-qa-category').value,status:$('#owner-qa-status').value,evidence:$('#owner-qa-evidence').value,confirm:true};if(payload.evidence.trim().length<12){notify(tt('Jelaskan bukti nyata.','Describe actual evidence.','请描述实际证据。'));break;}closeModal();await engine.workAction('workOwnerEvidence',payload);updateView(true);break;}
+case'project-deliver':case'project-rollback':{const operation=name==='project-deliver'?'apply':'rollback';if(job?.approval?.status==='published'&&confirm(operation==='apply'?(tt('Terapkan revisi review ini ke branch sumber lokal? Tidak push. Tutup operasi Git lain dahulu.','Apply this exact reviewed revision to the local source branch? No remote push. Close other Git operations first.','将此已审查版本应用到本地源码分支？不会推送到远程。请先关闭其他 Git 操作。')):(tt('Pulihkan tree sebelumnya dengan commit rollback baru? Hanya jika tidak ada perubahan atau commit baru.','Restore the previous tree with a new rollback commit? Only if there are no newer edits or commits.','用新的回滚提交恢复之前的目录树？仅当没有更新的编辑或提交时才可。')))){await engine.workAction('workDeliver',{head:job.integrationHead,operation,confirm:true});updateView(true);}break;}
+case'project-approve':if(job?.contextSummary&&job?.quality?.ok&&job.manualReview?.ok!==false&&job.status==='review_ready'&&!job.approval&&confirm(tt('Terbitkan revisi review ke branch lokal BARU? Source aktif tidak di-merge atau di-push. Hanya pemeriksaan yang dikonfigurasi memiliki bukti.','Publish this reviewed revision to a NEW local branch? Source checkout will not be merged or pushed. Only configured quality checks have evidence.','将此已审查版本发布到新的本地分支？当前源码检出不会被合并或推送。仅已配置的质量检查有证据。'))){await engine.workAction('workApprove',{head:job.integrationHead,confirm:true});updateView(true);}break;
 case'project-cancel':if(!job||!['paused','blocked'].includes(job.status)){notify('Jeda tugas terlebih dahulu sebelum membatalkan.');break;}if(confirm('Batalkan tugas? Perubahan file tetap ada.'))await engine.workAction('workCancel');updateView(true);break;
 case'task-detail':{const w=job?.workers?.[Number(el.dataset.index)];if(w)modal('Detail pekerjaan','<h3 data-user-content>'+e(w.name)+'</h3><pre class="project-task-detail" data-user-content>'+e(w.report||trText('Belum ada laporan'))+'</pre>',button('Tutup','close-modal'));break;}
 case'new-task':remember();modal('Tambah tugas',field('view-task','Instruksi'),cancel()+button('Tambahkan','confirm-task','plus','primary'));break;
@@ -423,9 +826,9 @@ case'first-run-member':localStorage.setItem('synera-first-run-done','1');closeMo
 case'first-run-skip':localStorage.setItem('synera-first-run-done','1');closeModal();notify('Bisa dilanjutkan kapan pun dari menu Anggota dan Percakapan');break;
 case'first-run-group':localStorage.setItem('synera-first-run-done','1');closeModal();groupModal();break;
 case'check-update':{await refreshUpdate();if(updateInfo?.updateAvailable){await act('notifications',el);}else notify(updateInfo?.error||'Tidak ada versi terbaru.');break;}
-case'install-update':{if(updateBusy)break;updateBusy=true;notify('Mengunduh update...');const r=await api.installUpdate();if(r?.ok){notify('Mengunduh update...');setTimeout(()=>{try{window.__TAURI__?.window?.getCurrentWindow?.().close();}catch{}},600);}else{updateBusy=false;notify((uiLang==='en'?'Update failed: ':'Update gagal: ')+(r?.error||''));}break;}
+case'install-update':{if(updateBusy)break;updateBusy=true;notify('Mengunduh update...');const r=await api.installUpdate();if(r?.ok){notify('Mengunduh update...');setTimeout(()=>{try{window.__TAURI__?.window?.getCurrentWindow?.().close();}catch{}},600);}else{updateBusy=false;notify((tt('Update gagal: ','Update failed: ','更新失败：'))+(r?.error||''));}break;}
 case'canvas-filter':canvasFilter=el.dataset.filter||'all';renderPage();break;case'canvas-zoom-in':canvasZoom=Math.min(1.6,+(canvasZoom+0.1).toFixed(2));applyCanvasTransform();break;case'canvas-zoom-out':canvasZoom=Math.max(0.5,+(canvasZoom-0.1).toFixed(2));applyCanvasTransform();break;case'canvas-reset':canvasZoom=1;canvasPan={x:0,y:0};applyCanvasTransform();break;case'canvas-open':{const m=team.find(x=>x.name===el.dataset.member);const bm=(messages.get(room)||[]).slice().reverse().find(x=>x.browser&&(x.browser.member===el.dataset.member||x.name===el.dataset.member));if(job?.url&&/frontend|devops|qa|ui/i.test(m?.role||''))await ok(await api.openExternal(job.url));else if(bm)await ok(await api.openSyneraBrowser({room,member:el.dataset.member}));else go('chat');break;}case'toggle-mode':uiMode=uiMode==='dark'?'light':'dark';applyPrefs();shell();break;
-case'toggle-lang':uiMode=uiMode;uiLang=uiLang==='en'?'id':'en';applyPrefs();shell();break;
+case'toggle-lang':uiLang=uiLang==='id'?'en':uiLang==='en'?'zh':'id';applyPrefs();shell();break;
 case'close-modal':closeModal();break;
 }}
 document.addEventListener('click',async ev=>{const el=ev.target.closest('#app button');if(!el)return;try{
