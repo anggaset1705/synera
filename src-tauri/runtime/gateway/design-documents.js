@@ -17,7 +17,7 @@ function openDesignDocument(file){
 const ADMIN_OPS=new Set(['set_paused','replace_state','undo','redo']);
 function applyAgentDesign(canvas,member,op,args){
  const name=String(op||'').trim().toLowerCase().replace(/[\s-]+/g,'_').replace(/^design_/,'');
- if(ADMIN_OPS.has(name))throw Error('Owner-only design operation'); const who=typeof member==='string'?member:member?.name||member?.id;if(canvas.state().paused?.[who])throw Error('Design agent paused by owner');
+ if(ADMIN_OPS.has(name))throw Error('Owner-only design operation');if(canvas.agentWriteGuard&&canvas.agentWriteGuard()!==true&&!['get_canvas_state','inspect_element','capture_artboard','audit_design'].includes(name))throw Error('Design revision reserved for linked development; read only.'); const who=typeof member==='string'?member:member?.name||member?.id;if(canvas.state().paused?.[who])throw Error('Design agent paused by owner');
  return canvas.apply(member,name,args);
 }
 module.exports={designFileForRoom,openDesignDocument,applyAgentDesign};

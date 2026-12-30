@@ -1,0 +1,21 @@
+'use strict';
+const fs=require('fs'),os=require('os'),path=require('path'),assert=require('node:assert/strict'),{createRequire}=require('module'),{hash}=require('./workspace'),T=require('./human-takeover');
+const source=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8'),a=source.indexOf("ipcMain.handle('kantor:write-file'"),z=source.indexOf('// IPC: git status',a);
+assert(a>=0&&z>a);
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'synera-owner-editor-')),file=path.join(root,'style.css'),canvas={revision:1,elements:[],artboards:[]};
+fs.writeFileSync(file,'old');let job=null,authorized=true,saves=0;
+const manualOps=new Set(),engine={authorizeTakeover:()=>authorized,save:()=>saves++};
+const deps={require:createRequire(path.join(__dirname,'../main.js')),ipcMain:{handle:(_name,fn)=>{handler=fn}},fs,path,mainSender:e=>e==='trusted',roomName:x=>x,roomKey:x=>x,mutationGuard:()=>{if(manualOps.size)throw Error('locked')},getFolders:()=>({resolve:async(room,p)=>{assert.equal(room,'global');assert.equal(p,file);return p}}),getWork:()=>engine,ownerCheckpoint:()=>job,mustRoot:()=>root,getDesign:()=>({state:()=>canvas}),manualOps};
+let handler;
+new Function(...Object.keys(deps),source.slice(a,z))(...Object.values(deps));
+(async()=>{
+ assert.equal((await handler('untrusted',file,'evil','global',hash('old'))).ok,false);assert.equal(fs.readFileSync(file,'utf8'),'old');
+ assert.equal((await handler('trusted',file,'wrong','global',hash('stale'))).ok,false);assert.equal(manualOps.size,0);
+ let r=await handler('trusted',file,'normal','global',hash('old'));assert(r.ok);assert.equal(r.hash,hash('normal'));assert.equal(manualOps.size,0);console.log('PASS actual editor IPC checks sender, stale hash, updates hash and releases mutex');
+ job={id:'code',root,status:'paused',takeover:{id:'owner',status:'owner',baseFiles:T.scan(root),currentFiles:T.scan(root),baseCanvas:T.canvasProof(canvas),currentCanvas:T.canvasProof(canvas),changes:[],designOps:[],preview:{digest:'old'}}};
+ r=await handler('trusted',file,'owner edited','global',hash('normal'));assert(r.ok);assert.equal(r.hash,hash('owner edited'));assert.equal(job.takeover.changes.length,1);assert.equal(job.takeover.preview,null);assert.equal(saves,1);assert.equal(manualOps.size,0);
+ assert.equal((await handler('trusted',file,'stale','global',hash('normal'))).ok,false);assert.equal(fs.readFileSync(file,'utf8'),'owner edited');assert.equal(saves,1);
+ authorized=false;assert.equal((await handler('trusted',file,'denied','global',hash('owner edited'))).ok,false);assert.equal(manualOps.size,0);
+ console.log('PASS actual owner editor IPC records before/after proof, invalidates preview and rejects stale or revoked saves');
+ console.log('ALL_TAKEOVER_EDITOR_TESTS_PASSED');
+})().catch(e=>{console.error(e.stack);process.exitCode=1}).finally(()=>fs.rmSync(root,{recursive:true,force:true}));

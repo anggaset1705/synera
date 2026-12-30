@@ -6,6 +6,8 @@ use tauri::webview::{WebviewBuilder,NewWindowResponse,DownloadEvent};
 
 #[derive(Default)]
 pub struct DmState { sessions:Mutex<HashMap<String,Arc<AtomicU64>>>, scripts:Mutex<HashMap<String,String>> }
+// After the engine restarts, no private chat view is open any more.
+impl DmState{pub fn clear(&self){self.sessions.lock().unwrap().clear();self.scripts.lock().unwrap().clear();}}
 static POPUP:AtomicU64=AtomicU64::new(1);
 fn service_host(service:&str)->Option<&'static str>{
  match service{"muse"=>Some("muse.ai"),"gemini"=>Some("gemini.google.com"),"chatgpt"=>Some("chatgpt.com"),"claude"=>Some("claude.ai"),_=>None}

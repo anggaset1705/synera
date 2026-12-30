@@ -265,3 +265,28 @@
 #app .recover-busy .ico.refresh{animation:synera-recover-spin 1.1s linear infinite;}
 @keyframes synera-recover-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#app .recover-busy .ico.refresh{animation:none;}}
+/* 0.16.1: system notices, file task choice */
+#app[data-workspace="v3"] .v3-notice{display:flex;align-items:flex-start;justify-content:center;gap:9px;max-width:620px;margin:9px auto;padding:4px 12px;font-size:12px;line-height:1.55;color:var(--sub);border-radius:10px}
+#app[data-workspace="v3"] .v3-notice>svg{width:15px;height:15px;margin-top:2px}
+#app[data-workspace="v3"] .v3-notice p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+#app[data-workspace="v3"] .v3-notice .v3-notice-body{min-width:0}
+#app[data-workspace="v3"] .v3-notice .v3-time{flex:none;margin-top:1px}
+#app[data-workspace="v3"] .v3-notice.attention{color:var(--ink)}
+#app[data-workspace="v3"] .v3-notice.attention>svg{color:var(--danger)}
+#app[data-workspace="v3"] .v3-notice.answer{color:var(--ink)}
+#app[data-workspace="v3"] .v3-notice .btn{flex:none;min-height:26px;padding:3px 9px;font-size:12px;border:1px solid var(--line);border-radius:7px;background:var(--panel);white-space:nowrap}
+#app[data-workspace="v3"] .v3-notice .btn svg{width:14px;height:14px}
+#app[data-workspace="v3"] .v3-notice summary{cursor:pointer;color:var(--sub);font-size:11px;margin-top:2px}
+#app[data-workspace="v3"] .v3-notice details p{color:var(--sub);font-size:11px;margin-top:3px}
+#app[data-workspace="v3"] .v3-progress{display:flex;align-items:center;justify-content:center;gap:8px;max-width:620px;margin:12px auto;font-size:12px;color:var(--sub)}
+#app[data-workspace="v3"] .task-pick{display:flex;align-items:center;gap:5px;height:30px;padding:0 6px 0 8px;border-radius:8px;color:var(--sub);cursor:pointer}
+#app[data-workspace="v3"] .task-pick:hover{background:var(--soft)}
+#app[data-workspace="v3"] .task-pick svg{width:16px;height:16px}
+#app[data-workspace="v3"] .task-pick select{border:0;background:transparent;font-size:12px;color:inherit;cursor:pointer;max-width:210px;field-sizing:content;outline-offset:2px}
+#app[data-workspace="v3"] .task-pick select option{background:var(--panel);color:var(--ink)}
+#app[data-workspace="v3"] .task-pick.on{background:var(--tint);color:var(--accent);font-weight:600}
+/* 0.17.0: stop sits beside send while agents are designing */
+#app[data-workspace="v3"] .composer-bottom .v3-stop-design{margin-left:auto;border:1px solid var(--line);color:var(--ink)}
+#app[data-workspace="v3"] .composer-bottom .v3-stop-design+.btn.primary{margin-left:4px}
+.v3-seen{display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;opacity:.72}
+.v3-seen svg{flex:none}

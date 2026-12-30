@@ -111,6 +111,7 @@
 .ds .ds-agent-command .ds-btnrow{display:grid;grid-template-columns:1fr auto}
 .ds .ds-agent-command .ds-primary{justify-content:center;min-height:36px}
 .ds .ds-job-worker{padding:9px 0;font-size:11px}
+.ds .ds-job-card>small{display:block;margin-top:5px;line-height:1.45}
 .ds .ds-agent{border-radius:8px;padding:9px}
 .ds .ds-agent-btns button{border-radius:6px}
 .ds .ds-act{font-size:11px;gap:5px}
@@ -146,3 +147,82 @@
 #app[data-workspace="v3"] .ds .ds-empty-actions .ds-btn{gap:8px}
 #app[data-workspace="v3"] .ds .ds-follow[aria-pressed="true"]{color:var(--ds-accent);border-color:var(--ds-accent);background:var(--ds-accent-soft)}
 .ds .ds-stage-status{flex-wrap:wrap}
+
+/* 0.17.0: ready-made parts, design check, comments, messages to agents */
+.ds .ds-blocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:10px}
+#app[data-workspace="v3"] .ds .ds-blocks .ds-chip{min-height:30px;padding:5px 7px;font-size:11px;text-align:left;justify-content:flex-start;white-space:normal;line-height:1.25}
+#app[data-workspace="v3"] .ds .ds-blocks .ds-chip:hover{border-color:var(--ds-accent);background:var(--ds-accent-soft)}
+.ds .ds-note{display:block;color:var(--ds-muted);font-size:11px;line-height:1.45;margin-top:7px}
+.ds .ds-sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.ds .ds-sizes .ds-btn{display:flex;align-items:center;justify-content:center;gap:5px;padding:0 4px}
+.ds .ds-sizes svg,.ds .ds-comments-head svg{width:14px;height:14px;flex:none}
+.ds .ds-check-sum{font-size:12px;color:var(--ds-muted);margin:0 0 9px}
+.ds .ds-check-sum b{color:var(--ds-text);font-size:15px;font-variant-numeric:tabular-nums}
+.ds .ds-check-sum b.bad{color:var(--ds-danger)}
+.ds .ds-check-sum b:not(:first-child){margin-left:9px}
+.ds .ds-finding,.ds .ds-comment-text{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ds-text);font:inherit;cursor:pointer}
+.ds .ds-finding{padding:8px 10px;border:1px solid var(--ds-line);border-radius:8px;margin-bottom:6px;background:var(--ds-panel2)}
+.ds .ds-finding.bad{border-color:var(--ds-danger)}
+.ds .ds-finding:hover,.ds .ds-finding:focus-visible{background:var(--ds-accent-soft)}
+.ds .ds-finding b,.ds .ds-finding span,.ds .ds-finding small{display:block;overflow-wrap:anywhere;font-size:11.5px;line-height:1.4}
+.ds .ds-finding small{color:var(--ds-muted);font-size:10.5px}
+.ds .ds-comments-head{display:flex;align-items:center;justify-content:space-between;margin-top:18px}
+.ds .ds-comments-head .ds-btn{display:flex;align-items:center;gap:5px}
+.ds .ds-comment{padding:9px 10px;border:1px solid var(--ds-line);border-radius:8px;margin-bottom:7px}
+.ds .ds-comment.on{border-color:var(--ds-accent)}
+.ds .ds-comment.done .ds-comment-text span{color:var(--ds-muted);text-decoration:line-through}
+.ds .ds-comment-text{padding:0;margin-bottom:7px}
+.ds .ds-comment-text b{font-size:11.5px}
+.ds .ds-comment-text small{color:var(--ds-muted);font-size:10.5px;margin-left:6px}
+.ds .ds-comment-text span,.ds .ds-comment-text em{display:block;font-size:12px;line-height:1.45;overflow-wrap:anywhere;margin-top:3px}
+.ds .ds-comment-text em{color:var(--ds-muted);font-style:normal;font-size:11px}
+#app[data-workspace="v3"] .ds .ds-pin{position:absolute;pointer-events:auto;transform-origin:0 0;min-width:24px;height:24px;padding:0 6px;border:2px solid #fff;border-radius:12px 12px 12px 2px;background:var(--ds-accent);color:var(--ds-accent-ink,#fff);font-weight:700;font-size:11px;line-height:1;cursor:pointer;box-shadow:0 2px 8px #0004}
+#app[data-workspace="v3"] .ds .ds-pin.on{outline:3px solid var(--ds-accent-soft)}
+.ds .ds-comment-box{position:absolute;z-index:45;width:260px;padding:10px;border:1px solid var(--ds-line);border-radius:10px;background:var(--ds-panel);box-shadow:0 10px 30px #0004;cursor:default}
+.ds .ds-comment-box .ds-btnrow{justify-content:flex-end;margin-top:8px}
+.ds .ds-note-card textarea{width:100%}
+.ds .ds-note-row{padding:7px 0;border-top:1px solid var(--ds-line);font-size:11.5px;line-height:1.4;overflow-wrap:anywhere}
+.ds .ds-note-row small{display:block;color:var(--ds-muted);font-size:10.5px}
+@media(max-width:1180px){#app[data-workspace="v3"] .ds .ds-inspector-tabs{padding:7px 3px 0;gap:0}#app[data-workspace="v3"] .ds .ds-inspector-tabs button{flex:1 1 auto;padding:8px 2px 9px;font-size:10px;letter-spacing:-.1px}#app[data-workspace="v3"] .ds .ds-kindbtns .ds-chip{gap:4px;padding:7px 4px}#app[data-workspace="v3"] .ds .ds-kind-label b{font-size:10px;overflow-wrap:normal}}
+/* 0.18.0 penilaian gambar */
+.ds .ds-look-ask{display:flex;gap:7px;margin:0 0 9px}
+.ds .ds-look-ask select{flex:1;min-width:0}
+.ds .ds-look-ask .ds-btn{flex:none}
+.ds .ds-look{padding:9px 0 11px;border-top:1px solid var(--ds-line);font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
+#app[data-workspace="v3"] .ds .ds-look p{margin:7px 0;color:var(--ds-text)}
+#app[data-workspace="v3"] .ds .ds-look p.ds-look-bad{color:var(--ds-muted)}
+.ds .ds-look-head{color:var(--ds-muted)}
+.ds .ds-look-head b{color:var(--ds-text)}
+.ds .ds-look-head small{display:block;font-size:10.5px}
+.ds .ds-look-pics{display:flex;gap:6px;overflow-x:auto;margin:8px 0}
+.ds .ds-look-pics img{display:block;max-width:100%;max-height:190px;object-fit:contain;border:1px solid var(--ds-line);border-radius:6px;background:var(--ds-panel2)}
+#app[data-workspace="v3"] .ds .ds-finding{border:1px solid var(--ds-line);background:var(--ds-panel2)}
+#app[data-workspace="v3"] .ds .ds-finding.bad{border-color:var(--ds-danger)}
+#app[data-workspace="v3"] .ds .ds-finding:hover:enabled,#app[data-workspace="v3"] .ds .ds-finding:focus-visible{background:var(--ds-accent-soft)}
+.ds .ds-look .ds-finding.bad b{color:var(--ds-danger)}
+.ds .ds-look .ds-finding:disabled{opacity:.6;cursor:default}
+.ds .ds-mark{position:absolute;outline:2px dashed var(--ds-danger);background:color-mix(in srgb,var(--ds-danger) 10%,transparent);pointer-events:none;z-index:5}
+/* 0.19.0 desain dan kode */
+.ds .ds-code-step{padding:10px 0 12px;border-bottom:1px solid var(--ds-line)}
+#app[data-workspace="v3"] .ds .ds-code-step p{margin:4px 0 9px;color:var(--ds-muted);font-size:11.5px;line-height:1.45}
+.ds .ds-code-step b{font-size:12.5px;color:var(--ds-text)}
+.ds .ds-code-files{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
+.ds .ds-code-files code{font-size:11px;padding:3px 7px;border:1px solid var(--ds-line);border-radius:6px;background:var(--ds-panel2);color:var(--ds-text);overflow-wrap:anywhere}
+.ds .ds-code-row{padding:8px 0;border-top:1px solid var(--ds-line);font-size:11.5px;line-height:1.4}
+.ds .ds-code-row.conflict{box-shadow:inset 3px 0 var(--ds-danger);padding-left:9px}
+#app[data-workspace="v3"] .ds .ds-code-name{display:block;width:100%;padding:0;border:0;background:none;color:var(--ds-text);font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.ds .ds-code-name:hover b{text-decoration:underline}
+.ds .ds-code-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0;overflow-wrap:anywhere}
+.ds .ds-code-pair em{display:block;font-style:normal;font-size:10.5px;color:var(--ds-muted)}
+.ds .ds-code-row small{display:block;color:var(--ds-muted);font-size:10.5px}
+.ds .ds-code-row .ds-btnrow{margin:4px 0 0}
+.ds .ds-check-sum small{display:block;margin-top:2px}
+#app[data-workspace="v3"] .ds .ds-code-auto{align-items:flex-start;margin:10px 0;font-size:11.5px;line-height:1.45}
+#app[data-workspace="v3"] .ds .ds-code-auto input{appearance:auto;flex:none;width:15px;height:15px;margin:1px 0 0;padding:0}
+#app[data-workspace="v3"] .ds .ds-btn.ds-small{padding:3px 8px;font-size:11px;min-height:0}
+.ds .ds-swatch{display:inline-block;width:11px;height:11px;margin-right:4px;border:1px solid var(--ds-line);border-radius:3px;vertical-align:-1px}
+.ds .ds-code-pics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
+.ds .ds-code-pics figure{margin:0;min-width:0}
+.ds .ds-code-pics img{display:block;width:100%;height:auto;border:1px solid var(--ds-line);border-radius:6px}
+.ds .ds-code-pics figcaption{font-size:10.5px;color:var(--ds-muted);margin-top:3px}
+#app[data-workspace="v3"] .ds .ds-inspector-tabs button{flex:1 1 auto}

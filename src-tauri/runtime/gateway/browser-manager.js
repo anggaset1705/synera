@@ -137,13 +137,13 @@ class BrowserManager {
   _registryFile() { return path.join(this.dataDir, 'accounts.json'); }
   _loadRegistry() {
     try {
-      const rows = JSON.parse(fs.readFileSync(this._registryFile(), 'utf8'));
+      const rows = require('./safe-json').loadJson(this._registryFile(), { check: Array.isArray }).value || [];
       for (const r of rows) this.accounts.set(r.id, { ...r, proc: null, page: null, lastUsed: 0 });
     } catch (_) { /* belum ada registry */ }
   }
   _saveRegistry() {
     const rows = [...this.accounts.values()].map(({ id, service, port }) => ({ id, service, port }));
-    try { fs.writeFileSync(this._registryFile(), JSON.stringify(rows, null, 2)); } catch (_) {}
+    try { require('./safe-json').saveJson(this._registryFile(), rows); } catch (_) {}
   }
 
   /** Daftarkan akun (id stabil dari nama), alokasikan port berurutan. */

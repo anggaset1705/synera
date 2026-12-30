@@ -2,15 +2,18 @@
 // The visible custom composer is authoritative. Only a submitted owner
 // message can route to a selected local workspace. Native browser input is
 // no longer intercepted. Ordinary chat/media continue through provider adapters.
-const {classify}=require('./native-project-intent');
+const {classify,FORCE}=require('./native-project-intent');
 const {explicitUserTargets}=require('./routing');
-function localIntent({text,root,roster,thread,group,files=0,media=false}){
+function localIntent({text,root,roster,thread,group,files=0,media=false,taskMode=null}){
  const raw=String(text||'').trim();
- const forced=/^@(?:proyek|project)\b/i.test(raw);
+ // taskMode comes from the File task button: the owner chose, so no wording is needed.
+ const chosen=['read-only','files'].includes(taskMode)?taskMode:null;
+ const forced=!!chosen||FORCE.test(raw);
  // Media generation remains a native-provider capability unless the owner
  // explicitly requests local file work.
  if(media&&!forced&&!/\b(?:file|berkas|lokal|terminal|repo|source code|kode)\b/i.test(raw))return null;
- let intent=classify(raw);
+ let intent=chosen?{kind:'work',task:raw.replace(FORCE,'$1').trim(),mode:chosen}:classify(raw,{root});
+ if(chosen&&(classify(intent.task,{root})||{}).mode&&chosen==='files'){const auto=classify(intent.task,{root});if(['development','visual'].includes(auto.mode))intent={...auto,task:intent.task};}
  // Questions about specific file contents are real read-only project requests.
  if(!intent&&root&&!media&&/\b(?:apa isi|what(?:'s| is) (?:the )?content(?:s)? of|isi dari)\b/i.test(raw)&&/\b(?:file|berkas|[\w.-]+\.(?:txt|md|json|js|ts|jsx|tsx|html|css|py|rs|toml|yaml|yml|sql))\b/i.test(raw))
   intent={kind:'work',task:raw,mode:'read-only'};
@@ -49,6 +52,8 @@ function localIntent({text,root,roster,thread,group,files=0,media=false}){
    directed=true;
    return {kind:'work',intent,root,selected:named,solo:named.length===1,reviewerId:null,directed};
   }
+  // A group with a single member has nobody to review; it works like a DM.
+  if(selected.length===1&&(roster||[]).length===1)return {kind:'work',intent,root,selected,solo:true,reviewerId:null,directed:true};
   if(selected.length<2)throw Error('Pekerjaan grup membutuhkan minimal dua anggota terhubung untuk kerja dan review.');
   return {kind:'work',intent,root,selected,solo:false,reviewerId,directed};
  }

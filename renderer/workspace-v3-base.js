@@ -88,7 +88,7 @@ function refreshWorkspace(force=false){
 }
 async function wsSyncNative(){
  if(wsNativeBusy)return;const w=wsState(),host=$('#ws-browser-host');if(w.releasePending)return;let desired=null;
- if(currentPage==='chat'&&w.open&&w.tab==='browser'&&w.dock&&host&&!$('#dialog')?.open&&!document.hidden){const r=host.getBoundingClientRect(),s=window.devicePixelRatio||1,left=Math.max(0,Math.ceil(r.left*s)),top=Math.max(0,Math.ceil(r.top*s)),right=Math.min(Math.floor(innerWidth*s),Math.floor(r.right*s)),bottom=Math.min(Math.floor(innerHeight*s),Math.floor(r.bottom*s));if(right-left>=120&&bottom-top>=100)desired={...w.dock,rect:{x:left,y:top,width:right-left,height:bottom-top}}}
+ if(currentPage==='chat'&&w.open&&w.tab==='browser'&&w.dock&&host&&!document.querySelector('dialog[open]')&&!document.hidden){const r=host.getBoundingClientRect(),s=window.devicePixelRatio||1,left=Math.max(0,Math.ceil(r.left*s)),top=Math.max(0,Math.ceil(r.top*s)),right=Math.min(Math.floor(innerWidth*s),Math.floor(r.right*s)),bottom=Math.min(Math.floor(innerHeight*s),Math.floor(r.bottom*s));if(right-left>=120&&bottom-top>=100)desired={...w.dock,rect:{x:left,y:top,width:right-left,height:bottom-top}}}
  const key=JSON.stringify(desired);if(key===wsNativeKey){if(desired&&wsNativeApplied)host?.classList.add('ws-docked');return}wsNativeBusy=true;
  try{if(wsNativeApplied&&(!desired||desired.room!==wsNativeApplied.room||desired.member!==wsNativeApplied.member||desired.tabId!==wsNativeApplied.tabId)){const prev=wsNativeApplied;wsNativeApplied=null;await api.dockBrowser({...prev,rect:null})}
  if(desired){const r=await api.dockBrowser(desired);if(r?.ok){wsNativeApplied=desired;$('#ws-browser-host')?.classList.add('ws-docked')}else{wsNativeKey='';notify((r?.error||'Browser dock unavailable')+' — tutup lalu buka kembali panel untuk mencoba lagi.');return}}wsNativeKey=key}
@@ -108,9 +108,9 @@ async function wsAct(name,el){const w=wsState();switch(name){
  case 'ws-browser-card':{if(w.control?.takenOver&&w.dock?.cardId!==el.dataset.card)throw Error('Selesaikan kontrol browser aktif terlebih dahulu.');w.dismissed=false;const m=(messages.get(room)||[]).find(m=>m.browser&&wsBrowserData(m).cardId===el.dataset.card);w.selectedBrowser=m||null;wsSelect('browser');return}
  case 'ws-takeover':case 'ws-handback':await browserOwnerAction(name,el);return;
  case 'ws-browser-nav':case 'ws-browser-new':case 'ws-browser-switch':case 'ws-browser-close-tab':await browserNavAction(name,el);return;
- case 'ws-files-root':if(!wsClearPreview(w))return;if(!projectPath)throw Error('Pilih folder proyek dahulu');await wsLoad(projectPath,true);return;
- case 'ws-browse':if(!wsClearPreview(w))return;await wsLoad(el.dataset.path,true);return;
- case 'ws-read-file':{const origin=room;if(!wsClearPreview(w))return;await wsLoad(el.dataset.path,false);if(!w.err&&w.file&&room===origin)wsCodeEditor(w.file.content,w.file.path.split(/[\\/]/).pop(),{path:w.file.path});return;}
+ case 'ws-files-root':if(!await wsClearPreview(w))return;if(!projectPath)throw Error('Pilih folder proyek dahulu');await wsLoad(projectPath,true);return;
+ case 'ws-browse':if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,true);return;
+ case 'ws-read-file':{const origin=room;if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,false);if(!w.err&&w.file&&room===origin)await wsCodeEditor(w.file.content,w.file.path.split(/[\\/]/).pop(),{path:w.file.path});return;}
 }}
 document.addEventListener('click',ev=>{const el=ev.target.closest('#app [data-act^="ws-"]');if(!el)return;ev.preventDefault();ev.stopImmediatePropagation();wsAct(el.dataset.act,el).catch(err=>notify(err.message||String(err)))},true);
 let wsDragging=false,wsLeftOverlay=false;

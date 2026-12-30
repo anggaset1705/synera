@@ -11,9 +11,12 @@
 // dari struktur elemen — bukan screenshot. PNG dirender renderer dari SVG.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
-const DESIGN_OPS = ['create_page','create_artboard','create_frame','create_text','create_shape','create_component','create_image','update_element','move_element','resize_element','delete_element','group_elements','ungroup_elements','set_layout','set_style','create_design_token','get_canvas_state','inspect_element','capture_artboard','export_design','duplicate_element','undo','redo','create_element','create_elements','update_elements','delete_elements','delete_page','update_artboard','delete_artboard','add_asset','set_token','set_paused','replace_state','reorder_element'];
-const READ_OPS = new Set(['get_canvas_state','inspect_element','capture_artboard','export_design']);
-const LABELS = {create_page:'Creating page',create_artboard:'Creating artboard',create_frame:'Creating frame',create_text:'Adding text',create_shape:'Adding shape',create_component:'Creating component',create_image:'Adding image',update_element:'Updating element',move_element:'Moving element',resize_element:'Resizing element',delete_element:'Deleting element',group_elements:'Grouping elements',ungroup_elements:'Ungrouping elements',set_layout:'Updating layout',set_style:'Updating style',create_design_token:'Updating design token',get_canvas_state:'Reviewing design',inspect_element:'Inspecting element',capture_artboard:'Capturing artboard',export_design:'Exporting design',duplicate_element:'Duplicating element',undo:'Undo',redo:'Redo'};
+const {NEW_OPS,NOTE_OPS,HANDLERS,normalizeComments} = require('./design-ops');
+const {textMetrics,shadowCss,gradientCss,labelled,LINE} = require('./design-render');
+
+const DESIGN_OPS = ['create_page','create_artboard','create_frame','create_text','create_shape','create_component','create_image','update_element','move_element','resize_element','delete_element','group_elements','ungroup_elements','set_layout','set_style','create_design_token','get_canvas_state','inspect_element','capture_artboard','export_design','duplicate_element','undo','redo','create_element','create_elements','update_elements','delete_elements','delete_page','update_artboard','delete_artboard','add_asset','set_token','set_paused','replace_state','reorder_element',...NEW_OPS];
+const READ_OPS = new Set(['get_canvas_state','inspect_element','capture_artboard','export_design','audit_design']);
+const LABELS = {create_page:'Creating page',create_artboard:'Creating artboard',create_frame:'Creating frame',create_text:'Adding text',create_shape:'Adding shape',create_component:'Creating component',create_image:'Adding image',update_element:'Updating element',move_element:'Moving element',resize_element:'Resizing element',delete_element:'Deleting element',group_elements:'Grouping elements',ungroup_elements:'Ungrouping elements',set_layout:'Updating layout',set_style:'Updating style',create_design_token:'Updating design token',get_canvas_state:'Reviewing design',inspect_element:'Inspecting element',capture_artboard:'Capturing artboard',export_design:'Exporting design',duplicate_element:'Duplicating element',undo:'Undo',redo:'Redo',create_block:'Adding ready-made component',duplicate_artboard:'Copying artboard',align_elements:'Aligning elements',distribute_elements:'Spacing elements',audit_design:'Checking design',add_comment:'Commenting',resolve_comment:'Resolving comment'};
 const PRESETS = {desktop:{w:1440,h:900},web:{w:1440,h:900},landing:{w:1440,h:1024},dashboard:{w:1440,h:900},tablet:{w:768,h:1024},mobile:{w:390,h:844},app:{w:390,h:844},component:{w:480,h:360},'design-system':{w:1440,h:1024},custom:{w:800,h:600}};
 const PALETTE = ['#2563eb','#db2777','#059669','#d97706','#7c3aed','#0891b2','#dc2626','#65a30d','#9333ea','#0d9488','#ea580c','#4f46e5'];
 const TOKEN_CATEGORIES = ['colors','typography','spacing','radius','shadows','breakpoints'];
@@ -47,7 +50,7 @@ function cssVal(v, max = 500){
 }
 function defaultState(){
  return {version:1, revision:0, project:{name:'Design Studio'}, pages:[], artboards:[], elements:[],
-  tokens:clone(DEFAULT_TOKENS), components:[], assets:[], activity:[], history:[], cursors:{}};
+  tokens:clone(DEFAULT_TOKENS), components:[], assets:[], activity:[], history:[], comments:[], cursors:{}};
 }
 function normalizeState(raw){
  const s = Object.assign(defaultState(), raw && typeof raw === 'object' ? raw : {});
@@ -55,6 +58,7 @@ function normalizeState(raw){
  for (const k of ['pages','artboards','elements','components','assets','activity','history']) if (!Array.isArray(s[k])) s[k] = [];
  s.tokens = Object.assign(clone(DEFAULT_TOKENS), s.tokens || {});
  for (const c of TOKEN_CATEGORIES) s.tokens[c] = Object.assign(clone(DEFAULT_TOKENS[c]), s.tokens[c] || {});
+ s.comments = normalizeComments(s.comments);
  if (!s.cursors || typeof s.cursors !== 'object') s.cursors = {}; s.revision=Number.isSafeInteger(s.revision)&&s.revision>=0?s.revision:0;
  return s;
 }
@@ -96,7 +100,7 @@ class DesignCanvas {
   const payload = JSON.stringify({...this.data, _redo:this._redo.slice(-50)}, null, 2);
   const fd = fs.openSync(tmp, 'w');
   try { fs.writeSync(fd, payload); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, this.filePath);
+  require('./atomic-replace').replaceFile(tmp, this.filePath);
   try { const st = fs.statSync(this.filePath); this._stamp = st.mtimeMs + ':' + st.size; } catch {}
  }
  _clearExpiredLocks(state){
@@ -143,7 +147,7 @@ class DesignCanvas {
   return a;
  }
  _checkLocks(member, elements){
-  this._clearExpiredLocks(this.data);
+  this._clearExpiredLocks(this.data);if(this._ownerTakeover===true&&member.name==="user")return;
   for (const el of elements) if (el.lockedBy && el.lockedBy !== member.name)
    throw Error('Elemen "' + el.name + '" sedang dikunci ' + el.lockedBy + ' sampai ' + el.lockExpiresAt + '. Kerjakan elemen/artboard lain dulu.');
  }
@@ -239,6 +243,13 @@ class DesignCanvas {
   this._cursor(member, op, (a ? a.x : 0) + el.x + el.w / 2, (a ? a.y : 0) + el.y + el.h / 2,el.artboardId);
  }
 
+ // Only the trusted owner checkpoint handler invokes this method, after
+ // all agents have settled and the exact revision has been verified.
+ applyOwnerTakeover(op,args){
+  if(this._ownerTakeover||!args||args.expectedRevision!==this.state().revision||['set_paused','undo','redo','replace_state','export_design','get_canvas_state','inspect_element','capture_artboard','audit_design'].includes(op)||NOTE_OPS.has(op)||!DESIGN_OPS.includes(op))throw Error('Invalid owner takeover edit');
+  this._ownerTakeover=true;
+  try{return this.apply('user',op,args)}finally{this._ownerTakeover=false;}
+ }
  apply(memberIn, opIn, argsIn){
   this._maybeReload();
   const member = this._member(memberIn);
@@ -246,7 +257,7 @@ class DesignCanvas {
   if (!DESIGN_OPS.includes(op)) throw Error('Operasi desain tidak dikenal: ' + opIn + '. Pilihan: ' + DESIGN_OPS.map(o => 'design_' + o).join(', '));
   const args = (argsIn && typeof argsIn === 'object' && !Array.isArray(argsIn)) ? argsIn : {};
   if(args.expectedRevision!==undefined&&args.expectedRevision!==this.data.revision)throw Error('Design revision conflict; reload before editing.'); const completeBefore=clone(this.data),redoBefore=clone(this._redo); const before = this._snapshot();
-  const mutating = !READ_OPS.has(op) && op !== 'undo' && op !== 'redo';
+  const mutating = !READ_OPS.has(op) && !NOTE_OPS.has(op) && op !== 'undo' && op !== 'redo';
   try {
    const result = this._dispatch(member, op, args);
    if (mutating) {
@@ -254,7 +265,7 @@ class DesignCanvas {
     this.data.history = this.data.history.slice(-50);
     this._redo = [];
    }
-   if(!READ_OPS.has(op))this.data.revision++; this._save();
+   if(!READ_OPS.has(op)&&!NOTE_OPS.has(op))this.data.revision++; this._save();
    return {ok:true, op, ...result};
   } catch (e) {
    this.data=completeBefore;this._redo=redoBefore;
@@ -264,6 +275,7 @@ class DesignCanvas {
 
  _dispatch(member, op, args){
   const D = this.data;
+  if (HANDLERS[op]) return HANDLERS[op](this, member, args, {PRESETS});
   if (op==='create_artboard' && args.artboard) args={...args.artboard};
   if (op==='create_page' && args.page) args={...args.page};
   if (op==='create_component' && args.component) args={...args, ...args.component, elementId:args.elementId||args.component.elementId};
@@ -382,8 +394,11 @@ class DesignCanvas {
    const el = this._element(args.elementId || args.id);
    this._checkLocks(member, [el]);
    if (op === 'move_element') {
+    const from = {x:el.x, y:el.y};
     el.x = args.dx != null ? el.x + num(args.dx, 0) : num(args.x, el.x);
     el.y = args.dy != null ? el.y + num(args.dy, 0) : num(args.y, el.y);
+    // A group is only a frame around its parts: moving it moves them too.
+    if (el.type === 'group') { const parts = this._descendants(el.id); this._checkLocks(member, parts); for (const c of parts) { c.x += el.x - from.x; c.y += el.y - from.y; this._touch(member, c); } }
    } else if (op === 'resize_element') {
     el.w = num(args.w ?? args.width, el.w, 1, 20000);
     el.h = num(args.h ?? args.height, el.h, 1, 20000);
@@ -531,9 +546,10 @@ class DesignCanvas {
    this._cursor(member, op, num(args.x, 0), num(args.y, 0));
    this._activity(member, op, null, 'Melihat kanvas');
    const s = this.state();
+   const comments = s.comments.filter(x => !x.resolved);
    if (args.summary) return {summary:{project:s.project, pages:s.pages, artboards:s.artboards.map(a => ({id:a.id, name:a.name, kind:a.kind, x:a.x, y:a.y, w:a.w, h:a.h, owner:a.owner, elements:s.elements.filter(e => e.artboardId === a.id).length})),
     elements:s.elements.map(e => ({id:e.id, artboardId:e.artboardId, parentId:e.parentId, type:e.type, name:e.name, x:e.x, y:e.y, w:e.w, h:e.h, owner:e.owner, lockedBy:e.lockedBy})),
-    tokens:s.tokens, components:s.components.map(c => ({id:c.id, name:c.name, variant:c.variant})),
+    tokens:s.tokens, comments, components:s.components.map(c => ({id:c.id, name:c.name, variant:c.variant})),
     cursors:s.cursors, activity:s.activity.slice(-20)}};
    return {state:s};
   }
@@ -612,12 +628,20 @@ class DesignCanvas {
    if (s.gradient) {
     const colors = (typeof s.gradient==='object'?String(s.gradient.from)+' '+String(s.gradient.to):String(s.gradient)).match(/#[0-9a-f]{3,8}/gi) || ['#2563eb', '#38bdf8'];
     const gid = 'g-' + el.id.replace(/[^\w-]/g, '');
-    defs.push('<linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
+    // CSS angle: 0 points up, 90 to the right.
+    const angle = typeof s.gradient==='object' ? num(s.gradient.angle,135,0,360) : (/(-?\d+)deg/.exec(s.gradient)||[])[1] ?? 135, rad = (angle - 90) * Math.PI / 180, gx = Math.cos(rad) / 2, gy = Math.sin(rad) / 2, r4 = v => Math.round(v * 1e4) / 1e4;
+    defs.push('<linearGradient id="' + gid + '" x1="' + r4(.5 - gx) + '" y1="' + r4(.5 - gy) + '" x2="' + r4(.5 + gx) + '" y2="' + r4(.5 + gy) + '">' +
      colors.map((c, i) => '<stop offset="' + (colors.length === 1 ? 0 : i / (colors.length - 1)) + '" stop-color="' + c + '"/>').join('') + '</linearGradient>');
     fill = 'url(#' + gid + ')';
    }
-   const op = s.opacity != null ? ' opacity="' + s.opacity + '"' : '';
-   const stroke = s.border ? ' stroke="' + escAttr(s.border) + '" stroke-width="' + (s.borderWidth || 1) + '"' : '';
+   let op = s.opacity != null ? ' opacity="' + s.opacity + '"' : '';
+   const shade = s.shadow && s.shadow !== 'none' ? /(-?[\d.]+)(?:px)?\s+(-?[\d.]+)(?:px)?\s+([\d.]+)(?:px)?(?:\s+-?[\d.]+(?:px)?)?\s+(rgba?\([^)]*\)|#[0-9a-f]{3,8})/i.exec(shadowCss(s.shadow)) : null;
+   if (shade && el.type !== 'text' && el.shape !== 'line') {
+    const sid = 's-' + el.id.replace(/[^\w-]/g, '');
+    defs.push('<filter id="' + sid + '" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="' + shade[1] + '" dy="' + shade[2] + '" stdDeviation="' + Number(shade[3]) / 2 + '" flood-color="' + escAttr(shade[4]) + '"/></filter>');
+    op += ' filter="url(#' + sid + ')"';
+   }
+   const stroke = s.border && !(s.borderWidth === 0) ? ' stroke="' + escAttr(s.border) + '" stroke-width="' + (s.borderWidth || 1) + '"' : '';
    if (el.type === 'image' && el.src) {
     parts.push('<image x="' + el.x + '" y="' + el.y + '" width="' + el.w + '" height="' + el.h + '" href="' + escAttr(el.src) + '" preserveAspectRatio="xMidYMid slice"' + op + '/>');
    } else if (el.type === 'shape' && el.shape === 'ellipse') {
@@ -626,16 +650,19 @@ class DesignCanvas {
     parts.push('<line x1="' + el.x + '" y1="' + (el.y + el.h / 2) + '" x2="' + (el.x + el.w) + '" y2="' + (el.y + el.h / 2) + '" stroke="' + escAttr(s.fill || '#0f172a') + '" stroke-width="' + Math.max(1, el.h) + '"' + op + '/>');
    } else if (el.type === 'text') {
     const fs2 = s.fontSize || 16;
-    const lines = String(el.text || '').split('\n');
+    const lines = textMetrics(el).lines, step = fs2 * (s.lineHeight || LINE);
     const anchor = s.textAlign === 'center' ? 'middle' : s.textAlign === 'right' ? 'end' : 'start';
     const tx = anchor === 'middle' ? el.x + el.w / 2 : anchor === 'end' ? el.x + el.w : el.x;
-    parts.push('<text x="' + tx + '" y="' + (el.y + fs2) + '" font-family="' + escAttr(s.fontFamily || 'sans-serif') + '" font-size="' + fs2 +
+    parts.push('<text x="' + tx + '" y="' + Math.round((el.y + step / 2 + fs2 * .35) * 100) / 100 + '" font-family="' + escAttr(s.fontFamily || 'Inter, Segoe UI, sans-serif') + '" font-size="' + fs2 +
      '" font-weight="' + (s.fontWeight || 400) + '" fill="' + escAttr(s.color || '#0f172a') + '" text-anchor="' + anchor + '"' + op + '>' +
-     lines.map((ln, i) => '<tspan x="' + tx + '" dy="' + (i === 0 ? 0 : fs2 * 1.3) + '">' + esc(ln) + '</tspan>').join('') + '</text>');
+     lines.map((ln, i) => '<tspan x="' + tx + '" dy="' + (i === 0 ? 0 : step) + '">' + esc(ln) + '</tspan>').join('') + '</text>');
    } else {
-    parts.push('<rect x="' + el.x + '" y="' + el.y + '" width="' + el.w + '" height="' + el.h + '" rx="' + (s.radius || 0) + '" fill="' + escAttr(fill) + '"' + stroke + op + '/>');
-    if (el.text) parts.push('<text x="' + (el.x + el.w / 2) + '" y="' + (el.y + el.h / 2 + (s.fontSize || 16) / 3) + '" font-family="' + escAttr(s.fontFamily || 'sans-serif') +
-     '" font-size="' + (s.fontSize || 16) + '" font-weight="' + (s.fontWeight || 400) + '" fill="' + escAttr(s.color || '#0f172a') + '" text-anchor="middle">' + esc(el.text) + '</text>');
+    parts.push('<rect x="' + el.x + '" y="' + el.y + '" width="' + el.w + '" height="' + el.h + '" rx="' + Math.min(s.radius || 0, el.w / 2, el.h / 2) + '" fill="' + escAttr(fill) + '"' + stroke + op + '/>');
+   }
+   if (labelled(el) && el.shape !== 'line') {
+    const fs2 = s.fontSize || 16, step = fs2 * (s.lineHeight || LINE), lines = textMetrics(el).lines, tx = el.x + el.w / 2, ty = el.y + el.h / 2 - (lines.length - 1) * step / 2 + fs2 * .35;
+    parts.push('<text x="' + tx + '" y="' + Math.round(ty * 100) / 100 + '" font-family="' + escAttr(s.fontFamily || 'Inter, Segoe UI, sans-serif') + '" font-size="' + fs2 + '" font-weight="' + (s.fontWeight || 400) + '" fill="' + escAttr(s.color || '#111827') + '" text-anchor="middle"' + (s.opacity != null ? ' opacity="' + s.opacity + '"' : '') + '>' +
+     lines.map((ln, i) => '<tspan x="' + tx + '" dy="' + (i === 0 ? 0 : step) + '">' + esc(ln) + '</tspan>').join('') + '</text>');
    }
    if(el.rotation)parts.push('</g>');
   }
@@ -644,21 +671,23 @@ class DesignCanvas {
  }
  _cssFor(el){
   const s = el.style || {}, d = ['position:absolute', 'left:' + el.x + 'px', 'top:' + el.y + 'px', 'width:' + el.w + 'px', 'height:' + el.h + 'px', 'box-sizing:border-box'];
-  if (s.gradient) d.push('background:' + (typeof s.gradient==='object'?'linear-gradient('+s.gradient.angle+'deg,'+s.gradient.from+','+s.gradient.to+')':s.gradient));
+  if (s.gradient) d.push('background:' + gradientCss(s.gradient));
   else if (s.fill && el.type !== 'text') d.push('background:' + s.fill);
   if(el.rotation)d.push('transform:rotate('+el.rotation+'deg)'); if (s.color) d.push('color:' + s.color);
   if (s.fontSize) d.push('font-size:' + s.fontSize + 'px');
   if (s.fontFamily) d.push('font-family:' + s.fontFamily);
   if (s.fontWeight) d.push('font-weight:' + s.fontWeight);
-  if (s.lineHeight) d.push('line-height:' + s.lineHeight);
+  if (s.lineHeight || el.text) d.push('line-height:' + (s.lineHeight || LINE));
   if (s.textAlign) d.push('text-align:' + s.textAlign);
   if (el.type === 'shape' && el.shape === 'ellipse') d.push('border-radius:50%');
   else if (s.radius) d.push('border-radius:' + s.radius + 'px');
-  if (s.border) d.push('border:' + (s.borderWidth || 1) + 'px solid ' + s.border);
+  if (s.border && s.borderWidth !== 0) d.push('border:' + (s.borderWidth || 1) + 'px solid ' + s.border);
+  else if (el.type !== 'text') d.push('border:0');
   if (s.opacity != null) d.push('opacity:' + s.opacity);
-  if (s.shadow) d.push('box-shadow:' + s.shadow);
+  if (s.shadow && s.shadow !== 'none') d.push('box-shadow:' + shadowCss(s.shadow));
   if (el.type === 'image') d.push('object-fit:cover');
-  if (el.type === 'text') d.push('margin:0', 'white-space:pre-wrap');
+  if (el.type === 'text') d.push('margin:0', 'white-space:pre-wrap', 'overflow-wrap:anywhere');
+  if (labelled(el)) d.push('display:flex', 'align-items:center', 'justify-content:center', 'text-align:center', 'padding:4px 10px', 'white-space:pre-wrap', 'overflow-wrap:anywhere');
   return d.join(';');
  }
  _tagFor(el){
@@ -732,16 +761,17 @@ class DesignCanvas {
    const inner = this._elsOf(a.id).filter(e => e.type !== 'group').map(el => {
     const s = el.style || {};
     const cls = ['absolute', 'left-[' + el.x + 'px]', 'top-[' + el.y + 'px]', 'w-[' + el.w + 'px]', 'h-[' + el.h + 'px]'];
-    if (s.gradient) cls.push('bg-[' + String(s.gradient).replace(/\s+/g, '_') + ']');
+    if (s.gradient) cls.push('bg-[' + gradientCss(s.gradient).replace(/\s+/g, '_') + ']');
     else if (s.fill && el.type !== 'text') cls.push('bg-[' + s.fill + ']');
     if (s.color) cls.push('text-[' + s.color + ']');
     if (s.fontSize) cls.push('text-[' + s.fontSize + 'px]');
     if (s.fontWeight) cls.push('font-[' + s.fontWeight + ']');
     if (el.type === 'shape' && el.shape === 'ellipse') cls.push('rounded-full');
     else if (s.radius) cls.push('rounded-[' + s.radius + 'px]');
-    if (s.border) cls.push('border', 'border-[' + s.border + ']');
+    if (s.border && s.borderWidth !== 0) cls.push('border-[' + (s.borderWidth || 1) + 'px]', 'border-[' + s.border + ']');
     if (s.opacity != null) cls.push('opacity-[' + s.opacity + ']');
-    if (s.shadow) cls.push('shadow-[' + String(s.shadow).replace(/\s+/g, '_') + ']');
+    if (labelled(el)) cls.push('flex', 'items-center', 'justify-center', 'text-center', 'px-[10px]', 'py-[4px]');
+    if (s.shadow && s.shadow !== 'none') cls.push('shadow-[' + shadowCss(s.shadow).replace(/\s+/g, '_') + ']');
     if (el.type === 'image') cls.push('object-cover');
     const tag = this._tagFor(el);
     if (tag === 'img') return '    <img class="' + escAttr(cls.join(' ')) + '" src="' + escAttr(el.src || '') + '" alt="' + escAttr(el.name) + '">';
@@ -777,7 +807,7 @@ class DesignCanvas {
     if (!dest.startsWith(root + path.sep) && dest !== root) throw Error('Path ekspor keluar folder tujuan.');
     fs.mkdirSync(path.dirname(dest), {recursive:true});
     const tmp = dest + '.tmp-' + crypto.randomUUID().slice(0, 8);
-    fs.writeFileSync(tmp, content); fs.renameSync(tmp, dest);
+    fs.writeFileSync(tmp, content); require('./atomic-replace').replaceFile(tmp, dest);
     written.push(dest);
    }
   }

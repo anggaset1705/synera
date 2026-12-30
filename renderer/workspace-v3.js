@@ -22,8 +22,15 @@ function v3StatusLabel(stage,raw,name=''){
   return ({queued:wt('Menunggu giliran…','Waiting in queue…'),media:wt('Membuat media…','Generating media…'),downloading:wt('Mengunduh hasil…','Downloading result…'),work:wt('Menyiapkan pekerjaan…','Preparing work…')})[stage]||wt('Menyiapkan jawaban…','Preparing response…');
  }
  const toolStatus=s.match(/^(?:alat lokal|hasil alat)\s+([a-z0-9_-]+)(?:\s+(.*))?$/i);
- if(toolStatus){const label=v3ToolLabel(toolStatus[1])[0];return label+(toolStatus[2]?' · '+toolStatus[2].slice(0,110):'')}
- return trText(s.slice(0,180));
+ if(toolStatus){const raw=v3ToolLabel(toolStatus[1])[0],label=name?name+' '+wt('sedang ','is ')+raw.replace(/^./,c=>c.toLowerCase()):raw;return label+(toolStatus[2]?' · '+toolStatus[2].slice(0,110):'')}
+ return v3WorkPhrase(s,name)||trText(s.slice(0,180));
+}
+// Plain words for what a member is doing right now.
+function v3WorkPhrase(s,name){
+ const P=[[/^Design Studio:\s*(?:queued|planned)/i,'menunggu giliran mendesain…','is waiting for a turn to design…'],[/^Design Studio:\s*paused/i,'menjeda desain','paused the design'],[/^Design Studio:\s*(?:planning|menyusun)/i,'sedang menyusun rencana desain…','is planning the design…'],[/^Design Studio:\s*(?:review|check|memeriksa)/i,'sedang memeriksa desain…','is reviewing the design…'],[/^Design Studio:/i,'sedang mendesain…','is designing…'],
+  [/^mesin SYNERA berjalan/i,'sedang mengerjakan tugas…','is working on the task…'],[/^memeriksa hasil tim/i,'sedang memeriksa hasil tim…','is checking the team results…'],[/^menyiapkan pembagian tugas/i,'sedang menyusun rencana kerja…','is planning the work…'],[/^menilai bukti pekerjaan/i,'sedang menilai hasil pekerjaan…','is judging the results…'],[/^bagian selesai/i,'sudah selesai, menunggu anggota lain…','is done, waiting for the others…'],[/^pengawas mengingatkan/i,'masih bekerja…','is still working…'],[/^terhalang/i,'terhalang, sedang dicarikan jalan…','is blocked, looking for a way forward…']];
+ for(const [re,id,en] of P)if(re.test(s))return (name?name+' ':'')+wt(id,en);
+ return '';
 }
 function v3ToolLabel(tool){
  const t=String(tool||'').toLowerCase();
@@ -122,11 +129,48 @@ function v3Avatar(t,small=false){
  return '<span class="avatar '+(small?'tiny':'')+'" style="background:'+e(color)+'">'+photo+'</span>';
 }
 function v3AgentAvatar(t){return t?.id?'<button type="button" class="v3-avatar-btn" data-act="account-info" data-id="'+e(t.id)+'" title="'+e(t.name)+'">'+v3Avatar(t)+'</button>':v3Avatar(t)}
+// Engine messages are never chat bubbles: see system-notice.js for the levels.
+const v3NoticeView=m=>window.SYNERA_NOTICE.view(m,{lang:uiLang,members:team.map(t=>t.name),translate:trText});
+function v3NoticeAction(v,m){
+ const t=team.find(x=>x.name===v.member);
+ if(v.action==='folder')return v3B(wt('Pilih folder','Choose folder'),'v3-notice-folder','folder','quiet');
+ if(!t||!v.action)return '';
+ const label=v.action==='login'?wt('Login ','Sign in ')+t.name:v.action==='draft'?wt('Buka draf ','Open draft of ')+t.name:wt('Buka chat ','Open chat of ')+t.name;
+ return v3B(label,v.action==='login'?'open-account':'v3-notice-chat','globe','quiet','data-id="'+e(t.id)+'" data-task="'+(m.workJobId||m.kind==='work-log'?'1':'')+'"');
+}
+function v3NoticeMarkup(m){
+ const v=v3NoticeView(m);if(!v)return null;if(v.level==='progress')return '';
+ const ico=v.level==='done'?'check':v.level==='answer'?'activity':'shield',key='notice:'+(m.historyId||'');
+ return '<div class="v3-notice '+v.level+'" data-msg="'+e(m.historyId||'')+'" role="status">'+v3I(ico)+'<div class="v3-notice-body"><p data-user-content>'+e(v.text)+'</p>'+(v.detail?'<details data-v3-detail="'+e(key)+'" '+(v3DetailOpen.has(key)?'open':'')+'><summary>'+wt('Lihat rincian','Show details')+'</summary><p data-user-content>'+e(v.detail)+'</p></details>':'')+'</div>'+v3NoticeAction(v,m)+'<small class="v3-time">'+e(m.time||'')+'</small></div>';
+}
+// Shown only while no member line is visible, so running work is never silent.
+function v3ProgressLine(){
+ const list=messages.get(room)||[];
+ for(let i=list.length-1;i>=0&&i>list.length-12;i--){
+  const m=list[i];if(m.sender==='me')break;const v=v3NoticeView(m);if(!v)continue;
+  if(v.level!=='progress'||!m.ts||Date.now()-m.ts>(job?.status==='running'?900000:90000))break;
+  return '<div class="v3-progress" data-live="system-progress"><span class="spinner"></span><span data-user-content>'+e(v.text)+'</span></div>';
+ }
+ if(job?.status!=='running')return '';
+ return '<div class="v3-progress" data-live="system-progress"><span class="spinner"></span><span>'+wt('Sedang memeriksa dan menyiapkan hasil…','Checking and preparing the result…')+'</span></div>';
+}
+// Pictures of a saved artboard: says what it shows, in the app language.
+function v3ShotText(s){
+ const b=String(s.board||'').slice(0,120),lead={progress:wt('Progres desain','Design progress'),done:wt('Hasil desain','Design result'),revision:wt('Hasil revisi desain','Revised design'),agent:wt('Progres desain','Design progress'),owner:wt('Desain dari Design Studio','Design from Design Studio')}[s.reason]||wt('Desain','Design');
+ return lead+': '+b+(s.note?'\n'+s.note:'');
+}
+// Shown only when the agent proved that it opened the picture.
+function v3VisionBadge(v){
+ if(!v||!(v.boards>0))return '';
+ return '<p class="v3-seen">'+v3SeenIcon+e(wt('Sudah melihat gambar desain, revisi ','Looked at the design picture, revision ')+Number(v.revision||0))+(v.findings?' · '+Number(v.findings)+' '+e(wt('temuan','findings')):'')+'</p>';
+}
+const v3SeenIcon='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 function messageMarkup(m){
+ const notice=v3NoticeMarkup(m);if(notice!==null)return notice;
  const self=m.sender==='me',t=self?{name:wt('Anda','You'),color:'#667285'}:getAgent(m.sender)||team.find(x=>x.name===m.name)||{name:m.name||'SYNERA',color:'#60766b',role:m.kind==='error'?wt('Sistem','System'):''};
- const geminiChrome=!self&&String(t.provider||t.service||'').toLowerCase()==='gemini'&&(m.files||[]).some(f=>f.kind==='image')&&String(m.text||'').trim()&&String(m.text).split(/\r?\n/).filter(x=>x.trim()).every(x=>/^(?:(?:Gemini said:?|You can also:|Gemini berkata:?|Anda juga dapat:|Your image is ready[.!]?|Edit|Download|Unduh|Image created|Gambar dibuat|Gambar Anda siap[.!]?)\s*)+$/i.test(x.trim()));const display=geminiChrome?'':m.text||'';
- const content=engine.richText(display)+(m.image?'<img class="chat-img" src="'+e(m.image)+'" alt="Gambar">':'')+engine.mediaHtml(m.files)+(m.warnings||[]).map(w=>'<p class="screen-note">'+e(w)+'</p>').join('');
- if(self)return '<article class="msg self userline" data-msg="'+e(m.historyId||'')+'"><div class="userbubble"><div class="reply" data-user-content>'+content+'</div><small class="v3-time">'+e(m.time||'')+'</small></div></article>';
+ const geminiChrome=!self&&String(t.provider||t.service||'').toLowerCase()==='gemini'&&(m.files||[]).some(f=>f.kind==='image')&&String(m.text||'').trim()&&String(m.text).split(/\r?\n/).filter(x=>x.trim()).every(x=>/^(?:(?:Gemini said:?|You can also:|Gemini berkata:?|Anda juga dapat:|Your image is ready[.!]?|Edit|Download|Unduh|Image created|Gambar dibuat|Gambar Anda siap[.!]?)\s*)+$/i.test(x.trim()));const display=geminiChrome?'':m.designShot?v3ShotText(m.designShot):self?m.text||'':window.SYNERA_NOTICE.report(m.text||'',{lang:uiLang,members:team.map(x=>x.name)});
+ const content=engine.richText(display)+(m.image?'<img class="chat-img" src="'+e(m.image)+'" alt="Gambar">':'')+engine.mediaHtml(m.files)+(m.warnings||[]).map(w=>'<p class="screen-note">'+e(w)+'</p>').join('')+(self?'':v3VisionBadge(m.designVision));
+ if(self)return '<article class="msg self userline" data-msg="'+e(m.historyId||'')+'"><div class="userbubble"><div class="reply" data-user-content>'+content+'</div><small class="v3-time">'+(m.taskMode?e(m.taskMode==='read-only'?wt('Tugas file: hanya baca','File task: read only'):wt('Tugas file: boleh mengubah','File task: may edit'))+' · ':'')+e(m.time||'')+'</small></div></article>';
  const key=String(m.replyId||m.historyId||''),record=v3Completed.get(key),err=m.kind==='error';
  return '<article class="msg answer '+(err?'v3-error-answer':'')+'" data-msg="'+e(m.historyId||'')+'">'+v3AgentAvatar(t)+'<div class="answerbody"><div class="byline">'+(t.id?'<button type="button" class="profile-name" data-act="account-info" data-id="'+e(t.id)+'">'+e(t.name)+'</button>':'<b>'+e(t.name)+'</b>')+(t.role?'<small>'+e(t.role)+'</small>':'')+'<small class="v3-time">'+e(m.time||'')+'</small></div>'+(m.browser?'':v3Summary(record,'reply:'+key))+'<div class="reply" '+(m.browser?'':'data-user-content')+'>'+(m.browser?browserCardMarkup(m):content)+'</div>'+(m.browser?'':display?'<div class="answeractions">'+v3Ib('copy','v3-copy','Salin jawaban').replace('data-act="v3-copy"','data-act="v3-copy" data-message="'+e(m.historyId||'')+'"')+'</div>':'')+'</div></article>';
 }
@@ -142,7 +186,7 @@ function v3LiveMarkup(){
   const currentLabel=r.stage?v3StatusLabel(r.stage,r.rawStatus,r.name):trText(r.label);const simple=/sedang mengetik|is typing/i.test(currentLabel||'');const summary='<span class="spinner"></span><span>'+e(currentLabel||wt('Menyiapkan jawaban…','Preparing response…'))+'</span>'+(simple?'':'<small class="v3-elapsed" data-start="'+Number(r.start||now)+'">'+dt+' '+wt('dtk','sec')+'</small>');
   out.push('<article class="answer v3-live-answer" data-live="'+e(r.key)+'">'+v3AgentAvatar(t)+'<div class="answerbody"><div class="byline"><b>'+e(t.name)+'</b><small>'+e(t.role||'')+'</small></div>'+(r.steps?.length?'<details class="reason v-reason v3-live-reason" data-v3-detail="'+e(detailKey)+'" '+(v3DetailOpen.has(detailKey)?'open':'')+'><summary>'+summary+'<span class="chev">'+v3I('chev')+'</span></summary><div class="steps">'+r.steps.slice(-12).map(v3StepMarkup).join('')+'</div></details>':'<div class="typinglabel">'+summary+'</div>')+(r.partial?'<div class="reply v-stream" data-user-content>'+engine.richText(r.partial)+'<span class="v-caret"></span></div>':'')+'</div></article>');
  }
- return out.join('');
+ return out.join('')||v3ProgressLine();
 }
 // Reconcile keyed chat nodes without replacing the scroll container, composer,
 // live message, or unchanged image/video nodes. All markup comes from chatPage.
@@ -171,6 +215,7 @@ function v3PatchChat(){
  const bottom=nearBottom(stream),top=stream.scrollTop;
  v3PatchChildren(oldThread,newThread,true);
  for(const sel of ['.chat-head','.pill-row','.composer-hint','.composer-bottom']){const x=main.querySelector(sel),y=t.content.querySelector(sel);if(x&&y)v3PatchNode(x,y)}
+ const box=main.querySelector('#message'),hint=t.content.querySelector('#message')?.getAttribute('placeholder');if(box&&hint&&box.placeholder!==hint)box.placeholder=hint;
  v3SyncSidebar();v3RefreshLive();refreshWorkspace(false);translateUi(stream);
  if(bottom)stream.scrollTop=stream.scrollHeight;else stream.scrollTop=top;updateJump();return true;
 }
@@ -208,7 +253,7 @@ function chatPage(){
  const t=document.createElement('template');t.innerHTML=v2ChatPage();const l=t.content.querySelector('.chat-layout');if(!l)return t.innerHTML;
  l.querySelector('.conversations')?.remove();
  const chat=l.querySelector('.chat-area');if(chat){chat.classList.add('chat');chat.querySelector('.chat-head')?.classList.add('chathead');chat.querySelector('.room-title')?.classList.add('rowtext');chat.querySelector('.message-footer')?.classList.add('composerwrap');chat.querySelector('.composer-bottom')?.classList.add('composerfooter');chat.querySelector('.composer-hint')?.classList.add('hint')}
- const send=l.querySelector('#compose-form button[type=submit]');if(send&&((typingByRoom.get(room)||[]).length||stopRooms.has(room))){send.type='button';send.dataset.act='chat-stop';send.innerHTML=icon('stop','sm');send.title=wt('Hentikan','Stop');send.setAttribute('aria-label',send.title);send.disabled=stopRooms.has(room);}
+ const send=l.querySelector('#compose-form button[type=submit]');if(send&&designTyping()&&!stopRooms.has(room)){send.insertAdjacentHTML('beforebegin','<button type="button" class="ico-button v3-stop-design" data-act="chat-stop" title="'+e(wt('Hentikan desain','Stop the design'))+'" aria-label="'+e(wt('Hentikan desain','Stop the design'))+'">'+icon('stop','sm')+'</button>');const box=l.querySelector('#message');if(box)box.placeholder=wt('Tulis masukan untuk agent yang sedang mendesain…','Write to the agents who are designing…');}else if(send&&((typingByRoom.get(room)||[]).length||stopRooms.has(room))){send.type='button';send.dataset.act='chat-stop';send.innerHTML=icon('stop','sm');send.title=wt('Hentikan','Stop');send.setAttribute('aria-label',send.title);send.disabled=stopRooms.has(room);}
   const recover=l.querySelector('[data-act=reset-chat]');if(recover&&recoveryRooms.has(room)){recover.disabled=true;recover.setAttribute('aria-busy','true');recover.innerHTML=icon('refresh','sm')+' '+wt('Memulihkan…','Restoring…');recover.classList.add('recover-busy');}
   const stream=l.querySelector('.messages');
  if(stream){
@@ -238,6 +283,8 @@ function overviewPage(){
 }
 function projectPage(){
  const t=document.createElement('template');t.innerHTML=baseProjectPage();const p=t.content.querySelector('.page');p?.classList.add('v3-page','v3-project-page');
+ const place=p?.querySelector('.project-info .grow'),here=currentRoom();
+ if(place&&here){const line=document.createElement('small');line.className='project-room';line.textContent=wt('Ruang: ','Room: ')+here.name;place.append(line);}
  const panel=p?.querySelector('.project-main > div:last-child');
  if(panel){
   const gate=document.createElement('section');gate.className='card v3-quality';gate.innerHTML='<div class="sectionhead"><h2>Quality gate</h2>'+v3Tag(wt('Bukti aktual','Actual evidence'))+'</div>'+((job?.checks||[]).length?(job.checks).map(c=>'<div class="row listrow">'+v3I(c.ok?'check':'shield')+'<div class="rowtext"><b>'+e(c.name||c.label||wt('Pemeriksaan','Check'))+'</b><small>'+e(c.detail||c.note||'')+'</small></div>'+v3Tag(c.ok?wt('Lulus','Passed'):wt('Perlu tindakan','Needs action'),!!c.ok)+'</div>').join(''):'<p class="muted">'+wt('Belum ada hasil pemeriksaan.','No verification results yet.')+'</p>');panel.prepend(gate);
@@ -260,18 +307,21 @@ function skillsPage(){
 function v3ActualActivity(){
  const fromJob=(job?.log||[]).map(l=>({name:String(l.who||'SYNERA'),title:String(l.text||'').slice(0,1200),time:l.at,ico:'activity',status:''}));
  const fromEvent=(wsEvents.get(room)||[]).filter(r=>!['ready','generating','queued','done','reply'].includes(r.stage)).map(r=>({name:r.who,title:r.title,time:r.at,ico:r.stage==='browser'?'globe':'activity',status:r.status}));
- return [...fromJob,...fromEvent].sort((a,b)=>new Date(b.time).getTime()-new Date(a.time).getTime()).slice(0,300);
+ const logged=new Set(fromJob.map(r=>r.title));
+ // System messages hidden from the chat stay readable here.
+ const fromNotice=(messages.get(room)||[]).map(m=>({m,v:v3NoticeView(m)})).filter(x=>x.v&&!logged.has(String(x.m.text||'').slice(0,1200))).map(({m,v})=>({name:v.member||'SYNERA',title:v.text+(v.detail&&v.detail!==v.text?' — '+v.detail:''),time:m.ts||0,clock:m.ts?'':m.time,ico:v.level==='attention'?'shield':v.level==='done'?'check':'activity',status:v.level}));
+ return [...fromJob,...fromEvent,...fromNotice].sort((a,b)=>new Date(b.time).getTime()-new Date(a.time).getTime()).slice(0,300);
 }
 function activityPage(){
  const rows=v3ActualActivity(),check=(job?.checks||[]),n=rows.length;
  const cards=[['activity',wt('Aktivitas tercatat','Recorded activity'),n],['clock',wt('Pekerjaan berjalan','Running work'),job?.status==='running'?1:0],['shield',wt('Pemeriksaan perlu tindakan','Checks needing action'),check.filter(c=>c.ok===false).length]];
- return '<div class="page v3-page">'+v3Head(wt('Aktivitas','Activity'),wt('Log pekerjaan dan hasil nyata, bukan simulasi.','Actual work logs and results, never simulated.'),v3B('Terminal','v3-terminal','terminal'))+'<div class="grid g3">'+cards.map(([i,l,n])=>'<div class="card"><div class="row muted">'+v3I(i)+'<small>'+e(l)+'</small></div><div class="metric">'+n+'</div></div>').join('')+'</div><section class="section card"><div class="sectionhead"><h2>'+wt('Event pekerjaan','Work events')+'</h2><div class="actions"><select id="v3-activity-member" class="input"><option value="">'+wt('Semua anggota','All members')+'</option>'+[...new Set(rows.map(r=>r.name))].map(n=>'<option '+(v3ActivityMember===n?'selected':'')+' value="'+e(n)+'">'+e(n)+'</option>').join('')+'</select><input id="v3-activity-filter" class="input" value="'+e(v3ActivityFilter)+'" placeholder="'+wt('Cari aktivitas…','Search activity…')+'"></div></div><div class="timeline">'+rows.map(r=>'<div class="event v3-activity-row" data-name="'+e(r.name)+'" data-search="'+e((r.name+' '+r.title).toLowerCase())+'"><div class="eventicon">'+v3I(r.ico)+'</div><div><b style="font-size:13px">'+e(r.title)+'</b><p>'+e(r.name)+'</p></div><small>'+e(new Date(r.time||Date.now()).toLocaleTimeString(uiLang==='en'?'en-US':'id-ID',{hour:'2-digit',minute:'2-digit'}))+'</small></div>').join('')+(!n?'<p class="empty">'+wt('Belum ada aktivitas di ruang ini.','No activity in this room yet.')+'</p>':'')+'</div></section><details class="section card v3-terminal-section"><summary>Terminal · '+e(projectName)+'</summary><div class="actions" style="margin:12px 0">'+v3B(wt('Bersihkan tampilan','Clear view'),'activity-clear','close')+v3B(wt('Hentikan proses','Stop process'),'activity-stop','stop')+'</div><pre class="ws-terminal">'+e(wsTerminal.get(room)||state?.terminal||wt('Belum ada output terminal.','No terminal output yet.'))+'</pre></details></div>';
+ return '<div class="page v3-page">'+v3Head(wt('Aktivitas','Activity'),wt('Log pekerjaan dan hasil nyata, bukan simulasi.','Actual work logs and results, never simulated.'),v3B('Terminal','v3-terminal','terminal'))+'<div class="grid g3">'+cards.map(([i,l,n])=>'<div class="card"><div class="row muted">'+v3I(i)+'<small>'+e(l)+'</small></div><div class="metric">'+n+'</div></div>').join('')+'</div><section class="section card"><div class="sectionhead"><h2>'+wt('Event pekerjaan','Work events')+'</h2><div class="actions"><select id="v3-activity-member" class="input"><option value="">'+wt('Semua anggota','All members')+'</option>'+[...new Set(rows.map(r=>r.name))].map(n=>'<option '+(v3ActivityMember===n?'selected':'')+' value="'+e(n)+'">'+e(n)+'</option>').join('')+'</select><input id="v3-activity-filter" class="input" value="'+e(v3ActivityFilter)+'" placeholder="'+wt('Cari aktivitas…','Search activity…')+'"></div></div><div class="timeline">'+rows.map(r=>'<div class="event v3-activity-row" data-name="'+e(r.name)+'" data-search="'+e((r.name+' '+r.title).toLowerCase())+'"><div class="eventicon">'+v3I(r.ico)+'</div><div><b style="font-size:13px">'+e(r.title)+'</b><p>'+e(r.name)+'</p></div><small>'+e(r.clock?r.clock:new Date(r.time||Date.now()).toLocaleTimeString(uiLang==='en'?'en-US':'id-ID',{hour:'2-digit',minute:'2-digit'}))+'</small></div>').join('')+(!n?'<p class="empty">'+wt('Belum ada aktivitas di ruang ini.','No activity in this room yet.')+'</p>':'')+'</div></section><details class="section card v3-terminal-section"><summary>Terminal · '+e(projectName)+'</summary><div class="actions" style="margin:12px 0">'+v3B(wt('Bersihkan tampilan','Clear view'),'activity-clear','close')+v3B(wt('Hentikan proses','Stop process'),'activity-stop','stop')+'</div><pre class="ws-terminal">'+e(wsTerminal.get(room)||state?.terminal||wt('Belum ada output terminal.','No terminal output yet.'))+'</pre></details></div>';
 }
 function settingsPage(){
  const toggle=(label,desc,on,act)=>'<div class="setting-row"><div><b>'+e(label)+'</b><p>'+e(desc)+'</p></div><button type="button" class="toggle '+(on?'on':'')+'" data-act="'+act+'" aria-label="'+e(label)+'" role="switch" aria-checked="'+!!on+'"></button></div>';
  return '<div class="page v3-page v3-settings">'+v3Head(wt('Setelan','Settings'),wt('Preferensi aplikasi, workspace dan informasi sistem.','Application, workspace and system preferences.'))+
  v3Section(wt('Tampilan','Appearance'),'<div class="card">'+toggle(wt('Mode gelap','Dark mode'),wt('Gunakan tema gelap pada seluruh menu.','Use a dark theme across all pages.'),uiMode==='dark','toggle-mode')+toggle(wt('Sidebar ringkas','Compact sidebar'),wt('Tampilkan ikon navigasi saja.','Show only navigation icons.'),wsCollapsed,'ws-collapse')+'<div class="setting-row"><div><b>'+wt('Bahasa','Language')+'</b><p>'+wt('Bahasa antarmuka aplikasi.','Application interface language.')+'</p></div>'+v3B(uiLang.toUpperCase(),'toggle-lang','globe')+'</div></div>')+
- v3Section(wt('Otomatisasi','Automation'),'<div class="card">'+settingRow(wt('Pemberitahuan aktivitas','Activity notifications'),wt('Tampilkan informasi pekerjaan dan hasil tugas.','Show work activity and results.'),'notify')+settingRow(wt('Pembaruan kuota otomatis','Automatic quota refresh'),wt('Perbarui data kuota akun pada halaman anggota.','Refresh account usage on the team page.'),'quota')+toggle(wt('Workspace otomatis','Automatic workspace'),wt('Buka panel sesuai aktivitas nyata AI.','Open the appropriate panel for actual AI activity.'),wsAuto,'v3-auto')+settingRow(wt('Turbo & persetujuan otomatis','Turbo & auto approval'),wt('Otomatis menyetujui branch review lokal yang lolos pemeriksaan. Push, penerapan source, dan izin sensitif tetap manual.','Automatically approve eligible local review branches. Push, source delivery and sensitive approvals remain manual.'),'turbo')+settingRow(wt('Pengawas tugas','Task supervisor'),wt('Pengingat untuk tugas chat yang masih aktif.','Reminders for ongoing chat tasks.'),'supervisor')+settingRow(wt('Pindah konteks otomatis','Automatic context rotation'),wt('Ringkasan serah-terima saat konteks penuh.','Handover summary when context is full.'),'rotate')+settingRow(wt('Mode hemat','Saver mode'),wt('Istirahatkan browser anggota standby yang aman.','Sleep safe idle member browsers.'),'sleep')+'</div>')+
+ v3Section(wt('Otomatisasi','Automation'),'<div class="card">'+settingRow(wt('Pemberitahuan aktivitas','Activity notifications'),wt('Tampilkan informasi pekerjaan dan hasil tugas.','Show work activity and results.'),'notify')+settingRow(wt('Pembaruan kuota otomatis','Automatic quota refresh'),wt('Perbarui data kuota akun pada halaman anggota.','Refresh account usage on the team page.'),'quota')+toggle(wt('Workspace otomatis','Automatic workspace'),wt('Buka panel sesuai aktivitas nyata AI.','Open the appropriate panel for actual AI activity.'),wsAuto,'v3-auto')+settingRow(wt('Turbo & persetujuan otomatis','Turbo & auto approval'),wt('Otomatis menyetujui branch review lokal yang lolos pemeriksaan. Push, penerapan source, dan izin sensitif tetap manual.','Automatically approve eligible local review branches. Push, source delivery and sensitive approvals remain manual.'),'turbo')+settingRow(wt('Pemulihan tugas otomatis','Automatic task recovery'),wt('Lanjutkan checkpoint desain atau batas worker yang aman sekali; amati kembali balasan terkonfirmasi. Eksekusi tidak pasti tetap perlu inspeksi.','Continue a safe design or worker boundary once; observe confirmed replies again. Uncertain execution requires inspection.'),'recovery')+settingRow(wt('Agent cadangan otomatis','Automatic agent failover'),wt('Untuk tugas terpadu grup baru tanpa sebutan agent: cadangkan peran coding setara lintas provider. Saat kuota habis, lanjutkan hanya file baru yang aman.','For new unmentioned group unified tasks: reserve matching coding roles across providers. On quota exhaustion, continue only with safe new files.'),'failover')+settingRow(wt('Pengawasan Master berbasis bukti','Evidence-based Master supervision'),wt('Untuk tugas terpadu grup baru: status agent, keputusan Master setelah QA, dan tidak mengulang worker karena revisi yang belum aman. Membutuhkan Master dan reviewer terpisah.','For new unified group tasks: agent status, Master verdict after QA, and no unsafe worker replay. Requires a distinct Master and reviewer.'),'master')+settingRow(wt('Pengawas tugas','Task supervisor'),wt('Pengingat untuk tugas chat yang masih aktif.','Reminders for ongoing chat tasks.'),'supervisor')+settingRow(wt('Gambar progres desain','Design progress pictures'),wt('Agent mengirim gambar artboard ke chat saat mendesain, paling banyak empat per tugas.','Agents post pictures of their artboard to the chat while designing, at most four per task.'),'designShots')+settingRow(wt('Agent melihat gambar desain','Agents look at the design'),wt('Agent dan Master menilai gambar artboard yang sebenarnya, lalu memperbaiki yang terlihat kurang. Setiap gambar diunggah ke akun layanan agent itu.','Agents and the Master judge the real picture of the artboard and fix what looks wrong. Each picture is uploaded to the service account of that agent.'),'designVision')+settingRow(wt('Pindah konteks otomatis','Automatic context rotation'),wt('Ringkasan serah-terima saat konteks penuh.','Handover summary when context is full.'),'rotate')+settingRow(wt('Mode hemat','Saver mode'),wt('Istirahatkan browser anggota standby yang aman.','Sleep safe idle member browsers.'),'sleep')+'</div>')+
  v3Section(wt('Akun dan keamanan','Accounts and security'),'<div class="card"><div class="setting-row"><div><b>'+wt('Profil anggota terisolasi','Isolated member profiles')+'</b><p>'+wt('Sesi browser per akun dan login manual.','Per-account browser sessions and manual sign-in.')+'</p></div>'+v3Tag(wt('Aktif','Active'),true)+'</div><div class="setting-row"><div><b>'+wt('Kelola akun dan izin','Manage accounts and permissions')+'</b><p>'+wt('Tambah, ubah, login dan kelola izin anggota.','Add, edit, sign in and manage permissions.')+'</p></div>'+v3B(wt('Anggota','Members'),'open-team','users')+'</div><div class="setting-row"><div><b>'+wt('Data lokal','Local data')+'</b><p>'+wt('Profil, histori, proyek dan skill tetap tersimpan di lokasi lama.','Profiles, history, projects and skills remain in their original location.')+'</p></div>'+v3B(wt('Proyek','Projects'),'open-project','folder')+'</div></div>')+
  v3Section(wt('Tentang perangkat lunak','About software'),'<div class="card"><div class="row"><span class="mark">S</span><div class="rowtext"><b>SYNERA · Workspace edition</b><small>'+e(window.SYNERA_VERSION||'unknown')+' · Windows x64</small></div></div><div class="row" style="margin-top:14px">'+v3B(wt('Cek pembaruan','Check for updates'),'check-update','refresh')+'</div></div>')+'</div>';
 }
@@ -294,6 +344,8 @@ document.addEventListener('click',ev=>{
  const el=ev.target.closest('#app [data-act^="v3-"]');if(!el)return;ev.preventDefault();ev.stopImmediatePropagation();
  Promise.resolve().then(async()=>{
  if(el.dataset.act==='v3-copy'){const m=(messages.get(room)||[]).find(m=>m.historyId===el.dataset.message);if(m)await navigator.clipboard.writeText(m.text||'');return}
+ if(el.dataset.act==='v3-notice-chat'){await engine.openMemberChat(el.dataset.id,room,el.dataset.task==='1');return}
+ if(el.dataset.act==='v3-notice-folder'){go('project');return}
  if(el.dataset.act==='v3-activity'){go('terminal');return}
  if(el.dataset.act==='v3-terminal'){go('chat');wsState().dismissed=false;wsSelect('terminal');return}
  if(el.dataset.act==='v3-auto'){wsAuto=!wsAuto;localStorage.setItem('synera-layout-auto',String(wsAuto));renderPage();return}

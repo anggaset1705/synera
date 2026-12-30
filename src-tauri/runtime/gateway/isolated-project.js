@@ -33,7 +33,7 @@ class IsolatedProject{
   if(!Number.isInteger(maxConcurrency)||maxConcurrency<1||maxConcurrency>20)throw Error('Concurrency must be 1–20.');
   const source=await fs.realpath(root),top=(await git(source,['rev-parse','--show-toplevel'])).trim();
   if(path.relative(source,top)!=='')throw Error('Select the repository root.');
-  if(await status(source))throw Error('Source checkout must be clean; commit or save changes first.');
+  const dirty=paths(await status(source));if(dirty.length)throw Error('Source checkout must be clean; commit or save changes first. Found: '+dirty.slice(0,4).map(x=>x.slice(3)).join(', ')+(dirty.length>4?' (+'+(dirty.length-4)+')':'')+'.');
   const base=await rev(source),sourceBranch=(await git(source,['branch','--show-current'])).trim();
   if(!sourceBranch)throw Error('Select an attached source branch.');
   const tree=await git(source,['ls-tree','-r','-z',base]);if(paths(tree).some(s=>/^(120000|160000) /.test(s)))throw Error('Symlinks and submodules are not supported by this experiment.');

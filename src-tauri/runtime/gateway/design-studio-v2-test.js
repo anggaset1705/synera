@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const assert=require('node:assert/strict'), fs=require('fs'), os=require('os'), path=require('path');
 const {designFileForRoom,openDesignDocument,applyAgentDesign}=require('./design-documents');
 const {DesignJobs,authorize}=require('./design-job');
@@ -45,5 +45,19 @@ const call=(name,args)=>({name:'design_'+name,arguments:args});
  let resolve;const stopCanvas=canvas('dm:stop');const stop=new DesignJobs({canvasFor:()=>stopCanvas,send:()=>new Promise(r=>{resolve=r})});
  stop.start({room:'dm:stop',task:'Create one design',members:[{name:'Solo',service:'muse'}]});while(!resolve)await sleep(5);stop.stop('dm:stop');resolve({ok:true,text:JSON.stringify({tool_calls:[call('create_artboard',{id:'must-not-exist',name:'Stopped'})]})});
  const stopped=await wait(stop,'dm:stop');assert.equal(stopped.status,'stopped');assert.equal(stopCanvas.state().artboards.length,0);
+ const repairCanvas=canvas('dm:repair');let repairN=0;
+ const repair=new DesignJobs({canvasFor:()=>repairCanvas,send:async(m,p)=>{
+  repairN++;
+  if(repairN===1)return {ok:true,text:JSON.stringify({tool_calls:[call('create_artboard',{id:'repair-board',kind:'desktop',name:'Saved first'})]})};
+  if(repairN===2||repairN===3){if(repairN===3)assert.match(p,/FORMAT CORRECTION 1\/2/);assert.equal(repairCanvas.state().revision,1);return {ok:true,text:'{"tool_calls":[{"name":"design_create_element","arguments":{"id":"invalid"}}'};}
+  if(repairN===4){assert.match(p,/FORMAT CORRECTION 2\/2/);assert.match(p,/NONE of its tool calls were executed/);assert.match(p,/repair-board/);return {ok:true,text:JSON.stringify({tool_calls:[call('create_element',{element:{id:'repair-title',artboardId:'repair-board',type:'text',text:'Verified',x:10,y:10,w:200,h:30}})]})};}
+  return {ok:true,text:'{"done":true,"report":"Saved verified title"}'};
+ }});
+ repair.start({room:'dm:repair',task:'Create editable title on a new board',members:[{name:'Solo',service:'muse'}]});
+ const recovered=await wait(repair,'dm:repair');assert.equal(recovered.status,'done');assert.equal(repairCanvas.state().artboards.length,1);assert.equal(repairCanvas.state().elements.length,1);assert.equal(repairCanvas.state().revision,2);assert.equal(repairN,5);
+ const failCanvas=canvas('dm:repair-unconfirmed');let failedSends=0;
+ const noRetry=new DesignJobs({canvasFor:()=>failCanvas,send:async()=>{failedSends++;return {ok:false,code:'SEND_UNCONFIRMED',error:'Unconfirmed send'}}});
+ noRetry.start({room:'dm:repair-unconfirmed',task:'Create editable title',members:[{name:'Solo',service:'muse'}]});assert.equal((await wait(noRetry,'dm:repair-unconfirmed')).status,'blocked');assert.equal(failedSends,1);assert.equal(failCanvas.state().revision,0);
+ console.log('PASS bounded format correction after two malformed replies; no invalid mutation, no repeat after unconfirmed transport');
  console.log('PASS fixture transport: real persisted tool execution, master assignment, two workers, cross-artboard denial, stop before mutation');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>fs.rmSync(root,{recursive:true,force:true}));

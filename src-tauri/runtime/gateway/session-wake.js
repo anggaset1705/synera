@@ -44,4 +44,33 @@ async function prepareFreshMuse(session,adapter,ready){
  if(after?.pageKey!=='https://muse.ai/thread/new'||!blank(after)||protectedState(after))throw contextError('Side chat Muse belum terverifikasi kosong. Pesan tidak dikirim.');
  return after;
 }
-module.exports={prepareSession,prepareFreshMuse,canRefresh,protectedState,busy};
+// Muse paints the user bubble before its server has accepted the turn. If the
+// page is not connected, that bubble never gets a durable route and the send
+// ends as SEND_UNCONFIRMED. Verify the connection while nothing has been sent.
+// Only an empty, unmapped, hidden page may be reloaded, and only once.
+const MUSE_NEW='https://muse.ai/thread/new';
+const emptyMuse=s=>!!s&&s.pageKey===MUSE_NEW&&!!s.composer&&!s.authRequired&&!s.providerActionRequired&&!s.quotaLimited&&!s.generating&&!s.mediaPending&&!s.pendingAttachment&&!String(s.composerText||'').trim()&&!s.count&&!s.userCount&&!String(s.text||'').trim();
+async function requireMuseConnection(session,adapter,ready,{strict=false,wait=ms=>new Promise(r=>setTimeout(r,ms)),polls=30,pollMs=650,log=()=>{}}={}){
+ const c=session.roomContext;
+ if(c?.service!=='muse'||c.registry.get(c.key,c.service)||!session.recoveryHidden?.()||session.transportState?.uncertain||session.transportState?.draftPending||!emptyMuse(ready))return ready;
+ const settle=async first=>{
+  let s=first,n=0;
+  for(let i=0;i<polls;i++){
+   // Any change (draft, login, foreign turn) belongs to the existing guards.
+   if(!emptyMuse(s))return {state:s,changed:true};
+   n=s.providerActivity?.state==='idle'?n+1:0;if(n>=2)return {state:s,connected:true};
+   if(i<polls-1){await wait(pollMs);s=await adapter.readReply(session);}
+  }
+  return {state:s};
+ };
+ let result=await settle(ready),reloaded=false;
+ if(!result.changed&&!result.connected&&session.page?.navigate){
+  reloaded=true;await session.page.navigate(MUSE_NEW);await adapter.openNewChat(session);
+  result=await settle(await adapter.waitForReady(session,{timeoutMs:60000}));
+ }
+ log('muse connection connected='+!!result.connected+' reloaded='+reloaded+' changed='+!!result.changed+' activity='+String(result.state?.providerActivity?.state||'missing'));
+ if(result.changed&&reloaded)throw contextError('Side chat Muse berubah saat koneksi diperiksa. Pesan tidak dikirim.');
+ if(!result.connected&&!result.changed&&strict)throw error('PROVIDER_DORMANT','Koneksi Muse belum terverifikasi Connected. Pesan belum dikirim.');
+ return result.state;
+}
+module.exports={requireMuseConnection,prepareSession,prepareFreshMuse,canRefresh,protectedState,busy};

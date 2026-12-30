@@ -42,7 +42,7 @@ class ElectronBrowserManager {
       win.on('closed', () => {
         if (this.windows.get(key) === rec) this.windows.delete(key);
       });
-      rec.ready = win.loadURL(mapped?.url||(scope==='login'?SERVICE_URLS[service]:CHAT_START[service])).catch(e => {
+      const receiptRoute=scope!=="login"&&opts.receiptRoute&&require("./conversations").conversationUrl(service,opts.receiptRoute)===opts.receiptRoute&&!this.registry.foreign(service,opts.receiptRoute,key)&&(!mapped||mapped.url===opts.receiptRoute)?opts.receiptRoute:null;rec.ready = win.loadURL(mapped?.url||receiptRoute||(scope==='login'?SERVICE_URLS[service]:CHAT_START[service])).catch(e => {
         if (!String(e.message || e).includes('ERR_ABORTED')) throw e;
       });
       // Avoid unhandled loader rejection; each caller receives the original exception.

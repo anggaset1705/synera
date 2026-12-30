@@ -1,25 +1,24 @@
 'use strict';
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {conversationUrl,fingerprint}=require('./conversations');
+const {loadJson,saveJson}=require('./safe-json');
 const {chatScope,isGroupRoom}=require('./rooms');
 const {createAdapter}=require('./adapters');
 const {classify}=require('./native-project-intent');
 const {mediaRequested}=require('./chat-transport');
 function dmFailure(code,message){return Object.assign(Error(message),{code});}
-function dmIntent(text){const raw=String(text||'');if(mediaRequested(raw)&&!/^@(?:proyek|project)\b/i.test(raw)&&!/\b(?:file|berkas|lokal|terminal|repo|source code|kode)\b/i.test(raw))return null;return classify(raw);}
+function dmIntent(text){const raw=String(text||'');if(mediaRequested(raw)&&!/^@(?:proyek|project)\b/i.test(raw)&&!/\b(?:file|berkas|lokal|terminal|repo|source code|kode)\b/i.test(raw))return null;const u=require('./unified-workspace').classifyUnified(raw);return u?{kind:'unified',unifiedKind:u.kind,task:u.task}:classify(raw);}
 const START={muse:'https://muse.ai/thread/new',gemini:'https://gemini.google.com/app',chatgpt:'https://chatgpt.com/',claude:'https://claude.ai/new'};
 function isStart(service,value){try{const u=new URL(value),t=new URL(START[service]);return u.protocol===t.protocol&&u.hostname===t.hostname&&!u.username&&!u.password&&u.port===t.port&&u.pathname.replace(/\/$/,'')===t.pathname.replace(/\/$/,'');}catch{return false;}}
 class NativeDmManager{
  constructor({native,file,registry,now=Date.now,adapter=createAdapter,idleMs=120000,contextFor=()=>null,onContext=()=>{},onTask=async()=>null,onClaim=()=>false,onAnswer=()=>{},controlled=false,unified=false}){
-  Object.assign(this,{native,file,registry,now,adapter,idleMs,contextFor,onContext,onTask,onClaim,onAnswer,controlled,unified});this.contextFile=file?file+'.context.json':null;this.receipts={};this.contextState=new Map();try{const v=JSON.parse(fs.readFileSync(this.contextFile,'utf8'));if(v&&typeof v==='object')this.receipts=v;}catch{}
+  Object.assign(this,{native,file,registry,now,adapter,idleMs,contextFor,onContext,onTask,onClaim,onAnswer,controlled,unified});this.contextFile=file?file+'.context.json':null;this.receipts={};this.contextState=new Map();if(this.contextFile)this.receipts=loadJson(this.contextFile).value||{};
   this.records=new Map();this.current=null;this.serial=Promise.resolve();this.saved={};
-  try{const raw=JSON.parse(fs.readFileSync(file,'utf8'));for(const [id,v] of Object.entries(raw))if(/^[a-z0-9-]{1,100}$/.test(id)&&START[v?.service]&&conversationUrl(v.service,v.url))this.saved[id]={service:v.service,url:conversationUrl(v.service,v.url)};}catch{}
+  if(file)for(const [id,v] of Object.entries(loadJson(file).value||{}))if(/^[a-z0-9-]{1,100}$/.test(id)&&START[v?.service]&&conversationUrl(v.service,v.url))this.saved[id]={service:v.service,url:conversationUrl(v.service,v.url)};
  }
  enqueue(fn){const run=this.serial.then(fn);this.serial=run.catch(()=>{});return run;}
  save(){
-  if(!this.file)return;
-  fs.mkdirSync(path.dirname(this.file),{recursive:true});
-  const temp=this.file+'.tmp';fs.writeFileSync(temp,JSON.stringify(this.saved,null,2));fs.renameSync(temp,this.file);
+  if(this.file)saveJson(this.file,this.saved);
  }
  valid(id,service,room,url){
   const v=conversationUrl(service,url);
@@ -78,8 +77,7 @@ class NativeDmManager{
  saveReceipts(){
   if(!this.contextFile)return;const all=Object.entries(this.receipts).sort((a,b)=>(b[1].at||0)-(a[1].at||0)).slice(0,150);
   this.receipts=Object.fromEntries(all);
-  fs.mkdirSync(path.dirname(this.contextFile),{recursive:true});
-  const tmp=this.contextFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(this.receipts,null,2));fs.renameSync(tmp,this.contextFile);
+  saveJson(this.contextFile,this.receipts);
  }
  receiptKey(id,url){return crypto.createHash('sha256').update(id+'|'+url).digest('hex');}
  scheduleContext(rec,force=false){

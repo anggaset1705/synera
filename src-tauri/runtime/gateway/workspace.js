@@ -162,10 +162,10 @@ class WorkspaceTools{
     if(typeof a.content!=='string'||a.content.length>180000||typeof a.expectedHash!=='string')throw Error('Write memerlukan content dan expectedHash.');
     const p=await safePath(this.root,a.path,true);let old=null;
     try{const st=await fs.stat(p);if(!st.isFile()||st.size>180000)throw Error('File tidak dapat ditimpa.');old=await fs.readFile(p);}catch(e){if(e.code!=='ENOENT')throw e;}
-    if((old?hash(old):'NEW')!==a.expectedHash)throw Error('Konflik file. Baca ulang versi terkini sebelum menulis.');
+    if(a.newOnly===true&&(old!==null||a.expectedHash!=='NEW'))throw Error('Recovery may create new files only; existing files are protected.');if((old?hash(old):'NEW')!==a.expectedHash)throw Error('Konflik file. Baca ulang versi terkini sebelum menulis.');
     if(old&&old.includes(0))throw Error('File biner tidak didukung.');
     if(old&&hash(old)===hash(a.content))return {ok:true,unchanged:true};
-    const temp=p+'.kantor-'+crypto.randomUUID()+'.tmp';await fs.writeFile(temp,a.content,{flag:'wx'});try{await fs.rename(temp,p);}finally{await fs.rm(temp,{force:true}).catch(()=>{});}
+    const temp=p+'.kantor-'+crypto.randomUUID()+'.tmp';await fs.writeFile(temp,a.content,{flag:'wx'});try{if(a.newOnly===true)await fs.link(temp,p);else await fs.rename(temp,p);}finally{await fs.rm(temp,{force:true}).catch(()=>{});}
     this.changed.add(a.path);return {ok:true,path:a.path,hash:hash(a.content)};
    }
    if(a.op==='shell'){if(reviewer)throw Error('Peninjau tidak menjalankan shell.');if(typeof a.command!=='string'||!a.command.trim()||a.command.length>800)throw Error('Perintah tidak valid.');const r=await new Promise(resolve=>cp.exec(a.command,{cwd:this.root,timeout:120000,maxBuffer:1024*1024,windowsHide:true},(error,stdout,stderr)=>resolve({ok:!error,code:error?.code||0,stdout:redact(stdout),stderr:redact(stderr||error?.message)})));this.onLog(a.command,r);
