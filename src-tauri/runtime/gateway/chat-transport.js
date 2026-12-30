@@ -493,7 +493,7 @@ function browserProbe(cfg, action, prompt) {
     return { ok, owned:ok&&canOwn, code: 'COMPOSER_REJECTED' };
   }
   if (action === 'send') {if(authRequired)return {ok:false,code:'LOGIN_REQUIRED'};if(providerActionRequired)return {ok:false,code:'PROVIDER_ACTION_REQUIRED'};
-    if(prompt?.groupGuard===true){if(prompt.pageKey!==pageKey)return {ok:false,code:'CONTEXT_MISMATCH'};prompt=prompt.text;}
+    if(prompt?.groupGuard===true){if(prompt.pageKey!==pageKey||(Number.isInteger(prompt.userCount)&&prompt.userCount!==users.nodes.length))return {ok:false,code:'CONTEXT_MISMATCH'};prompt=prompt.text;}
     if (!composer || clean(value(composer)) !== clean(prompt)){
       // Nothing was clicked. Sizes only, never text: they tell a cleared field
       // from a provider length limit, a file conversion or an owner edit.
@@ -630,7 +630,7 @@ function browserProbe(cfg, action, prompt) {
     if(el.tagName==='VIDEO')return !el.closest('[data-testid="hatch-chat-attachment-presentation-video"] [aria-label^="Open animated video" i]')&&el.getBoundingClientRect().width>128&&!el.currentSrc&&!el.src;
     return true;
   })||uniqueRoots.some(root=>root.matches('[data-testid="generated-image-gallery"]')&&!root.querySelector('img')&&!root.querySelector('video'));
-  const mediaTurn=uniqueRoots.at(-1);
+  const mediaTurn=uniqueRoots.at(-1);let museActivityStructure;
   const providerActivity=(()=>{
     if(cfg.id!=='muse')return null;
     const status=all('span.text-body-status').filter(el=>visible(el)&&el.parentElement?.classList.contains('max-w-full')&&el.parentElement?.parentElement?.classList.contains('items-center')&&!el.closest('[data-message-role],[data-message-author-role],[data-message-author]'));
@@ -642,6 +642,7 @@ function browserProbe(cfg, action, prompt) {
     const localizedActivity=x=>/^(?:arbeitet|denkt nach|erstellt|verarbeitet|sucht|liest|schreibt|generiert|réfléchit|travaille|génère|analyse|procesando|pensando|generando|creando|trabalhando|gerando|考え中|生成中|作成中|処理中|검색 중|생성 중|처리 중|正在思考|正在生成|正在处理|正在處理|جارٍ التفكير|جارٍ الإنشاء|قيد المعالجة)/iu.test(x);
     const localizedWait=x=>/^(?:wartet|pausiert|en attente|esperando|aguardando|待機中|대기 중|等待中|正在等待|قيد الانتظار)/iu.test(x);
     const activeLabels=labels.filter(x=>localizedActivity(x)||localizedWait(x)||/^(?:checking|searching|reading|opening|running|browsing|working|thinking|analyzing|writing|editing|building|testing|executing|processing|creating|generating|using|looking|fetching|reviewing|inspecting|updating|preparing|loading|downloading|uploading|memeriksa|mencari|membaca|membuka|menjalankan|bekerja|berpikir|menganalisis|menulis|mengedit|menguji|memproses|membuat|menggunakan|meninjau|menyiapkan|mengunduh|waiting|menunggu|paused|dijeda)\b/i.test(x));
+    museActivityStructure={profileMatches:status.length,pillMatches:pill.length,labelCount:labels.length,activeLabelCount:activeLabels.length,hasConnectedLabel:labels.some(x=>/^(?:connected|terhubung|idle|standby|ready|siap|verbunden|bereit|connecté|prêt|conectado|listo|pronto|接続済み|準備完了|연결됨|준비 완료|已连接|已連線|准备就绪|متصل|جاهز)$/i.test(x)),visibleStatusSpans:all('span.text-body-status').filter(el=>visible(el)).length};
     if(activeLabels.length===1) return {state:(localizedWait(activeLabels[0])||/^(?:waiting|menunggu|paused|dijeda)\b/i.test(activeLabels[0]))?'waiting':'active',source:'muse-profile',label:activeLabels[0].slice(0,160)};
     if(status.length!==1)return {state:'unknown',source:'muse-profile'};
     const label=String(status[0].innerText||'').trim().slice(0,160);
@@ -653,7 +654,7 @@ function browserProbe(cfg, action, prompt) {
     return {state:'unknown',source:'muse-profile'};
   })();
   // Log only structural data, never page bodies or prompt/reply content.
-  const diagnostic = {
+  const diagnostic = {museActivity:museActivityStructure,
     composer: !!composer, send: sendGroup.selector || 'none', reply: replies.selector || 'none',
     replyCount: replies.nodes.length, currentReplyCount:currentReplies.length, textPresent:!!replyText, userCount: users.nodes.length, mediaRoots:uniqueRoots.length, mediaCount:media.length, mediaPending, fullSizeControls:scoped('button,[role=button],a').filter(b=>/download|unduh/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''))).map(b=>(b.getAttribute('aria-label')||b.getAttribute('title')||'').slice(0,70)).slice(0,8),
     stop: stopGroup.selector || 'none',
@@ -831,7 +832,7 @@ async function emptiedBeforeClick(adapter,session,before,{wait,cancel,attached=f
   return cur;
 }
 const changedMessage=change=>({
-  truncated:'Pesan belum terkirim: layanan memotong teks tugas karena terlalu panjang untuk akun ini. Persingkat tugas atau pakai anggota lain.',
+  truncated:'Pesan belum terkirim: kolom chat hanya menampilkan sebagian teks tugas. Batas panjang akun belum terverifikasi. Periksa chat anggota; tidak ada pesan yang dikirim oleh SYNERA.',
   attachment:'Pesan belum terkirim: layanan mengubah teks tugas menjadi lampiran. Buka chat anggota untuk memeriksa.',
   edited:'Pesan belum terkirim: isi kolom chat anggota berubah sebelum dikirim. Teks di kolom itu tidak dihapus.',
 }[change?.state]||'Pesan belum terkirim: layanan mengosongkan kolom chat sebelum pesan dikirim. Tidak ada yang terkirim, jadi aman dicoba lagi.');
@@ -876,7 +877,7 @@ async function sendMessageOnce(adapter, session, text, opts = {}, shared={}) {
   const filled=await evaluate(adapter,session,'fill',opts.nativeRequest?{text:prompt,original:opts.nativeRequest.text,id:opts.nativeRequest.id,token:opts.nativeRequest.token}:fillText);
   if(filled.code==='PROVIDER_ACTION_REQUIRED')throw providerActionError();if(!filled.ok)throw Object.assign(err(filled.code,filled.code==='UNSENT_DRAFT'?'Ada draf lama di HP yang bukan milik pengiriman ini. Kosongkan hanya jika tidak diperlukan.':filled.code==='SEND_UNCONFIRMED'?'Draf ini berkaitan dengan pengiriman yang belum terverifikasi. Periksa HP dahulu.':'Kolom chat tidak menerima pesan. Buka HP untuk memeriksa.'),{draftText:before.composerText});
   if(state&&filled.owned)state.draftPending=true;
-  let clicked=false,possiblyClicked=false,refills=0;
+  let clicked=false,possiblyClicked=false,refills=0,prefixReads=0;
   if(opts.beforeClick)await opts.beforeClick({before,prompt});
   const sendPoll=opts.sendPollMs||500,sendTimeout=opts.sendButtonTimeoutMs??(opts.readyTimeoutMs!=null?30000:4500);
   for(let elapsed=0;elapsed<=sendTimeout;elapsed+=sendPoll){
@@ -885,13 +886,29 @@ async function sendMessageOnce(adapter, session, text, opts = {}, shared={}) {
     // If the script itself crashes during the operation, a click may already
     // have happened. In that case proceed only to observation, never click again.
     let result;
-    try{result=await evaluate(adapter,session,'send',opts.verifyBeforeFill?{groupGuard:true,pageKey:before.pageKey,text:prompt}:prompt);}
+    try{result=await evaluate(adapter,session,'send',(opts.verifyBeforeFill||prefixReads>0)?{groupGuard:true,pageKey:before.pageKey,text:prompt,...(prefixReads>0?{userCount:before.userCount}:{})}:prompt);}
     catch(_){possiblyClicked=true;break;}
     if(result.ok){clicked=true;break;}if(result.code==='PROVIDER_ACTION_REQUIRED'){if(opts.afterNoClick)await opts.afterNoClick();throw providerActionError();}
     if(result.code==='COMPOSER_CHANGED'){
       if(global.__kantorLog)global.__kantorLog('composer changed before click '+adapter.service.id+' refill='+refills+' '+JSON.stringify(result.change||{}));
       // The editor is being re-mounted: keep observing, never fail or refill yet.
       if(result.change?.state==='missing')continue;
+      // A temporarily shortened rich-editor view is not evidence of an
+      // account length limit. Observe in-place only; no re-fill or deletion.
+      // If the original full text returns, the existing exact send guard
+      // still checks it at the actual click. Abort on any other turn/route.
+      if(result.change?.state==='truncated'&&adapter.service.id==='gemini'&&opts.automation&&!opts.nativeRequest&&prefixReads<4){
+        prefixReads++;
+        let cur=null;try{cur=await readReply(adapter,session);}catch{}
+        const same=cur&&cur.composer&&!cur.authRequired&&!cur.providerActionRequired&&!cur.quotaLimited&&!cur.generating&&!cur.mediaPending&&!providerBusy(cur)&&cur.pageKey===before.pageKey&&cur.userCount===before.userCount&&!!cur.pendingAttachment===(!!before.pendingAttachment||!!shared.uploaded)&&!isNewReply(cur,before,'');
+        const cleanPrefix=x=>String(x||'').replace(/[\u200b\u2060\ufeff]/g,'').replace(/\s+/g,' ').trim();
+        const got=cleanPrefix(cur?.composerText),wanted=cleanPrefix(prompt);
+        if(same&&got&&wanted.startsWith(got)){
+          // No ownership claim is synthesized for a partial draft.
+          // Do not reset the original send timeout or overwrite a partial draft.
+          continue;
+        }
+      }
       if(result.change?.state==='attachment'&&(before.pendingAttachment||shared.uploaded))result.change.state='empty';
       if(result.change?.state==='empty'&&!opts.nativeRequest&&refills<(opts.maxRefills??3)){
         refills++;let again=null;

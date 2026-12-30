@@ -13,7 +13,7 @@ function localIntent({text,root,roster,thread,group,files=0,media=false,taskMode
  // explicitly requests local file work.
  if(media&&!forced&&!/\b(?:file|berkas|lokal|terminal|repo|source code|kode)\b/i.test(raw))return null;
  let intent=chosen?{kind:'work',task:raw.replace(FORCE,'$1').trim(),mode:chosen}:classify(raw,{root});
- if(chosen&&(classify(intent.task,{root})||{}).mode&&chosen==='files'){const auto=classify(intent.task,{root});if(['development','visual'].includes(auto.mode))intent={...auto,task:intent.task};}
+ // The owner-selected file mode is authoritative. Never widen it to development/visual based on wording (including negated script commands).
  // Questions about specific file contents are real read-only project requests.
  if(!intent&&root&&!media&&/\b(?:apa isi|what(?:'s| is) (?:the )?content(?:s)? of|isi dari)\b/i.test(raw)&&/\b(?:file|berkas|[\w.-]+\.(?:txt|md|json|js|ts|jsx|tsx|html|css|py|rs|toml|yaml|yml|sql))\b/i.test(raw))
   intent={kind:'work',task:raw,mode:'read-only'};

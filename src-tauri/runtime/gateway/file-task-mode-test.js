@@ -15,6 +15,17 @@ const git=(cwd,...a)=>execFileSync('git',a,{cwd,stdio:'pipe'}).toString();
   const ro=localIntent({text:odd,root,roster:[gem],thread:'group:a',group:true,taskMode:'read-only'});
   assert.equal(ro.kind,'work');assert.equal(ro.intent.mode,'read-only');assert.equal(ro.solo,true);assert.deepEqual(ro.selected.map(m=>m.name),['Gem']);
   assert.equal(localIntent({text:odd,root,roster:[gem],thread:'group:a',group:true,taskMode:'files'}).intent.mode,'files');
+  // Explicit file editing cannot be widened to development or visual by
+  // text classification, including a user's explicit prohibition on scripts.
+  for(const text of [
+   '@Gem Create only qa-result.txt with the exact text SYNERA QA 101 PASS. Read it back to verify. Do not modify any existing file, run scripts, use the terminal, or commit.',
+   '@Gem Update app.js and run npm build',
+   '@Gem Update index.html and review http://localhost:5173'
+  ]){
+   const x=localIntent({text,root,roster:[gem],thread:'group:a',group:true,taskMode:'files'});
+   assert.equal(x.intent.mode,'files');assert.equal(x.intent.url,undefined);assert.equal(x.intent.preview,undefined);
+  }
+  assert.equal(localIntent({text:'@Gem Build the React app and run npm build',root,roster:[gem],thread:'group:a',group:true}).intent.mode,'development');
   // The choice wins over wording: a read-only task never turns into an editing task.
   assert.equal(localIntent({text:'Ubah semua file di docs',root,roster:[gem],thread:'group:a',group:true,taskMode:'read-only'}).intent.mode,'read-only');
   assert.equal(localIntent({text:odd,root,roster:[gem],thread:'dm-g',group:false,taskMode:'read-only'}).solo,true);

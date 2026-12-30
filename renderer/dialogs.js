@@ -13,7 +13,7 @@ function open(text,{ask,ok,cancel,danger=false}){
  return new Promise(resolve=>{
   const en=english(),d=document.createElement('dialog'),body=document.createElement('p'),foot=document.createElement('div');
   d.className='synera-ask';d.setAttribute('role','alertdialog');d.dataset.mode=document.getElementById('app')?.dataset.mode||'light';
-  body.id='synera-ask-text';body.textContent=String(text??'');d.setAttribute('aria-labelledby',body.id);
+  body.id='synera-ask-text';body.textContent=window.SYNERA_NOTICE?.translateMessage(text,en?'en':'id',typeof trText==='function'?trText:x=>x)??String(text??'');d.setAttribute('aria-labelledby',body.id);
   foot.className='synera-ask-foot';
   const add=(label,value,kind)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.className=kind;b.onclick=()=>d.close(value);foot.append(b);return b;};
   const no=ask?add(cancel||(en?'Cancel':'Batal'),'no','plain'):null,yes=add(ok||(ask?(en?'Continue':'Lanjutkan'):(en?'Close':'Tutup')),'yes',danger?'danger':'primary');

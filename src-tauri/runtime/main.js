@@ -565,7 +565,11 @@ ipcMain.handle('member:open-hp', async(e,member)=>{
         finally{checking=false;}
       },3000);loginTimers.set(id,timer);
     }
-    return {ok:true,loggedIn,loginUnknown,model:det.selected,models:det.options};
+    // Owner explicitly opened this account. Sample status only; do not
+    // navigate, send, reset or infer anything about unresolved old turns.
+    const health=login?undefined:await require('./gateway/session-health').inspectHealth(adapter,session,meta.service);
+    if(health)global.__kantorLog?.('provider-open-health '+JSON.stringify({member:meta.name,service:meta.service,loggedIn,loginUnknown,health}));
+    return {ok:true,loggedIn,loginUnknown,model:det.selected,models:det.options,health};
   }catch(err){return {ok:false,error:String(err.message||err)};}
 });
 ipcMain.handle('member:sleep',async(_event,member)=>{
@@ -1613,7 +1617,9 @@ async function inspectBlockedTaskSession(room,p,u){
   if(session.roomContext?.key!==key)throw Error('Original task scope mismatch.');
   const state=await createAdapter(member.service).readReply(session);
   const mapped=manager.registry.get(key,member.service),proof=receipt&&require('./gateway/session-recover').receiptIdentity({key,service:member.service,registry:manager.registry,receipt,state});
-  return {receiptPresent:!!receipt,mapped:!!mapped,verifiedOriginal:!!proof,providerActivity:state?.providerActivity?.state||'unavailable',composer:!!state?.composer,generating:!!state?.generating,authRequired:!!state?.authRequired,providerActionRequired:!!state?.providerActionRequired};
+  const health=await require('./gateway/session-health').inspectHealth(createAdapter(member.service),session,member.service,{first:state});
+  const inspection={receiptPresent:!!receipt,mapped:!!mapped,verifiedOriginal:!!proof,providerActivity:health.activity,composer:health.composer,generating:health.generating,authRequired:health.authRequired,providerActionRequired:health.providerActionRequired,health};
+  global.__kantorLog?.('blocked-task-health '+JSON.stringify({job:job.id,member:member.name,service:member.service,inspection}));return inspection;
  }finally{recoveryLocks.delete(id);}
 }
 ipcMain.handle('unified:control',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const room=roomName(p?.room),u=getUnified(),j=u.status(room);if(String(p?.action||'').startsWith('takeover-'))await ownerTakeoverControl(room,p,u,j);else if(p?.action==='stop')u.stop(room);else if(p?.action==='resume')await u.resume(room);else if(p?.action==='inspect-session'){const inspection=await inspectBlockedTaskSession(room,p,u);return {ok:true,unified:u.view(room),inspection};}else if(p?.action==='recover'){const v=u.view(room);if(p.confirm!==true||!v?.canRecover||p.runId!==v.id||p.codeJobId!==v.codeJobId||p.member!==v.recoverMember)throw Error('Confirm the exact blocked task session first.');await u.recover(room);}else if(p?.action==='cancel'){if(j?.phase!=='blocked'||designJobs.status(room)?.running||getWork(room).running||manualOps.has(roomKey(room)))throw Error('Wait for active turns to settle first');if(j.codeJobId&&getWork(room).job?.id===j.codeJobId&&['paused','blocked'].includes(getWork(room).job.status))getWork(room).abandon();u.cancel(room);}else throw Error('Unknown unified control');return {ok:true,unified:u.view(room)};}catch(err){return {ok:false,error:String(err.message||err)};}});

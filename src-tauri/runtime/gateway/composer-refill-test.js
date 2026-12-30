@@ -54,7 +54,20 @@ function page(service){
   e=await s.send().then(()=>null,x=>x);assert.equal(s.get(),'draf bos');assert.equal(s.clicks,0);assert.equal(s.verified,1);
   // 6. Provider length limit is named, not retried.
   s=page(service);s.after=(action,x)=>{if(action==='fill'&&x.ok)s.set(TASK.slice(0,9000));};
-  e=await s.send().then(()=>null,x=>x);assert.equal(e.change.state,'truncated');assert.match(e.message,/terlalu panjang/);assert.equal(s.clicks,0);assert.equal(s.verified,1);
+  e=await s.send().then(()=>null,x=>x);assert.equal(e.change.state,'truncated');assert.match(e.message,/Batas panjang akun belum terverifikasi/);assert.equal(s.clicks,0);assert.equal(s.verified,1);
+  // A German Gemini contenteditable can briefly expose only the first
+  // part of the inserted payload; wait for the exact original, never refill it.
+  if(service==='gemini'){
+   s=page(service);let probes=0,shortened=false;
+   s.after=(action,x)=>{if(action==='fill'&&x.ok&&!shortened){shortened=true;s.set(TASK.slice(0,9000));}if(action==='probe'&&shortened&&++probes===2)s.set(TASK);};
+   await s.send();assert.equal(s.clicks,1);assert.equal(s.verified,1);assert.deepEqual(s.journal,['begin']);
+   s=page(service);shortened=false;
+   s.after=(action,x)=>{if(action==='fill'&&x.ok&&!shortened){shortened=true;s.set(TASK.slice(0,9000));}else if(action==='probe'&&shortened)s.set('owner draft');};
+   e=await s.send().then(()=>null,x=>x);assert.equal(e.code,'COMPOSER_CHANGED');assert.equal(s.clicks,0);assert.equal(s.get(),'owner draft');
+   s=page(service);shortened=false;
+   s.after=(action,x)=>{if(action==='fill'&&x.ok&&!shortened){shortened=true;s.set(TASK.slice(0,9000));}else if(action==='probe'&&shortened)s.addUser(TASK);};
+   e=await s.send().then(()=>null,x=>x);assert(['COMPOSER_CHANGED','CONTEXT_MISMATCH'].includes(e.code));assert.equal(s.clicks,0);
+  }
   // 7. Page moved to another chat: no refill.
   s=page(service);s.after=(action,x)=>{if(action==='fill'&&x.ok){s.set('');s.location.pathname='/app/other';}};
   e=await s.send().then(()=>null,x=>x);assert.equal(['COMPOSER_CHANGED','CONTEXT_MISMATCH'].includes(e.code),true);assert.equal(s.clicks,0);assert.equal(s.get(),'');
