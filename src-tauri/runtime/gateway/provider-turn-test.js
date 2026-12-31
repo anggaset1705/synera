@@ -1,4 +1,6 @@
 'use strict';
+{const {deliveryNotice}=require('./provider-turn'),eq=require('node:assert/strict').equal;
+ eq(deliveryNotice({userText:'Halo bos\nNotice text'},'Halo bos'),'Noticetext');eq(deliveryNotice({userText:'Halo bos'},'Halo bos'),null);eq(deliveryNotice({userText:'Pesan lain'},'Halo bos'),null);eq(deliveryNotice({userText:'Halo bos '+'x'.repeat(41)},'Halo bos'),null);}
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {ConversationRegistry,recordContext}=require('./conversations'),{ProviderTurn,userMatch}=require('./provider-turn'),{chatScope}=require('./rooms'),{createAdapter}=require('./adapters'),{planRelayWave}=require('./routing');
 assert(userMatch({userTextFull:'You said Halo'},'Halo'));assert(userMatch({userTextFull:'Anda berkata Selamat pagi'},'Selamat pagi'));assert(!userMatch({userTextFull:'You said halo dunia'},'halo'));assert(userMatch({userTextFull:'Wrapper Halo',userTextVariants:['Halo']},'Halo'));
@@ -55,6 +57,20 @@ const clock=()=>{let t=0;return {now:()=>t,delay:async ms=>{t+=ms},timeoutMs:120
   assert(!groupTurn.accept({...current,userText:'@Teman halo',userTextFull:'@Teman halo'}),'group cannot use DM');
   console.log('PASS '+provider+': send receipt, early mapping persistence, correct reply, stale/foreign/next turn, separate account and group');
  }
+ const ctxV=mk('virtualized-account','muse',group),urlV=routes.muse[1],otherV=routes.muse[2],markId='12345678-abcd-1234-abcd-123456789abc';
+ const baseV=state(urlV,{userCount:4,userText:'Previous verified prompt',userTextFull:'Previous verified prompt',count:4,text:'Previous reply'});
+ const payload='SYNERA LOCAL AGENT / QA\nRead the saved file.\n\nSYNERA TURN ID: '+markId;
+ const nextV=state(urlV,{userCount:4,userText:payload,userTextFull:payload,count:5,text:'Verified new reply',diagnostic:{currentReplyCount:1}});
+ registry.set(ctxV.key,'muse',urlV,require('./conversations').fingerprint(baseV));
+ const newV=()=>new ProviderTurn(ctxV,baseV,payload,{automationMarker:markId});
+ assert(!new ProviderTurn(ctxV,baseV,payload).accept(nextV),'unmarked ordinary chat must not accept count plateau');
+ assert(!newV().accept({...nextV,pageKey:otherV}),'different route rejected');
+ assert(!newV().accept({...nextV,userText:'Different '+markId,userTextFull:'Different '+markId}),'marker alone rejected');
+ assert(!newV().accept({...nextV,providerActionRequired:true}),'provider action rejected');
+ assert(!newV().accept({...nextV,authRequired:true}),'login rejected');
+ assert(!newV().accept(baseV),'stale turn rejected');
+ const tv=newV();assert(tv.accept(nextV));assert(tv.verify({...nextV,userCount:3}));assert(!tv.verify({...nextV,userText:'Later turn',userTextFull:'Later turn'}));assert(!tv.verify({...nextV,pageKey:otherV}));tv.bind();
+ console.log('PASS marked Muse virtualized user count plateau and decrease; exact owned route, full payload and stale/foreign guards');
  const roster=[{id:'a-new',name:'Nama Baru',service:'muse'},{id:'b-new',name:'Teman Baru',service:'claude'},{id:'c-new',name:'Teman Baru',service:'chatgpt'},{id:'d-new',name:'Roland',service:'gemini'}];
  let edges=new Set(),jobs=planRelayWave([{ok:true,memberId:'a-new',name:'Nama Lama',text:'@Roland tolong cek.'}],roster,edges);
  assert.equal(jobs[0].dest.id,'d-new');assert.equal(planRelayWave([{ok:true,memberId:'a-new',name:'Nama Lama',text:'@Roland tolong cek.'}],roster,edges).length,0);

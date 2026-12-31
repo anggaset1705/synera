@@ -76,10 +76,42 @@ class SkillStore{
   this.stateFile=path.join(userData,'data','skills.json');
   fs.mkdirSync(this.root,{recursive:true});fs.mkdirSync(this.pendingRoot,{recursive:true});
   fs.mkdirSync(path.dirname(this.stateFile),{recursive:true});
-  try{this.state=JSON.parse(fs.readFileSync(this.stateFile,'utf8'));}catch{this.state={};}
-  if(!this.state||typeof this.state!=='object')this.state={};
+  this.state=require('./safe-json').loadJson(this.stateFile).value||{};
  }
- save(){const tmp=this.stateFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(this.state,null,2));fs.renameSync(tmp,this.stateFile);}
+ save(){require('./safe-json').saveJson(this.stateFile,this.state);}
+ // Pasang skill bawaan installer sekali saja. Id = nama folder di dalam
+ // bundledDir. Id yang pernah di-seed dicatat di state.__seededBundled,
+ // jadi skill bawaan yang dihapus, dimatikan, atau diedit pengguna tidak
+ // pernah dipasang ulang atau ditimpa pada pembukaan berikutnya. Folder
+ // bundled tidak ada (build publik tanpa skill pack) bukan error.
+ seedBundled(bundledDir){
+  const seeded=new Set(Array.isArray(this.state.__seededBundled)?this.state.__seededBundled:[]);
+  let entries;
+  try{entries=fs.readdirSync(bundledDir,{withFileTypes:true});}
+  catch{return {seeded:[]};}
+  const added=[];
+  for(const e of entries.sort((a,b)=>a.name.localeCompare(b.name))){
+   if(!e.isDirectory()||e.isSymbolicLink())continue;
+   const id=e.name;
+   if(seeded.has(id)||BLOCKED.test(id)||/[<>:"|?*\0]/.test(id))continue;
+   const src=path.join(bundledDir,id);
+   if(!fs.existsSync(path.join(src,'SKILL.md')))continue;
+   // Skill pengguna dengan id sama tidak ditimpa; anggap sudah di-seed.
+   if(fs.existsSync(path.join(this.root,id,'SKILL.md'))){seeded.add(id);continue;}
+   try{
+    // entriesFromFolder menerapkan saringan file sensitif yang sama
+    // dengan pemasangan biasa (.env, kunci, kredensial tidak ikut).
+    const scoped=this.entriesFromFolder(src);
+    if(!scoped.some(x=>x.bits.length===1&&x.bits[0].toLowerCase()==='skill.md'))continue;
+    this.writeEntries(path.join(this.root,id),scoped);
+    this.state[id]={enabled:true,source:'Bawaan SYNERA',installedAt:new Date().toISOString()};
+    seeded.add(id);added.push(id);
+   }catch{/* skill bawaan rusak dilewati, yang lain tetap terpasang */}
+  }
+  this.state.__seededBundled=[...seeded].sort();
+  this.save();
+  return {seeded:added};
+ }
  readSkill(dir,fallback){
   const file=path.join(dir,'SKILL.md');
   if(!fs.existsSync(file))return null;

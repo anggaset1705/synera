@@ -52,7 +52,7 @@ var L = {
     pausedMsg: 'dijeda', resumedMsg: 'dilanjutkan', takeoverMsg: 'diambil alih — pekerjaannya dijeda, lanjutkan dari kanvas/chat',
     pageName: 'Nama halaman', deletePage: 'Hapus halaman', deleteArtboard: 'Hapus artboard',
     elements: 'elemen', fit: 'Pas layar', zoomIn: 'Perbesar', zoomOut: 'Perkecil',
-    tools: { select: 'Pilih (V)', hand: 'Geser kanvas (H)', frame: 'Frame/artboard (F)', rect: 'Kotak (R)', ellipse: 'Elips (O)', line: 'Garis (L)', text: 'Teks (T)', image: 'Gambar (I)', zoom: 'Zoom (Z)' },
+    tools: { select: 'Pilih (V)', hand: 'Geser kanvas (H)', frame: 'Frame/artboard (F)', rect: 'Kotak (R)', ellipse: 'Elips (O)', line: 'Garis (L)', text: 'Teks (T)', image: 'Gambar (I)', zoom: 'Zoom (Z)', comment: 'Komentar (C)' },
     align: { left: 'Rata kiri', center: 'Tengah mendatar', right: 'Rata kanan', top: 'Rata atas', middle: 'Tengah tegak', bottom: 'Rata bawah', distH: 'Bagi jarak mendatar', distV: 'Bagi jarak tegak' },
     noTarget: '— tanpa tujuan —', variant: 'Varian', owner: 'Pemilik'
   },
@@ -88,7 +88,7 @@ var L = {
     pausedMsg: 'paused', resumedMsg: 'resumed', takeoverMsg: 'taken over — their work is paused, continue from canvas/chat',
     pageName: 'Page name', deletePage: 'Delete page', deleteArtboard: 'Delete artboard',
     elements: 'elements', fit: 'Fit to screen', zoomIn: 'Zoom in', zoomOut: 'Zoom out',
-    tools: { select: 'Select (V)', hand: 'Pan canvas (H)', frame: 'Frame/artboard (F)', rect: 'Rectangle (R)', ellipse: 'Ellipse (O)', line: 'Line (L)', text: 'Text (T)', image: 'Image (I)', zoom: 'Zoom (Z)' },
+    tools: { select: 'Select (V)', hand: 'Pan canvas (H)', frame: 'Frame/artboard (F)', rect: 'Rectangle (R)', ellipse: 'Ellipse (O)', line: 'Line (L)', text: 'Text (T)', image: 'Image (I)', zoom: 'Zoom (Z)', comment: 'Comment (C)' },
     align: { left: 'Align left', center: 'Center horizontally', right: 'Align right', top: 'Align top', middle: 'Center vertically', bottom: 'Align bottom', distH: 'Distribute horizontally', distV: 'Distribute vertically' },
     noTarget: '— no target —', variant: 'Variant', owner: 'Owner'
   },
@@ -124,7 +124,7 @@ var L = {
     pausedMsg: '已暂停', resumedMsg: '已继续', takeoverMsg: '已接管 — 其工作已暂停，从画布/聊天继续',
     pageName: '页面名称', deletePage: '删除页面', deleteArtboard: '删除画板',
     elements: '个元素', fit: '适应屏幕', zoomIn: '放大', zoomOut: '缩小',
-    tools: { select: '选择 (V)', hand: '平移画布 (H)', frame: '画框/画板 (F)', rect: '矩形 (R)', ellipse: '椭圆 (O)', line: '线条 (L)', text: '文本 (T)', image: '图片 (I)', zoom: '缩放 (Z)' },
+    tools: { select: '选择 (V)', hand: '平移画布 (H)', frame: '画框/画板 (F)', rect: '矩形 (R)', ellipse: '椭圆 (O)', line: '线条 (L)', text: '文本 (T)', image: '图片 (I)', zoom: '缩放 (Z)', comment: '评论 (C)' },
     align: { left: '左对齐', center: '水平居中', right: '右对齐', top: '顶对齐', middle: '垂直居中', bottom: '底对齐', distH: '水平分布', distV: '垂直分布' },
     noTarget: '— 无目标 —', variant: '变体', owner: '所有者'
   }
@@ -159,6 +159,7 @@ var ICONS = {
   panelRight:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
   spark:'<path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',
   export:'<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
+  comment:'<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h8M8 12.5h5"/>',
   chat:'<path d="M20 11a8 8 0 0 1-8 8H5l1.5-4A8 8 0 1 1 20 11z"/>'
 };
 function svgIcon(name) {
@@ -202,7 +203,7 @@ function emptyState(ctx) {
     project: { name: (ctx && ctx.projectName) || 'SYNERA' },
     revision: 0, history: [], redoCount: 0, pages: [], artboards: [], elements: [],
     tokens: { colors: {}, typography: {}, spacing: {}, radius: {}, shadows: {}, breakpoints: {} },
-    components: [], assets: [], activity: [], cursors: {}, paused: {}
+    components: [], assets: [], activity: [], cursors: {}, paused: {}, comments: []
   };
 }
 function tokenGroup(g) {
@@ -225,6 +226,7 @@ function normalize(raw, ctx) {
   st.components = Array.isArray(raw.components) ? raw.components : [];
   st.assets = Array.isArray(raw.assets) ? raw.assets : [];
   st.activity = Array.isArray(raw.activity) ? raw.activity : [];
+  st.comments = Array.isArray(raw.comments) ? raw.comments : [];
   st.cursors = (raw.cursors && typeof raw.cursors === 'object') ? raw.cursors : {};
   st.paused = (raw.paused && typeof raw.paused === 'object') ? raw.paused : {};
   var tk = raw.tokens || {};
@@ -293,7 +295,7 @@ function assetSrc(el) {
 function page(ctx) {
   ctx = ctx || {};
   var mode = ctx.uiMode === 'dark' ? 'dark' : 'light';
-  var loading = ctx.uiLang === 'zh' ? '正在加载 Design Studio…' : ctx.uiLang === 'en' ? 'Loading Design Studio…' : 'Memuat Design Studio…';
+  var loading = (ctx.uiLang==='zh'?'正在加载设计工作室…':ctx.uiLang === 'en' ? 'Loading Design Studio…' : 'Memuat Design Studio…');
   return '<div class="ds" data-mode="' + mode + '" tabindex="0" aria-label="Design Studio">' +
     '<div class="ds-loading">' + esc(loading) + '</div></div>';
 }
@@ -304,9 +306,9 @@ function mount(ctx) {
   if (!root) return;
   if (S && S.poll) clearInterval(S.poll);
   S = {
-    ctx: ctx, root: root, lang: ['en','zh'].includes(ctx.uiLang) ? ctx.uiLang : 'id',
+    ctx: ctx, root: root, lang: ['en','zh'].includes(ctx.uiLang)?ctx.uiLang:'id',
     state: emptyState(ctx), pageId: null, sel: {}, selArt: null,
-    tool: 'select', proto: false, view: { x: 40, y: 40, k: 0.6 }, revision:0,saveTail:Promise.resolve(),queueError:false,job:null,brief:'',jobSelection:{},rightTab:'design',layerQuery:'',editSelected:false,
+    tool: 'select', proto: false, view: { x: 40, y: 40, k: 0.6 }, revision:0,saveTail:Promise.resolve(),queueError:false,job:null,brief:'',note:'',noteBusy:false,sharing:false,audit:null,vision:null,visionMember:'',visionBusy:false,visionError:'',mark:null,sync:null,code:{},openComment:null,jobSelection:{},rightTab:'design',layerQuery:'',editSelected:false,
     undo: [], redo: [], clip: [], pending: 0, saveErr: false, gatewayOk: null,
     pausedLocal: {}, drag: null, guides: [], marquee: null, drawBox: null,
     exportResult: '', fitted: false, poll: null, space: false, openSecs: {}, panels:{left:true,right:true}, cursorNodes:new Map(), follow:true
@@ -324,7 +326,7 @@ function secAttr(name, def) {
   return ' data-sec="' + name + '"' + (open ? ' open' : '');
 }
 function renderSkeleton() {
-  var tools = ['select', 'hand', 'frame', 'rect', 'ellipse', 'line', 'text', 'image', 'zoom'];
+  var tools = ['select', 'hand', 'frame', 'rect', 'ellipse', 'line', 'text', 'image', 'comment', 'zoom'];
   S.root.innerHTML =
     '<header class="ds-top" data-region="top"></header>' +
     '<div class="ds-body">' +
@@ -368,12 +370,121 @@ function teamList() { return Array.isArray(S.ctx.team) ? S.ctx.team : []; }
 function studioText(id,en,zh){return S.lang==='zh'?(zh??en):S.lang==='en'?en:id;}
 function jobWorker(name){return S.job?.workers?.find(w=>w.name===name)||null;}
 function jobStatus(s){return ({running:studioText('Berjalan','Running','运行中'),working:studioText('Bekerja','Working','工作中'),queued:studioText('Antrean','Queued','排队中'),planned:studioText('Rencana siap','Plan ready','计划就绪'),paused:studioText('Dijeda','Paused','已暂停'),done:studioText('Selesai','Done','已完成'),blocked:studioText('Terhalang','Blocked','已阻塞'),stopping:studioText('Menghentikan','Stopping','正在停止'),stopped:studioText('Dihentikan','Stopped','已停止')})[s]||studioText('Siap','Ready','就绪');}
+function unifiedStatusHtml(){
+ var u=S.unified;if(!u)return '';
+ var pending=['design','handoff','development'].includes(u.phase),label=({design:studioText('Desain','Design','设计'),handoff:studioText('Serah terima','Handoff','交接'),development:studioText('Pengembangan','Development','开发'),blocked:studioText('Terhalang','Blocked','已阻塞'),completed:studioText('Selesai','Completed','已完成'),cancelled:studioText('Dibatalkan','Cancelled','已取消')})[u.phase]||u.phase;
+ var actions='<button class="ds-btn" data-ds-act="go-chat">'+studioText('Bahas di chat','Discuss in chat','在聊天中讨论')+'</button>';
+ var confirm=S.recoveryConfirm,matching=confirm&&confirm.room===S.ctx.room&&confirm.id===u.id&&confirm.codeJobId===u.codeJobId&&confirm.member===u.recoverMember;
+ var recoveryLabels={unconfirmed_send:studioText('Kiriman belum terkonfirmasi','Unconfirmed send','发送尚未确认'),owner_action:studioText('Memerlukan tindakan pemilik','Owner action required','需要所有者操作'),session_expired:studioText('Sesi memerlukan login','Sign-in required','需要登录'),quota:studioText('Kuota layanan','Provider quota','服务商额度'),context_conflict:studioText('Konflik konteks atau revisi','Context or revision conflict','上下文或版本冲突'),provider_active:studioText('Provider masih aktif','Provider active','服务商正在工作'),provider_state_unknown:studioText('Status provider belum pasti','Provider state unknown','服务商状态未知'),timeout:studioText('Batas waktu','Timeout','超时'),connection:studioText('Koneksi terputus','Connection failure','连接失败'),verified_format:studioText('Format balasan terverifikasi tidak valid','Verified reply format invalid','已验证的回复格式无效'),dependency:studioText('Menunggu dependensi','Waiting for dependency','等待依赖项'),unknown:studioText('Perlu pemeriksaan checkpoint','Checkpoint needs inspection','需要检查检查点')};
+ var recoveryInfo=u.phase==='blocked'&&u.recoveryReason?'<small role="status">'+esc(recoveryLabels[u.recoveryReason]||recoveryLabels.unknown)+'</small>':'';
+ if(u.autoRecovery&&u.autoRecovery.attempts)recoveryInfo+='<small>'+esc(studioText('Percobaan recovery otomatis','Automatic recovery attempts','自动恢复尝试'))+' '+esc(u.autoRecovery.attempts)+'/1</small>';
+ if(u.standby?.length)recoveryInfo+='<small>'+esc(studioText('Agent cadangan: ','Standby agents: ','备用智能体：')+u.standby.map(m=>m.name+' ('+m.service+')').join(', '))+'</small>';
+ if(u.failover?.history?.length)for(const h of u.failover.history)recoveryInfo+='<small>'+esc(studioText('Penggantian agent: ','Agent replacement: ','智能体替换：')+h.from.name+' → '+h.to.name)+'</small>';
+ if(u.failover?.lastBlock)recoveryInfo+='<small role="status">'+esc(studioText('Failover terhalang: ','Failover blocked: ','故障转移受阻：')+u.failover.lastBlock)+'</small>';
+  if(u.persistentRecovery?.attempts)recoveryInfo+='<small>'+esc(studioText('Checkpoint dilanjutkan setelah restart','Checkpoint resumed after restart','重启后已从检查点恢复'))+'</small>';
+ if(u.persistentRecovery?.workers?.length)for(const w of u.persistentRecovery.workers){
+  recoveryInfo+='<small role="status">'+esc(studioText('Eksekusi terputus, perlu inspeksi: ','Execution interrupted, inspection required: ','执行中断，需要检查：')+w.name+' ('+(w.stage||'unknown')+')')+'</small>';
+  for(const f of (w.writes||[]).slice(0,8))recoveryInfo+='<small title="'+esc(f.hash)+'">'+esc(f.path+' · '+f.hash.slice(0,12))+'</small>';
+ }
+ if(u.masterProjection){
+  var mp=u.masterProjection,ms={ready:studioText('Selesai','Ready','已完成'),blocked:studioText('Terhalang','Blocked','已阻塞'),active:studioText('Aktif','Active','已启用'),waiting:studioText('Menunggu','Waiting','等待中'),queued:studioText('Antrean','Queued','排队中'),paused:studioText('Dijeda','Paused','已暂停')};
+  recoveryInfo+='<small><b>'+esc(studioText('Pengawasan Master: ','Master supervision: ','主协调者监督：')+mp.master)+'</b> · '+esc(mp.counts.ready+'/'+mp.workers.length)+' '+esc(studioText('bagian selesai','parts ready','个部分已就绪'))+'</small>';
+  var nextLabels={verify_standby:studioText('Verifikasi cadangan','Verify standby','验证备用智能体'),owner_quota:studioText('Perlu kuota atau agent setara','Quota or matching agent needed','需要可用额度或匹配的智能体'),inspect_original_session:studioText('Periksa sesi asli; jangan kirim ulang','Inspect original session; no resend','检查原始会话；不要重发'),owner_action:studioText('Tindakan pemilik','Owner action','所有者操作'),wait_dependency:studioText('Tunggu dependensi','Wait for dependency','等待依赖项'),bounded_retry_guard:studioText('Periksa syarat recovery terbatas','Check bounded recovery guards','检查有限恢复的保护条件'),inspect_checkpoint:studioText('Inspeksi checkpoint','Inspect checkpoint','检查检查点')};
+  for(const w of mp.workers)recoveryInfo+='<small>'+esc(w.name+' · '+(ms[w.state]||w.state)+(w.waiting?.length?' · '+w.waiting.join(', '):'')+' · '+w.proofCount+' '+studioText('bukti','receipts','条凭证')+(w.reason?' · '+(recoveryLabels[w.reason]||w.reason):'')+(w.state==='blocked'&&nextLabels[w.next]?' · '+nextLabels[w.next]:''))+'</small>';
+  var gateLabels={pending:studioText('Menunggu QA','Waiting for QA','等待质量检查'),awaiting:studioText('Master sedang menilai','Master reviewing','主协调者正在审查'),accepted:studioText('Master menerima bukti','Master accepted evidence','主协调者已接受证据'),blocked:studioText('Keputusan perlu inspeksi','Decision needs inspection','需要检查决定')};
+  recoveryInfo+='<small role="status">'+esc(gateLabels[mp.gate]||mp.gate)+'</small>';
+  if(mp.gateReason&&!mp.decision)recoveryInfo+='<small role="status">'+esc(mp.gateReason)+'</small>';if(mp.decision){recoveryInfo+='<small>'+esc(mp.decision.decision.toUpperCase()+': '+mp.decision.reason)+'</small>';
+   if(mp.decision.targets?.length)recoveryInfo+='<small>'+esc(studioText('Usulan revisi (belum dieksekusi): ','Suggested revision (not executed): ','建议修订（尚未执行）：')+mp.decision.targets.map(t=>t.name).join(', '))+'</small>';
+  }
+ }
+ var takeover=u.takeover,tc=S.takeoverConfirm;
+ var requestConfirm=tc?.action==='takeover-request'&&tc.room===S.ctx.room&&tc.runId===u.id&&tc.codeJobId===u.codeJobId&&takeover?.canRequest;
+ var returnConfirm=tc?.action==='takeover-return'&&tc.room===S.ctx.room&&tc.runId===u.id&&tc.codeJobId===u.codeJobId&&takeover?.status==='owner'&&tc.takeoverId===takeover.id&&tc.digest===takeover.preview?.digest;
+ if(takeover){if(takeover.failure?.reason)recoveryInfo+='<small role="status">'+esc(takeover.failure.reason)+'</small>';
+  if(takeover.requested&&!pending&&!takeover.canBegin)recoveryInfo+='<small role="status">'+studioText('Batas aman tidak tercapai; perlu inspeksi.','Safe boundary not reached; inspection required.','尚未达到安全边界，需要检查。')+'</small>';else if(takeover.requested)recoveryInfo+='<small role="status">'+studioText('Takeover diminta; menunggu giliran worker selesai.','Takeover requested; waiting for current worker wave.','已请求接管，等待当前工作批次完成。')+'</small>';
+  if(takeover.canRequest){
+   if(requestConfirm){recoveryInfo+='<p class="ds-recovery-confirm" role="status">'+studioText('Tunggu giliran worker aktif selesai sebelum kendali pemilik?','Wait for the active worker wave to settle before owner control?','等待当前工作批次结束后再由所有者接管？')+'</p>';actions+='<button class="ds-btn ds-primary" data-ds-act="unified-takeover-request-confirm">'+studioText('Konfirmasi permintaan takeover','Confirm takeover request','确认接管请求')+'</button><button class="ds-btn" data-ds-act="unified-takeover-confirm-cancel">'+studioText('Batal','Cancel','取消')+'</button>';}
+   else actions+='<button class="ds-btn" data-ds-act="unified-takeover-request">'+studioText('Ambil alih setelah giliran ini','Take over after current wave','本批次完成后接管')+'</button>';
+  }
+  if(u.phase==='blocked'&&takeover.canBegin)actions+='<button class="ds-btn ds-primary" data-ds-act="unified-takeover-begin">'+studioText('Mulai kendali pemilik','Begin owner control','开始由所有者控制')+'</button>';
+  if(takeover.status==='owner'&&u.phase==='blocked'){
+   recoveryInfo+='<small role="status"><b>'+studioText('Pemilik memegang kendali','Owner is in control','所有者正在控制')+'</b> · '+esc(takeover.changes)+' '+studioText('edit file','file edits','项文件编辑')+' · '+esc(takeover.designEdits)+' '+studioText('edit desain','design edits','项设计编辑')+'</small><small>'+studioText('Edit kanvas ini atau file melalui Proyek. Simpan semua perubahan sebelum preview.','Edit this canvas or files in Project. Save all changes before preview.','编辑此画布或在项目中编辑文件。预览前请保存所有更改。')+'</small>';
+   actions+='<button class="ds-btn" data-ds-act="unified-takeover-preview">'+studioText('Tinjau perubahan','Review owner changes','审查所有者的更改')+'</button>';
+   if(takeover.preview){
+    var diff=takeover.preview;
+    recoveryInfo+='<small><b>'+studioText('Preview serah-terima','Handoff preview','交接预览')+'</b> · '+studioText('Revisi desain','Design revision','设计版本')+' '+esc(diff.canvasBefore.revision)+' → '+esc(diff.canvasAfter.revision)+'</small>';
+    recoveryInfo+='<small>'+esc(studioText('Elemen: tambah ','Elements: added ','元素：新增 ')+diff.elements.added+', '+studioText('ubah ','modified ','修改 ')+diff.elements.modified+', '+studioText('hapus ','removed ','移除 ')+diff.elements.removed)+'</small>';
+    for(const f of diff.files)recoveryInfo+='<small title="'+esc(f.before+' → '+f.after)+'">'+esc(f.path+' · '+f.before.slice(0,12)+' → '+f.after.slice(0,12))+'</small>';
+    recoveryInfo+='<small>'+esc(diff.pending.length+' '+studioText('penugasan belum dimulai; file lama dilindungi.','untouched assignments; existing files protected.','项未开始的任务；现有文件受到保护。'))+'</small>';
+    if(returnConfirm){recoveryInfo+='<p class="ds-recovery-confirm" role="status">'+studioText('Serah-terima hanya melanjutkan penugasan belum dimulai; file lama tidak boleh ditimpa.','Handback only resumes untouched assignments; existing files cannot be overwritten.','交还只会继续尚未开始的任务；不得覆盖现有文件。')+'</p>';actions+='<button class="ds-btn ds-primary" data-ds-act="unified-takeover-return-confirm">'+studioText('Konfirmasi serah-terima','Confirm handback','确认交还')+'</button><button class="ds-btn" data-ds-act="unified-takeover-confirm-cancel">'+studioText('Batal','Cancel','取消')+'</button>';}
+    else actions+='<button class="ds-btn ds-primary" data-ds-act="unified-takeover-return">'+studioText('Konfirmasi & kembalikan ke agent','Confirm & return to agents','确认并交还给智能体')+'</button>';
+   }
+  }else if(takeover.status==='returning')recoveryInfo+='<small role="status">'+studioText('Serah-terima tertahan; inspeksi checkpoint.','Handoff interrupted; inspect checkpoint.','交接中断，请检查检查点。')+'</small>';
+  else if(takeover.status==='returned'||takeover.status==='completed')recoveryInfo+='<small role="status">'+studioText('Perubahan pemilik dikonfirmasi; file lama dilindungi.','Owner changes confirmed; existing files protected.','已确认所有者更改，现有文件受到保护。')+'</small>';
+ }
+ var error=S.unifiedControlError;
+ if(error&&error.room===S.ctx.room&&error.runId===u.id&&error.codeJobId===u.codeJobId)recoveryInfo+='<p class="ds-error" role="alert" data-unified-error>'+esc(error.message)+'</p>';
+ var warning='';
+ if(pending)actions+='<button class="ds-btn danger" data-ds-act="unified-stop">'+studioText('Jeda / Stop','Pause / Stop','暂停 / 停止')+'</button>';
+ if(u.phase==='blocked'){
+  if(u.recovering)actions+='<small role="status">'+studioText('Memeriksa sesi tugas...','Checking task session...','正在检查任务会话…')+'</small>';
+  else if(u.canRecover&&matching){
+   warning='<p class="ds-recovery-confirm" role="status">'+esc(studioText('Arsipkan sesi tugas yang terhalang milik ','Archive the blocked task session of ','仅在服务商空闲时归档以下智能体受阻的任务会话：')+u.recoverMember+studioText(' hanya jika provider sudah idle? File, desain, dan histori tetap disimpan. Pesan lama tidak dikirim ulang.',' only if the provider is idle? Files, design and history are retained. Old messages will not be replayed.','？文件、设计和历史记录均会保留，旧消息不会被重发。'))+'</p>';
+   actions+='<button class="ds-btn ds-primary" data-ds-act="unified-recover-confirm">'+studioText('Konfirmasi pemulihan','Confirm session restore','确认恢复会话')+'</button><button class="ds-btn" data-ds-act="unified-recover-cancel">'+studioText('Batal pemulihan','Cancel restore','取消恢复')+'</button>';
+  }else if(u.canRecover)actions+='<button class="ds-btn" data-ds-act="unified-recover">'+studioText('Pulihkan sesi tugas','Restore task session','恢复任务会话')+' · '+esc(u.recoverMember)+'</button>';
+  if(u.canRecover&&!u.recovering&&!matching)actions+='<button class="ds-btn" data-ds-act="unified-inspect-session">'+studioText('Periksa sesi tugas asli','Inspect original task session','检查原始任务会话')+' · '+esc(u.recoverMember)+'</button>';
+  if(u.canResume)actions+='<button class="ds-btn" data-ds-act="unified-resume">'+(u.resumeReview?studioText('Lanjutkan review','Resume review','继续审查'):u.resumeDesign?studioText('Lanjutkan desain','Resume design','继续设计'):studioText('Lanjutkan kode','Resume code','继续编码'))+'</button>';
+  if(!u.recovering&&!matching)actions+='<button class="ds-btn danger" data-ds-act="unified-cancel">'+studioText('Akhiri tugas','End task','结束任务')+'</button>';
+ }
+ return '<section class="ds-job-card ds-unified-card"><div class="ds-kicker">'+studioText('TUGAS TERPADU','UNIFIED TASK','统一任务')+' · '+esc(label)+'</div><p>'+esc(u.task||'')+'</p><small>'+esc(studioText('Revisi desain','Design revision','设计版本'))+' '+esc(u.designRevision)+'</small>'+(u.reason?'<p class="ds-error">'+esc(u.reason)+'</p>':'')+recoveryInfo+warning+'<div class="ds-btnrow">'+actions+'</div></section>';
+}
+async function unifiedControl(action){
+ var session=S,u=S.unified;
+ if(!u||S.unifiedControlBusy)return;
+ function inlineError(message){
+  if(S!==session||S.unified?.id!==u.id||S.unified?.codeJobId!==u.codeJobId)return;
+  S.unifiedControlError={room:S.ctx.room,runId:u.id,codeJobId:u.codeJobId,message:String(message||'Unified operation failed').slice(0,1200)};renderRight();
+ }
+ if(action==='recover'){if(u?.canRecover){S.recoveryConfirm={room:S.ctx.room,id:u.id,codeJobId:u.codeJobId,member:u.recoverMember};renderRight();}return;}
+ if(action==='recover-cancel'){S.recoveryConfirm=null;renderRight();return;}
+ var payload={room:S.ctx.room||'global',action};
+ if(action.startsWith('takeover-')){
+  if(!u?.id||!u?.codeJobId||S.takeoverBusy)return;
+  var t=u.takeover;
+  if(action==='takeover-confirm-cancel'){S.takeoverConfirm=null;renderRight();return;}
+  if(action==='takeover-request'||action==='takeover-return'){
+   if(action==='takeover-request'&&!t?.canRequest||action==='takeover-return'&&(t?.status!=='owner'||!t.preview?.digest))return;
+   S.takeoverConfirm={action,room:S.ctx.room,runId:u.id,codeJobId:u.codeJobId,takeoverId:t?.id,digest:t?.preview?.digest};renderRight();return;
+  }
+  if(action==='takeover-request-confirm'||action==='takeover-return-confirm'){
+   var c=S.takeoverConfirm,baseAction=action.slice(0,-8);
+   if(!c||c.action!==baseAction||c.room!==S.ctx.room||c.runId!==u.id||c.codeJobId!==u.codeJobId||baseAction==='takeover-request'&&!t?.canRequest||baseAction==='takeover-return'&&(t?.status!=='owner'||c.takeoverId!==t.id||!t.preview?.digest||c.digest!==t.preview.digest)){S.takeoverConfirm=null;renderRight();inlineError(studioText('Checkpoint berubah; tinjau ulang sebelum konfirmasi.','Checkpoint changed; review again before confirming.','检查点已变化，请重新审查后再确认。'));return;}
+   action=baseAction;S.takeoverConfirm=null;
+  }
+  payload={...payload,action,confirm:true,runId:u.id,codeJobId:u.codeJobId,takeoverId:t?.id,digest:t?.preview?.digest,members:teamList().map(m=>({accountId:m.accountId||m.id,dmRoom:m.dmRoom,name:m.name,role:typeof m.runtimeRole==='string'?m.runtimeRole:m.role,service:m.service||m.provider,connected:m.connected===true}))};
+ }
+ if(action==='inspect-session'){
+  if(!u.canRecover)return;
+  payload={room:payload.room,action,confirm:true,runId:u.id,codeJobId:u.codeJobId,member:u.recoverMember};
+ }
+ if(action==='recover-confirm'){
+  var c=S.recoveryConfirm;
+  if(!c||!u?.canRecover||c.room!==S.ctx.room||c.id!==u.id||c.codeJobId!==u.codeJobId||c.member!==u.recoverMember)return;
+  payload={room:payload.room,action:'recover',confirm:true,runId:c.id,codeJobId:c.codeJobId,member:c.member};S.recoveryConfirm=null;
+ }
+ if(typeof api().unifiedControl!=='function')return;
+  S.unifiedControlBusy=true;S.unifiedControlError=null;
+ if(action.startsWith('takeover-'))S.takeoverBusy=true;
+ try{var r=await api().unifiedControl(payload);if(S!==session)return;if(!r?.ok){inlineError(r?.error||'Unified operation failed');}else{S.unified=r.unified;if(r.inspection){var i=r.inspection;S.unifiedControlError={room:S.ctx.room,runId:u.id,codeJobId:u.codeJobId,message:studioText('Sesi tugas dibuka. ','Task session opened. ','任务会话已打开。')+(i.verifiedOriginal?studioText('Identitas turn terverifikasi; periksa status provider.','Original turn identity verified; check provider activity.','原始轮次身份已验证，请检查服务商活动状态。'):(i.mapped?studioText('Turn asli belum terverifikasi. Periksa percakapan tugas asli di jendela provider; jurnal tetap tersimpan.','Original turn not verified. Check the original task conversation in the provider window; journal retained.','原始轮次尚未验证。请在服务商窗口中检查原始任务对话；日志已保留。'):studioText('Rute tugas asli tidak tersimpan. Status akun yang terbuka tidak membuktikan tugas lama selesai. Jurnal dipertahankan; jangan kirim ulang.','The original task route is not saved. The open account status does not prove the old task finished. Journal retained; do not resend.','未保存原始任务路径。当前账号状态不能证明旧任务已完成。日志已保留；不要重发。')))+' · '+({idle:studioText('Layanan siap','Provider idle','服务商空闲'),active:studioText('Layanan bekerja','Provider active','服务商正在工作'),waiting:studioText('Layanan menunggu','Provider waiting','服务商正在等待'),dormant:studioText('Layanan belum siap','Provider dormant','服务商尚未就绪'),stopped:studioText('Layanan berhenti','Provider stopped','服务商已停止'),unknown:studioText('Aktivitas belum terverifikasi','Activity unverified','活动尚未验证'),unavailable:studioText('Status tidak tersedia','Status unavailable','状态不可用')}[i.providerActivity]||studioText('Status tidak diketahui','Unknown status','状态未知'))};}renderAll();}}
+ catch(e){inlineError(String(e.message||e));}
+ finally{if(S===session){S.unifiedControlBusy=false;S.takeoverBusy=false;}}
+}
 function agentPromptHtml(){
  var team=teamList().filter(m=>m.connected),job=S.job,running=!!job?.running;
  var names=team.map(function(m){return '<label class="ds-agent-choice"><input type="checkbox" data-job-member="'+esc(m.accountId||m.id)+'" '+(S.jobSelection[m.accountId||m.id]?'checked ':'')+(running?'disabled':'')+'><span class="ds-av" style="background:'+esc(memberColor(m.name))+'">'+esc(initials(m.name))+'</span><span class="ds-choice-label"><b>'+esc(m.name)+'</b><small>'+esc(m.role||m.service||'')+'</small></span></label>';}).join('');
- var disabled=running||S.starting||!team.length||S.gatewayOk!==true||!!S.ctx.legacy;
+ var disabled=running||['design','handoff','development','blocked'].includes(S.unified?.phase)||S.starting||!team.length||S.gatewayOk!==true||!!S.ctx.legacy;
  var rows=job?.workers?.map(w=>'<div class="ds-job-worker"><span class="ds-dot" style="background:'+esc(memberColor(w.name))+'"></span><span class="ds-worker-info"><b>'+esc(w.name)+'</b><small>'+esc(w.detail||'')+'</small></span><span class="ds-worker-count">'+w.operations+'</span><span class="ds-worker-status">'+esc(jobStatus(w.status))+'</span></div>').join('')||'';
- return '<section class="ds-agent-command"><div class="ds-kicker">'+studioText('DESIGN AGENTS','DESIGN AGENTS','设计 AGENT')+'</div><h3>'+studioText('Kerjakan bersama AI','Design with AI','与 AI 一起设计')+'</h3><p>'+studioText('Pilih anggota yang terhubung dan beri instruksi. Untuk tim, pilih satu Muse Master Orchestrator. Perubahan akan tersimpan sebagai elemen yang dapat diedit.','Choose connected agents and give a brief. For a team, select one Muse Master Orchestrator. Changes are saved as editable elements.','选择已连接的 Agent 并给出简报。团队协作时，选择一位 Muse 主协调者。更改将保存为可编辑元素。')+'</p><textarea class="ds-in ds-brief" data-design-brief placeholder="'+esc(studioText('Contoh: buat dashboard kasir modern...','Example: design a modern POS dashboard...','例如：设计一个现代 POS 仪表盘...'))+'" maxlength="6000" '+(running?'disabled':'')+'>'+esc(S.brief)+'</textarea><div class="ds-job-options">'+(names||'<small>'+studioText('Tidak ada anggota terhubung di ruang ini.','No connected members in this room.','本房间没有已连接成员。')+'</small>')+'</div><label class="ds-check"><input type="checkbox" data-edit-selected '+(S.editSelected?'checked ':'')+(running||!S.selArt?'disabled':'')+'>'+studioText('Ubah artboard terpilih (1 agent)','Edit selected artboard (1 agent)','编辑所选画板（1 位 Agent）')+'</label><div class="ds-btnrow"><button class="ds-btn ds-primary" data-ds-act="start-design" '+(disabled?'disabled':'')+'>'+studioText('Mulai desain','Start design','开始设计')+'</button>'+(running?'<button class="ds-btn danger" data-ds-act="stop-design">'+studioText('Stop','Stop','停止')+'</button>':'')+'</div></section>'+(job?'<section class="ds-job-card"><div class="ds-kicker">'+studioText('TUGAS DESAIN','DESIGN TASK','设计任务')+' · '+esc(jobStatus(job.status))+'</div><p>'+esc(job.task)+'</p>'+rows+(job.error?'<p class="ds-error">'+esc(job.error)+'</p>':'')+'</section>':'');
+ return unifiedStatusHtml()+'<section class="ds-agent-command"><div class="ds-kicker">'+studioText('DESIGN AGENTS','DESIGN AGENTS','设计 AGENT')+'</div><h3>'+studioText('Kerjakan bersama AI','Design with AI','与 AI 一起设计')+'</h3><p>'+studioText('Pilih anggota yang terhubung dan beri instruksi. Untuk tim, pilih satu Muse Master Orchestrator. Perubahan akan tersimpan sebagai elemen yang dapat diedit.','Choose connected agents and give a brief. For a team, select one Muse Master Orchestrator. Changes are saved as editable elements.','选择已连接的 Agent 并给出简报。团队协作时，选择一位 Muse 主协调者。更改将保存为可编辑元素。')+'</p><textarea class="ds-in ds-brief" data-design-brief placeholder="'+esc(studioText('Contoh: buat dashboard kasir modern...','Example: design a modern POS dashboard...','例如：设计一个现代 POS 仪表盘...'))+'" maxlength="6000" '+(running?'disabled':'')+'>'+esc(S.brief)+'</textarea><div class="ds-job-options">'+(names||'<small>'+studioText('Tidak ada anggota terhubung di ruang ini.','No connected members in this room.','本房间没有已连接成员。')+'</small>')+'</div><label class="ds-check"><input type="checkbox" data-edit-selected '+(S.editSelected?'checked ':'')+(running||!S.selArt?'disabled':'')+'>'+studioText('Ubah artboard terpilih (1 agent)','Edit selected artboard (1 agent)','编辑所选画板（1 位 Agent）')+'</label><div class="ds-btnrow"><button class="ds-btn ds-primary" data-ds-act="start-design" '+(disabled?'disabled':'')+'>'+studioText('Mulai desain','Start design','开始设计')+'</button>'+(running?'<button class="ds-btn danger" data-ds-act="stop-design">'+studioText('Stop','Stop','停止')+'</button>':'')+'</div></section>'+noteHtml()+(job?'<section class="ds-job-card"><div class="ds-kicker">'+studioText('TUGAS DESAIN','DESIGN TASK','设计任务')+' · '+esc(jobStatus(job.status))+'</div><p>'+esc(job.task)+'</p>'+rows+jobExtraHtml(job)+(job.error?'<p class="ds-error">'+esc(job.error)+'</p>':'')+'</section>':'');
 }
 async function startDesignJob(){
  var session=S,a=api(),members=teamList().filter(m=>m.connected&&S.jobSelection[m.accountId||m.id]);
@@ -381,7 +492,7 @@ async function startDesignJob(){
  if(S.job?.running||S.starting||S.pending||S.gatewayOk!==true||typeof a.designStart!=='function')return;
  if(S.editSelected&&(!S.selArt||members.length!==1)){notify(studioText('Pilih satu anggota dan satu artboard.','Select one agent and an artboard.','选择一位 Agent 和一个画板。'));return;}
  S.starting=true;renderRight();
- try{var r=await a.designStart({room:session.ctx.room||'global',task:session.brief,members:members.map(m=>({accountId:m.accountId||m.id,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service||m.provider,model:m.model,models:m.models,reasoning:m.reasoning})),artboardId:session.editSelected?session.selArt:null});if(S!==session)return;if(!r?.ok)notify(r?.error||studioText('Tugas ditolak','Task rejected','任务被拒绝'));else{S.job=r.job;S.rightTab='agents';S.follow=true;}}
+ try{var r=await a.designStart({room:session.ctx.room||'global',task:session.brief,members:members.map(m=>({accountId:m.accountId||m.id,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service||m.provider,model:m.model,models:m.models,reasoning:m.reasoning})),artboardId:session.editSelected?session.selArt:null});if(S!==session)return;if(!r?.ok)notify(r?.error||studioText('Tugas ditolak','Task rejected','任务被拒绝'));else{S.job=r.job;S.unified=r.unified||null;S.rightTab='agents';S.follow=true;}}
  catch(e){if(S===session)notify(String(e.message||e));}finally{if(S===session){S.starting=false;renderAll();}}
 }
 async function stopDesignJob(){var session=S;if(typeof api().designStop!=='function')return;try{var r=await api().designStop({room:session.ctx.room||'global'});if(S!==session)return;if(r?.ok){S.job=r.job;renderAll();}else notify(r?.error||'Stop failed');}catch(e){if(S===session)notify(String(e.message||e));}}
@@ -464,6 +575,7 @@ function projNameForRoom(){return (S.state.project?.name||'SYNERA');} function r
     return '<div class="ds-row"><span class="ell">' + esc(c.name) + (c.variant ? ' · ' + esc(c.variant) : '') + '</span>' +
       '<button type="button" class="ds-chip" data-ds-act="insert-comp" data-id="' + esc(c.id) + '">' + esc(t('insert')) + '</button></div>';
   }).join('') || '<div class="ds-empty-note">' + esc(t('noComponents')) + '</div>';
+  comps = blockLibraryHtml() + '<div class="ds-h">' + esc(studioText('Komponen proyek', 'Project components','项目组件')) + '</div>' + comps;
 
   var assets = st.assets.map(function (a) {
     var src = a.src || a.dataUrl || a.url || '';
@@ -479,8 +591,8 @@ function projNameForRoom(){return (S.state.project?.name||'SYNERA');} function r
       '<span class="ds-add" data-ds-act="new-page" title="' + esc(t('addPage')) + '">+</span></summary>' + pages + '</details>' +
     '<details class="ds-sec"' + secAttr('artboards', true) + '><summary>' + esc(t('artboards')) + '</summary>' + arts +
       '<div class="ds-h">' + esc(t('newArtboard')) + '</div>' + kindBtns() + '</details>' +
-    '<details class="ds-sec"' + secAttr('layers', true) + '><summary>' + esc(t('layers')) + '</summary><input class="ds-in ds-layer-search" data-layer-search placeholder="'+esc(studioText('Cari layer','Search layers','搜索图层'))+'" value="'+esc(S.layerQuery)+'">' + layers + '</details>' +
     '<details class="ds-sec"' + secAttr('components', true) + '><summary>' + esc(t('components')) + '</summary>' + comps + '</details>' +
+    '<details class="ds-sec"' + secAttr('layers', true) + '><summary>' + esc(t('layers')) + '</summary><input class="ds-in ds-layer-search" data-layer-search placeholder="'+esc(studioText('Cari layer','Search layers','搜索图层'))+'" value="'+esc(S.layerQuery)+'">' + layers + '</details>' +
     '<details class="ds-sec"' + secAttr('assets', true) + '><summary>' + esc(t('assets')) +
       '<span class="ds-add" data-ds-act="import" title="' + esc(t('importAsset')) + '">+</span></summary>' + assets +
       '<div class="ds-btnrow"><button type="button" class="ds-btn" data-ds-act="import">' + esc(t('importAsset')) + '</button></div></details>';
@@ -505,7 +617,8 @@ function elHtml(el) {
   } else if (el.type === 'text' || el.text) {
     css += 'color:' + (st.color || '#111827') + ';font-size:' + num(st.fontSize, 16) + 'px;' +
       'font-family:' + (st.fontFamily || 'Inter,"Segoe UI",sans-serif') + ';' +
-      'font-weight:' + (st.fontWeight || 400) + ';line-height:1.3;';
+      'font-weight:' + (st.fontWeight || 400) + ';line-height:' + num(st.lineHeight, 1.3) + ';' +
+      (/^(?:center|right)$/.test(st.textAlign) ? 'text-align:' + st.textAlign + ';' : '');
     if (el.type !== 'text' && (st.fill || st.gradient)) {
       css += 'display:flex;align-items:center;justify-content:center;text-align:center;padding:4px 10px;';
     }
@@ -520,7 +633,7 @@ function renderCanvas() {
   var html = arts.map(function (a) {
     var els = artElements(a.id).map(elHtml).join('');
     var label = '<div class="ds-art-label" data-art-label="' + esc(a.id) + '" style="left:' + a.x + 'px;top:' + a.y +
-      'px;font-size:' + (12 * inv) + 'px">' + esc(a.name) + ' · ' + Math.round(a.w) + '×' + Math.round(a.h) +
+      'px;max-width:' + a.w + 'px;font-size:' + (12 * inv) + 'px" title="' + esc(a.name) + '"><span class="ds-art-name">' + esc(a.name) + '</span>' + (a.w * S.view.k > 230 ? '<span class="ds-art-size">' + Math.round(a.w) + '×' + Math.round(a.h) + '</span>' : '') +
       (a.owner ? ' <span class="who" style="background:' + esc(memberColor(a.owner)) + ';font-size:' + (11 * inv) + 'px">' + esc(a.owner) + '</span>' : '') + '</div>';
     return label + '<section class="ds-art" data-art="' + esc(a.id) + '" style="left:' + a.x + 'px;top:' + a.y +
       'px;width:' + a.w + 'px;height:' + a.h + 'px;background:' + esc(a.bg || '#ffffff') + '">' + els + '</section>';
@@ -605,6 +718,7 @@ function renderOverlay() {
     html += '<div class="ds-proto-link" style="left:' + x0 + 'px;top:' + y0 + 'px;width:' +
       Math.abs(tgt.x - (r.x + r.w)) + 'px;height:' + Math.abs((tgt.y + tgt.h / 2) - (r.y + r.h / 2)) + 'px"></div>';
   });
+  html += commentPins(inv) + markHtml(inv);
   S.guides.forEach(function (g) {
     if (g.axis === 'x') html += '<div class="ds-guide" style="left:' + g.at + 'px;top:' + g.from + 'px;width:' + (1.5 * inv) + 'px;height:' + (g.to - g.from) + 'px"></div>';
     else html += '<div class="ds-guide" style="left:' + g.from + 'px;top:' + g.at + 'px;height:' + (1.5 * inv) + 'px;width:' + (g.to - g.from) + 'px"></div>';
@@ -686,10 +800,12 @@ function colorField(label, prop, val) {
 function renderRight() {
   if(!S.el.right)return;
   var active=document.activeElement;if((S.fromPoll||S.refreshing)&&active&&S.el.right.contains(active)&&/INPUT|TEXTAREA|SELECT/.test(active.tagName))return;
-  var tabs=[['design',studioText('Desain','Design','设计')],['prototype',studioText('Prototipe','Prototype','原型')],['agents',studioText('Agen','Agents','Agent')],['export',studioText('Ekspor','Export','导出')]];
+  var tabs=[['design',studioText('Desain','Design','设计')],['prototype',studioText('Prototipe','Prototype','原型')],['agents',studioText('Agen','Agents','Agent')],['check',studioText('Periksa','Check','检查')],['code',studioText('Kode','Code','代码')],['export',studioText('Ekspor','Export','导出')]];
   var html='<nav class="ds-inspector-tabs">'+tabs.map(x=>'<button type="button" data-ds-act="right-tab" data-tab="'+x[0]+'" class="'+(S.rightTab===x[0]?'on':'')+'">'+esc(x[1])+'</button>').join('')+'</nav><div class="ds-inspector-content">';
   var sel=selEls(),art=artById(S.selArt);
   if(S.rightTab==='agents')html+=agentPromptHtml()+agentsHtml()+activityHtml();
+  else if(S.rightTab==='check')html+=visionHtml()+checkHtml()+commentsHtml();
+  else if(S.rightTab==='code')html+=codeHtml();
   else if(S.rightTab==='export')html+=exportHtml()+'<div class="ds-export-note">'+studioText('Ekspor proyek menyimpan dokumen editable dalam format SYNERA JSON.','Project export saves editable SYNERA JSON.','项目导出会保存可编辑的 SYNERA JSON。')+'</div>';
   else if(S.rightTab==='prototype'){
     html+='<div class="ds-panel-heading"><b>'+studioText('Prototype interaktif','Interactive prototype','交互式原型')+'</b><small>'+studioText('Hubungkan elemen ke artboard tujuan.','Link elements to a destination artboard.','将元素链接到目标画板。')+'</small></div>';
@@ -732,6 +848,8 @@ function elProps(el) {
     '<div class="ds-field"><label>' + esc(t('size')) + '</label><input class="ds-in" type="number" min="6" max="400" data-prop="style.fontSize" value="' + num(st.fontSize, 16) + '"></div>' +
     '<div class="ds-field"><label>' + esc(t('weight')) + '</label><select class="ds-in" data-prop="style.fontWeight">' +
     weights.map(function (w) { return '<option' + (String(st.fontWeight || 400) === String(w) ? ' selected' : '') + '>' + w + '</option>'; }).join('') + '</select></div>' +
+    (el.type === 'text' ? '<div class="ds-field"><label>' + esc(studioText('Rata teks', 'Text align','文本对齐')) + '</label><select class="ds-in" data-prop="style.textAlign">' +
+      [['left', studioText('Kiri', 'Left','左对齐')], ['center', studioText('Tengah', 'Center','居中')], ['right', studioText('Kanan', 'Right','右对齐')]].map(function (a) { return '<option value="' + a[0] + '"' + ((st.textAlign || 'left') === a[0] ? ' selected' : '') + '>' + esc(a[1]) + '</option>'; }).join('') + '</select></div>' : '') +
     '</div>' + colorField(t('textColor'), 'style.color', st.color || '#111827');
   h += '<div class="ds-h">' + esc(t('fill')) + '</div>' + colorField(t('fill'), 'style.fill', st.fill || '#ffffff');
   h += '<label class="ds-check"><input type="checkbox" data-prop="gradient.on"' + (grad ? ' checked' : '') + '> ' + esc(t('gradient')) + '</label>';
@@ -799,6 +917,7 @@ function artProps(a) {
     '<input type="color" data-artprop="bg" value="' + colorVal(a.bg, '#ffffff') + '">' +
     '<input class="ds-in" type="text" data-artprop="bg" value="' + esc(a.bg || '#ffffff') + '" spellcheck="false"></div></div>';
   h += '<div class="ds-empty-note">' + artElements(a.id).length + ' ' + esc(t('elements')) + '</div>';
+  h += artActionsHtml(a);
   h += '<div class="ds-btnrow"><button type="button" class="ds-btn" data-ds-act="fit-art">' + esc(t('fit')) + '</button>' +
     '<button type="button" class="ds-btn danger" data-ds-act="del-art" data-id="' + esc(a.id) + '">' + esc(t('deleteArtboard')) + '</button></div>';
   return h;
@@ -883,7 +1002,7 @@ function adoptState(raw, force) {
   var next = normalize(raw, S.ctx);
   if(next.revision<S.revision)return false; S.revision=next.revision; var changed = next.revision!==S.state.revision||next.redoCount!==S.state.redoCount||JSON.stringify(designSlice(next)) !== JSON.stringify(designSlice(S.state)) ||
     JSON.stringify(next.cursors) !== JSON.stringify(S.state.cursors) ||
-    JSON.stringify(next.activity) !== JSON.stringify(S.state.activity);
+    JSON.stringify(next.activity) !== JSON.stringify(S.state.activity) || JSON.stringify(next.comments) !== JSON.stringify(S.state.comments);
   if (!changed && !force) return false;
   var previousBoards=new Set(pageArtboards().map(a=>a.id));S.state = next;
   if (!S.pageId || !next.pages.some(function (p) { return p.id === S.pageId; })) {
@@ -892,14 +1011,14 @@ function adoptState(raw, force) {
   if (S.selArt && !artById(S.selArt)) S.selArt = null;
   Object.keys(S.sel).forEach(function (id) { if (!elById(id)) delete S.sel[id]; });
   if ((!S.fitted||S.follow&&S.job?.running&&pageArtboards().some(a=>!previousBoards.has(a.id))) && pageArtboards().length) { S.fitted = true; fitView(); }
-  renderAll();
+  renderAll();refreshAudit();
   return true;
 }
 function loadState(first) {
   var a = api();
   if (typeof a.designState !== 'function') { S.gatewayOk = false; renderAll(); return; }
   var session=S; session.polling=true; Promise.resolve(a.designState(S.ctx.room || "global")).then(function (r) { if(S!==session||!session.root.isConnected)return;
-    if (r && r.ok && r.state) { S.gatewayOk = true; S.job=r.job||null; adoptState(r.state, first); renderTop(); }
+    if (r && r.ok && r.state) { S.gatewayOk = true; S.job=r.job||null; S.unified=r.unified||null; S.vision=r.vision||null; S.sync=r.sync||null; adoptState(r.state, first); renderTop(); }
     else { S.gatewayOk = false; renderAll(); }
   }).catch(function () { if(S!==session||!session.root.isConnected)return;S.gatewayOk = false; renderAll(); }).finally(function(){session.polling=false;});
 }
@@ -911,7 +1030,7 @@ function pollTick() {
   var session=S; session.polling=true; Promise.resolve(a.designState(S.ctx.room || "global")).then(function (r) { if(S!==session||!session.root.isConnected)return;
     if (!S || !S.root.isConnected || !r || !r.ok || !r.state) return;
     S.gatewayOk = true;
-    var jobChanged=JSON.stringify(S.job)!==JSON.stringify(r.job||null);S.job=r.job||null; S.fromPoll = true;
+    var jobChanged=JSON.stringify(S.sync||null)!==JSON.stringify(r.sync||null)||JSON.stringify(S.vision||null)!==JSON.stringify(r.vision||null)||JSON.stringify(S.job)!==JSON.stringify(r.job||null)||JSON.stringify(S.unified||null)!==JSON.stringify(r.unified||null);S.job=r.job||null;S.unified=r.unified||null;S.vision=r.vision||null;S.sync=r.sync||null; S.fromPoll = true;
     if (S.drag || S.pending > 0) {
       /* jangan timpa garapan lokal yang sedang berjalan; kursor+aktivitas tetap hidup */
       var next = normalize(r.state, S.ctx);
@@ -972,14 +1091,14 @@ function doRedo() { if(S.pending||S.job?.running||!S.state.redoCount)return;appl
 /* ---------- mutasi desain ---------- */
 function ensurePage() {
   if (S.pageId && S.state.pages.some(function (p) { return p.id === S.pageId; })) return S.pageId;
-  var p = { id: uid('page'), name: (S.lang === 'zh' ? '页面 ' : S.lang === 'en' ? 'Page ' : 'Halaman ') + (S.state.pages.length + 1) };
+  var p = { id: uid('page'), name: ((S.lang==='zh'?'页面 ':S.lang === 'en' ? 'Page ' : 'Halaman ')) + (S.state.pages.length + 1) };
   S.state.pages.push(p); S.pageId = p.id;
   apply('create_page', { page: clone(p) });
   return p.id;
 }
 function createPage() {
   pushUndo();
-  var p = { id: uid('page'), name: (S.lang === 'zh' ? '页面 ' : S.lang === 'en' ? 'Page ' : 'Halaman ') + (S.state.pages.length + 1) };
+  var p = { id: uid('page'), name: ((S.lang==='zh'?'页面 ':S.lang === 'en' ? 'Page ' : 'Halaman ')) + (S.state.pages.length + 1) };
   S.state.pages.push(p); S.pageId = p.id; S.sel = {}; S.selArt = null;
   renderAll();
   apply('create_page', { page: clone(p) });
@@ -1039,7 +1158,7 @@ function createElement(type, art, rect, extra) {
   var el = Object.assign({
     id: uid('el'), artboardId: art.id, parentId: null, type: type,
     name: names[type] || type, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-    text: type === 'text' ? (S.lang === 'zh' ? '双击编辑' : S.lang === 'en' ? 'Double-click to edit' : 'Klik dua kali untuk ubah') : '',
+    text: type === 'text' ? ((S.lang==='zh'?'双击编辑':S.lang === 'en' ? 'Double-click to edit' : 'Klik dua kali untuk ubah')) : '',
     style: defaultStyle(type), layout: { mode: 'none', gap: 12, padding: 16, constraint: 'left' },
     prototype: { target: null }, componentId: null, tokenRefs: {}, owner: 'user'
   }, extra || {});
@@ -1320,7 +1439,7 @@ function onClick(ev) {
   var act = btn.getAttribute('data-ds-act');
   var id = btn.getAttribute('data-id');
   ev.stopPropagation();
-  if(act==='follow'){S.follow=!S.follow;if(S.follow)fitView();else renderStageUi(pageArtboards());return;}if(act==='panel'){togglePanel(btn.getAttribute('data-side'));return;}if(act==='right-tab'){showInspector(btn.getAttribute('data-tab'));return;}if(act==='start-design'){startDesignJob();return;}if(act==='stop-design'){stopDesignJob();return;} if(S.gatewayOk!==true&&!['go-chat','fit','zoom-in','zoom-out','page','tab-art','layer'].includes(act)){notify(t('localOnly'));return;} if (act === 'tool') { S.tool = btn.getAttribute('data-tool'); if (S.tool === 'image') S.el.file.click(); renderStageUi(pageArtboards()); }
+  if(act.startsWith('unified-')){unifiedControl(act.slice(8));return;}if(act==='follow'){S.follow=!S.follow;if(S.follow)fitView();else renderStageUi(pageArtboards());return;}if(act==='panel'){togglePanel(btn.getAttribute('data-side'));return;}if(act==='right-tab'){showInspector(btn.getAttribute('data-tab'));return;}if(act==='start-design'){startDesignJob();return;}if(act==='stop-design'){stopDesignJob();return;} if(S.gatewayOk!==true&&!['go-chat','fit','zoom-in','zoom-out','page','tab-art','layer'].includes(act)){notify(t('localOnly'));return;} if (act === 'tool') { S.tool = btn.getAttribute('data-tool'); if (S.tool === 'image') S.el.file.click(); renderStageUi(pageArtboards()); }
   else if (act === 'go-chat') { if (typeof S.ctx.goChat === 'function') S.ctx.goChat(); }
   else if (act === 'undo') doUndo();
   else if (act === 'redo') doRedo();
@@ -1362,9 +1481,11 @@ function onClick(ev) {
     if (sel.length === 1) {
       pushUndo();
       sel[0].tokenRefs = sel[0].tokenRefs || {};
-      sel[0].tokenRefs.fill = btn.getAttribute('data-name');
+      var tokenName = btn.getAttribute('data-name'), prop = sel[0].type === 'text' ? 'color' : 'fill', refs = {};
+      refs[prop] = 'colors.' + tokenName; sel[0].tokenRefs[prop] = refs[prop];
+      sel[0].style = sel[0].style || {}; sel[0].style[prop] = S.state.tokens.colors[tokenName];
       renderAll();
-      updateElements([{ el: sel[0], patch: { tokenRefs: clone(sel[0].tokenRefs) } }]);
+      updateElements([{ el: sel[0], patch: { tokenRefs: refs } }]);
     }
   }
   else if (act === 'new-token') {
@@ -1381,6 +1502,311 @@ function onClick(ev) {
   else if (act === 'resume') setPaused(btn.getAttribute('data-member'), false, false);
   else if (act === 'takeover') setPaused(btn.getAttribute('data-member'), true, true);
   else if (act === 'export') doExport(btn.getAttribute('data-format'));
+  else if (act === 'insert-block') insertBlock(btn.getAttribute('data-block'));
+  else if (act === 'copy-size') copyToSize(btn.getAttribute('data-kind'));
+  else if (act === 'share-art') shareArtboard();
+  else if (act === 'audit') { showInspector('check'); runAudit(); }
+  else if (act === 'finding') openFinding(btn);
+  else if (act === 'look-picture') lookPicture();
+  else if (act === 'vision-task') visionTask(id);
+  else if (act.indexOf('code-') === 0) codeClick(act.slice(5), btn);
+  else if (act === 'send-note') sendNote();
+  else if (act === 'comment-open') openComment(id);
+  else if (act === 'comment-resolve') apply('resolve_comment', { id: id, resolved: btn.getAttribute('data-open') !== '1' });
+  else if (act === 'comment-tool') { S.tool = 'comment'; renderStageUi(pageArtboards()); notify(studioText('Klik bagian desain yang ingin dikomentari.', 'Click the part of the design you want to comment on.','点击要评论的设计区域。')); }
+}
+/* ---------- 0.17.0: komponen siap pakai, ukuran lain, cek desain, komentar, masukan ---------- */
+var BLOCKS = [['button', 'Tombol', 'Button',"按钮"], ['button-secondary', 'Tombol kedua', 'Second button',"次要按钮"], ['input', 'Kolom isian', 'Input',"输入框"], ['search', 'Pencarian', 'Search',"搜索"],
+  ['card', 'Kartu', 'Card',"卡片"], ['stat-card', 'Kartu angka', 'Stat card',"统计卡片"], ['list', 'Daftar', 'List',"列表"], ['table', 'Tabel', 'Table',"表格"], ['form', 'Formulir', 'Form',"表单"], ['modal', 'Dialog', 'Dialog',"对话框"],
+  ['hero', 'Pembuka', 'Hero',"首屏"], ['navbar', 'Menu atas', 'Top menu',"顶部菜单"], ['sidebar', 'Menu samping', 'Side menu',"侧边菜单"], ['tabbar', 'Menu bawah', 'Tab bar',"底部标签栏"], ['footer', 'Kaki halaman', 'Footer',"页脚"]];
+function targetArt() { return artById(S.selArt) || pageArtboards()[0] || null; }
+function blockLibraryHtml() {
+  return '<div class="ds-h">' + esc(studioText('Siap pakai', 'Ready-made','现成组件')) + '</div><div class="ds-blocks">' + BLOCKS.map(function (b) {
+    return '<button type="button" class="ds-chip" data-ds-act="insert-block" data-block="' + b[0] + '">' + esc(studioText(b[1], b[2], b[3])) + '</button>';
+  }).join('') + '</div>';
+}
+function insertBlock(name) {
+  var a = targetArt(), session = S;
+  if (!a) { notify(studioText('Buat artboard dulu, lalu pilih komponennya.', 'Create an artboard first, then choose a component.','请先创建画板，再选择组件。')); return; }
+  var args = { block: name, artboardId: a.id };
+  if (['navbar', 'sidebar', 'tabbar', 'footer'].indexOf(name) < 0) {
+    /* taruh di bawah isi yang sudah ada, bukan menumpuk */
+    var low = artElements(a.id).filter(function (e) { return e.h < a.h * .8 && e.y + e.h < a.h - 60; }).reduce(function (m, e) { return Math.max(m, e.y + e.h); }, 0);
+    args.y = Math.round(Math.min(low + 24, Math.max(0, a.h - 80)));
+  }
+  pushUndo();
+  apply('create_block', args).then(function (r) {
+    if (S !== session || !r || !r.ok || !r.result || !r.result.element) return;
+    S.sel = {}; S.sel[r.result.element.id] = true; S.selArt = a.id; renderAll();
+  });
+}
+function artActionsHtml(a) {
+  var sizes = [['mobile', t('mobile')], ['tablet', t('tablet')], ['desktop', t('desktop')]];
+  return '<div class="ds-field"><label>' + esc(studioText('Salin ke ukuran lain', 'Copy to another size','复制到其他尺寸')) + '</label><div class="ds-btnrow ds-sizes">' + sizes.map(function (z) {
+    return '<button type="button" class="ds-btn" data-ds-act="copy-size" data-kind="' + z[0] + '">' + svgIcon(z[0]) + esc(z[1]) + '</button>';
+  }).join('') + '</div><small class="ds-note">' + esc(studioText('Hasil salinan adalah titik awal. Periksa dan rapikan lagi.', 'The copy is a starting point. Check it and refine it.','副本只是起点，请检查并进一步完善。')) + '</small></div>' +
+    '<div class="ds-btnrow"><button type="button" class="ds-btn" data-ds-act="audit">' + esc(studioText('Periksa desain', 'Check design','检查设计')) + '</button>' +
+    '<button type="button" class="ds-btn" data-ds-act="share-art"' + (S.sharing || !artElements(a.id).length || S.ctx.legacy ? ' disabled' : '') + '>' + esc(S.sharing ? studioText('Mengirim…', 'Sending…','发送中…') : studioText('Kirim gambar ke chat', 'Send picture to chat','发送图片到聊天')) + '</button></div>';
+}
+function copyToSize(kind) {
+  var a = artById(S.selArt), session = S;
+  if (!a) return;
+  pushUndo();
+  apply('duplicate_artboard', { id: a.id, kind: kind, name: a.name + ' – ' + t(kind) }).then(function (r) {
+    if (S !== session || !r || !r.ok || !r.result || !r.result.artboard) return;
+    S.selArt = r.result.artboard.id; S.sel = {}; renderAll(); fitView();
+    notify(studioText('Salinan dibuat: ', 'Copy created: ','已创建副本：') + r.result.artboard.name);
+  });
+}
+async function shareArtboard() {
+  var session = S, a = artById(S.selArt), gateway = api();
+  if (!a || S.sharing || typeof gateway.designShare !== 'function') return;
+  if (S.pending) { notify(studioText('Tunggu perubahan selesai disimpan.', 'Wait for the changes to be saved.','请等待更改保存完成。')); return; }
+  S.sharing = true; renderRight();
+  try {
+    var r = await gateway.designShare({ room: session.ctx.room || 'global', artboardId: a.id });
+    if (S === session) notify(r && r.ok ? studioText('Gambar terkirim ke chat ruang ini.', 'Picture sent to this room\'s chat.','图片已发送到此房间的聊天。') : studioText('Gambar belum terkirim: ', 'Picture not sent: ','图片未发送：') + ((r && r.error) || ''));
+  } catch (e) { if (S === session) notify(String(e.message || e)); }
+  finally { if (S === session) { S.sharing = false; renderRight(); } }
+}
+var FINDINGS = {
+  OUTSIDE: ['Di luar artboard', 'Outside the artboard',"位于画板外"], CUT_BY_EDGE: ['Terpotong tepi artboard', 'Cut by the artboard edge',"被画板边缘裁切"], NO_IMAGE: ['Gambar belum ada', 'Picture missing',"缺少图片"], EMPTY_TEXT: ['Teks kosong', 'Empty text',"空文本"],
+  TEXT_CUT: ['Teks terpotong, perlu tinggi sekitar {needH}px', 'Text is cut, needs about {needH}px height',"文本被裁切，需要约 {needH}px 高度"], PLACEHOLDER: ['Masih teks contoh: "{text}"', 'Still sample text: "{text}"',"仍为示例文字：“{text}”"], TINY_TEXT: ['Huruf terlalu kecil ({size}px)', 'Text is too small ({size}px)',"文字过小（{size}px）"],
+  LOW_CONTRAST: ['Warna teks kurang jelas ({ratio}:1, perlu {need}:1)', 'Text is hard to read ({ratio}:1, needs {need}:1)',"文字难以辨认（{ratio}:1，需要 {need}:1）"], SMALL_TARGET: ['Tombol terlalu kecil untuk jari ({w}×{h})', 'Too small to tap ({w}×{h})',"点击区域过小（{w}×{h}）"], TEXT_OVERLAP: ['Teks bertumpuk dengan "{other}"', 'Text overlaps "{other}"',"文本与“{other}”重叠"], LABEL_OFF_CENTRE: ['Tulisan tombol "{other}" tidak di tengah', 'The label of button "{other}" is not centred',"按钮“{other}”的文字未居中"],
+  MANY_SIZES: ['Terlalu banyak ukuran huruf ({count})', 'Too many text sizes ({count})',"字号种类过多（{count}）"], MANY_FONTS: ['Terlalu banyak jenis huruf ({count})', 'Too many fonts ({count})',"字体种类过多（{count}）"], EMPTY_BOARD: ['Artboard masih kosong', 'The artboard is empty',"画板为空"]
+};
+function findingText(f) { var d = FINDINGS[f.code]; return d ? studioText(d[0], d[1], d[2]).replace(/\{(\w+)\}/g, function (_, k) { return f[k] == null ? '' : f[k]; }) : f.code; }
+async function runAudit() {
+  var session = S, gateway = api(), id = S.selArt || null;
+  if (typeof gateway.designAudit !== 'function' || S.auditBusy) return;
+  S.auditBusy = true;
+  try {
+    var r = await gateway.designAudit({ room: session.ctx.room || 'global', artboardId: id });
+    if (S !== session) return;
+    S.audit = r && r.ok ? { report: r.report, artboardId: id } : { error: (r && r.error) || studioText('Pemeriksaan gagal.', 'The check failed.','检查失败。'), artboardId: id };
+  } catch (e) { if (S === session) S.audit = { error: String(e.message || e), artboardId: id }; }
+  finally { if (S === session) { S.auditBusy = false; if (S.rightTab === 'check') renderRight(); } }
+}
+function refreshAudit() { if (S.rightTab === 'check' && S.gatewayOk === true && !S.auditBusy && !S.pending && !(S.audit && S.audit.artboardId === (S.selArt || null) && (S.audit.error || S.audit.report.revision === S.state.revision))) runAudit(); }
+function checkHtml() {
+  setTimeout(function () { if (S) refreshAudit(); }, 0);
+  var a = artById(S.selArt), u = S.audit, rep = u && u.report;
+  var h = '<div class="ds-panel-heading"><b>' + esc(studioText('Cek desain', 'Design check','设计检查')) + '</b><small>' + esc(a ? a.name : studioText('Semua artboard', 'All artboards','所有画板')) + '</small></div>';
+  if (u && u.error) return h + '<p class="ds-error" role="alert">' + esc(u.error) + '</p>';
+  if (!rep) return h + '<div class="ds-empty-note">' + esc(studioText('Memeriksa…', 'Checking…','正在检查…')) + '</div>';
+  h += '<div class="ds-check-sum" role="status"><b class="' + (rep.errors ? 'bad' : 'ok') + '">' + rep.errors + '</b> ' + esc(studioText('masalah', 'problems','个问题')) + ' <b>' + rep.warnings + '</b> ' + esc(studioText('saran', 'suggestions','条建议')) + '</div>';
+  h += rep.findings.map(function (f) {
+    var board = artById(f.artboardId);
+    return '<button type="button" class="ds-finding ' + (f.severity === 'error' ? 'bad' : '') + '" data-ds-act="finding" data-art-id="' + esc(f.artboardId) + '" data-ids="' + esc((f.elementIds || []).join(',')) + '"><b>' + esc(f.name || (board && board.name) || '') + '</b><span>' + esc(findingText(f)) + '</span>' + (a || !f.name ? '' : '<small>' + esc(board ? board.name : '') + '</small>') + '</button>';
+  }).join('');
+  if (!rep.findings.length) h += '<div class="ds-empty-note">' + esc(studioText('Tidak ada masalah yang ditemukan.', 'No problems found.','未发现问题。')) + '</div>';
+  if (rep.hidden) h += '<div class="ds-empty-note">+' + rep.hidden + '</div>';
+  return h + '<small class="ds-note">' + esc(studioText('Pemeriksaan ini memakai aturan ukuran, teks, dan warna. Untuk kesan tampilannya, pakai penilaian gambar di atas.', 'This check uses rules for size, text and colour. For how it looks, use the picture review above.','此检查使用尺寸、文字和颜色规则。若要评估视觉效果，请使用上方图片审查功能。')) + '</small>';
+}
+function openFinding(btn) {
+  var a = artById(btn.getAttribute('data-art-id')), ids = btn.getAttribute('data-ids').split(',').filter(elById);
+  if (!a) return;
+  disengageFollow(); S.pageId = a.pageId; S.sel = {}; ids.forEach(function (id) { S.sel[id] = true; });
+  S.selArt = a.id; showMark(a.id, btn.getAttribute('data-area')); renderAll(); centerArt(a);refreshAudit();
+}
+/* ---------- 0.18.0: penilaian gambar ---------- */
+/* Bagian yang ditunjuk agent di gambar, ditandai sebentar di kanvas. */
+function showMark(artId, text) {
+  var v = String(text || '').split(',').map(Number), session = S;
+  S.mark = v.length === 4 && v.every(isFinite) ? { artboardId: artId, x: v[0], y: v[1], w: v[2], h: v[3] } : null;
+  clearTimeout(S.markTimer);
+  if (S.mark) S.markTimer = setTimeout(function () { if (S === session) { S.mark = null; renderCanvas(); } }, 8000);
+}
+function markHtml(inv) {
+  var m = S.mark, a = m && artById(m.artboardId);
+  return a && a.pageId === S.pageId && !S.proto ? '<div class="ds-mark" style="left:' + (a.x + m.x) + 'px;top:' + (a.y + m.y) + 'px;width:' + m.w + 'px;height:' + m.h + 'px;outline-width:' + 2 * inv + 'px"></div>' : '';
+}
+function visionStatus(r) {
+  if (r.status === 'verified') return '';
+  if (r.status === 'upload') return studioText('Gambar belum bisa dikirim ke ', 'The picture could not be sent to ','图片无法发送给 ') + r.by + studioText(', jadi yang diperiksa hanya datanya.', ', so only the data was checked.','，因此仅检查了数据。');
+  if (r.status === 'unseen') return r.by + studioText(' tidak bisa membuka gambar, jadi yang diperiksa hanya datanya.', ' could not open the picture, so only the data was checked.',' 无法打开图片，因此仅检查了数据。');
+  return r.by + studioText(' tidak terbukti membuka gambarnya. Penilaian gambarnya tidak dipakai.', ' did not prove that the picture was opened. The picture review is not used.',' 未能证明已打开图片，不采用其图片审查结果。');
+}
+function visionRow(r, open) {
+  var kind = { self: studioText('memeriksa hasilnya sendiri', 'checked the own result','检查了自己的结果'), review: studioText('menilai sebagai Master', 'reviewed as the Master','以主协调者身份审查'), owner: studioText('menilai atas permintaan bos', 'reviewed at your request','应你的请求进行审查'), compare: studioText('membandingkan desain dengan halamannya', 'compared the design with its page','比较了设计与对应页面') }[r.kind] || '';
+  var pics = r.boards.filter(function (b) { return b.preview; }).map(function (b) { return '<img src="' + esc(b.preview) + '" alt="' + esc(studioText('Gambar yang dinilai: ', 'Picture that was reviewed: ','已审查的图片：') + b.name) + '" loading="lazy">'; }).join('');
+  var bad = visionStatus(r), h = '<div class="ds-look"><div class="ds-look-head"><b>' + esc(r.by) + '</b> ' + esc(kind) + '<small>' + esc(studioText('Revisi ', 'Revision ','版本 ') + r.revision + ' · ' + fmtTime(r.at)) + '</small></div>';
+  if (open && pics) h += '<div class="ds-look-pics">' + pics + '</div>';
+  if (bad) h += '<p class="ds-look-bad">' + esc(bad) + '</p>';
+  else {
+    if (r.report) h += '<p>' + esc(r.report) + '</p>';
+    h += r.findings.map(function (f) {
+      var b = artById(f.artboardId);
+      return '<button type="button" class="ds-finding ' + (f.severity === 'must' ? 'bad' : '') + '"' + (b ? '' : ' disabled') + ' data-ds-act="finding" data-art-id="' + esc(f.artboardId) + '" data-ids="' + esc((f.elementIds || []).join(',')) + '" data-area="' + esc((f.area || []).join(',')) + '"><b>' + esc(f.severity === 'must' ? studioText('Perlu diperbaiki', 'Needs fixing','需要修复') : studioText('Saran', 'Suggestion','建议')) + '</b><span>' + esc(f.problem) + '</span>' + (r.boards.length > 1 ? '<small>' + esc(f.name || '') + '</small>' : '') + '</button>';
+    }).join('');
+    if (open && !r.findings.length) h += '<div class="ds-empty-note">' + esc(studioText('Tidak ada temuan.', 'No findings.','未发现问题。')) + '</div>';
+    if (open && r.findings.length && !(S.job && S.job.running)) h += '<button type="button" class="ds-btn" data-ds-act="vision-task" data-id="' + esc(r.id) + '">' + esc(studioText('Jadikan tugas perbaikan', 'Turn into a fix task','创建修复任务')) + '</button>';
+  }
+  return h + '</div>';
+}
+function lookers() { return teamList().filter(function (m) { return m.connected; }); }
+function visionHtml() {
+  var v = S.vision; if (!v || typeof api().designLook !== 'function') return '';
+  var a = targetArt(), team = lookers(), judge = v.judge, rows = v.rows.filter(function (r) { return !a || r.boards.some(function (b) { return b.artboardId === a.id; }); }).slice(-6).reverse();
+  var master = team.filter(function (m) { return /master\s+orchestrator/i.test(m.runtimeRole || m.role || ''); })[0], pick = team.some(function (m) { return (m.accountId || m.id) === S.visionMember; }) ? S.visionMember : master ? master.accountId || master.id : team[0] ? team[0].accountId || team[0].id : '';
+  var busy = S.visionBusy || !!(judge && judge.running), blocked = busy || !v.enabled || !a || !team.length || !!(S.job && S.job.running);
+  var h = '<div class="ds-panel-heading"><b>' + esc(studioText('Penilaian gambar', 'Picture review','图片审查')) + '</b><small>' + esc(a ? a.name : '') + '</small></div>';
+  if (!v.enabled) h += '<div class="ds-empty-note">' + esc(studioText('Dimatikan di Setelan > Otomatisasi.', 'Turned off in Settings > Automation.','已在设置 > 自动化中关闭。')) + '</div>';
+  else if (!team.length) h += '<div class="ds-empty-note">' + esc(studioText('Belum ada anggota yang terhubung untuk menilai gambar.', 'No connected member can review the picture yet.','暂无已连接的成员可以审查图片。')) + '</div>';
+  else h += '<div class="ds-look-ask"><select class="ds-in" data-vision-member aria-label="' + esc(studioText('Anggota yang menilai', 'Reviewing member','审查成员')) + '"' + (busy ? ' disabled' : '') + '>' + team.map(function (m) { var k = m.accountId || m.id; return '<option value="' + esc(k) + '"' + (k === pick ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><button type="button" class="ds-btn ds-primary" data-ds-act="look-picture"' + (blocked ? ' disabled' : '') + '>' + esc(busy ? studioText('Sedang dinilai…', 'Reviewing…','审查中…') : studioText('Minta penilaian', 'Ask for a review','请求审查')) + '</button></div>';
+  if (judge && judge.running) h += '<div class="ds-empty-note" role="status">' + esc(judge.member + studioText(' sedang melihat gambar artboard. Biasanya selesai dalam beberapa menit.', ' is looking at the picture of the artboard. This usually takes a few minutes.',' 正在查看画板图片，通常需要几分钟。')) + '</div>';
+  var error = S.visionError || (judge && !judge.running && judge.error && (!a || judge.artboardId === a.id) ? judge.error : '');
+  if (error) h += '<p class="ds-error" role="alert">' + esc(error) + '</p>';
+  if (!rows.length) return h + '<div class="ds-empty-note">' + esc(studioText('Belum ada penilaian. Agent mengunggah gambar artboard ini ke akunnya, melihatnya, lalu menuliskan apa yang perlu diperbaiki.', 'No review yet. The agent uploads a picture of this artboard to its account, looks at it, and writes what should be improved.','尚无审查结果。智能体会将此画板的图片上传到自己的服务账号，查看后写出改进建议。')) + '</div>';
+  if (rows[0].revision < S.state.revision) h += '<small class="ds-note">' + esc(studioText('Desain sudah berubah sejak penilaian terakhir.', 'The design has changed since the last review.','设计在上次审查后已有更改。')) + '</small>';
+  h += visionRow(rows[0], true);
+  if (rows.length > 1) h += '<details class="ds-sec"' + secAttr('older-looks', false) + '><summary>' + esc(studioText('Penilaian sebelumnya', 'Earlier reviews','此前的审查')) + ' (' + (rows.length - 1) + ')</summary>' + rows.slice(1).map(function (r) { return visionRow(r, false); }).join('') + '</details>';
+  return h;
+}
+async function lookPicture(compare) {
+  var session = S, a = targetArt(), gateway = api(), sel = S.el.right.querySelector('[data-vision-member]'), key = sel ? sel.value : '', m = lookers().filter(function (x) { return (x.accountId || x.id) === key; })[0];
+  if (!a || !m || S.visionBusy) return;
+  if (S.pending) { notify(studioText('Tunggu penyimpanan selesai.', 'Wait until saving is finished.','请等待保存完成。')); return; }
+  S.visionBusy = true; S.visionError = ''; S.selArt = a.id; renderRight();
+  try {
+    var r = await gateway.designLook({ compare: compare === true, room: session.ctx.room || 'global', artboardId: a.id, members: [{ accountId: m.accountId || m.id, dmRoom: m.dmRoom, name: m.name, role: typeof m.runtimeRole === 'string' ? m.runtimeRole : m.role, service: m.service || m.provider, model: m.model, models: m.models, reasoning: m.reasoning }] });
+    if (S !== session) return;
+    if (r && r.ok) { if (S.vision) S.vision.judge = r.judge; } else S.visionError = (r && r.error) || studioText('Penilaian belum bisa dimulai.', 'The review could not start.','无法开始审查。');
+  } catch (e) { if (S === session) S.visionError = String(e.message || e); }
+  finally { if (S === session) { S.visionBusy = false; renderRight(); } }
+}
+function visionTask(id) {
+  var r = S.vision && S.vision.rows.find(function (x) { return x.id === id; }), sel = targetArt(), list = r ? r.findings.filter(function (f) { return sel && f.artboardId === sel.id; }) : [];
+  if (!list.length) { notify(studioText('Pilih artboard yang punya temuan.', 'Select the artboard that has findings.','请选择有审查发现的画板。')); return; }
+  var owner = lookers().filter(function (m) { return m.name === sel.owner; })[0];
+  S.selArt = sel.id; S.editSelected = true; if (owner) { S.jobSelection = {}; S.jobSelection[owner.accountId || owner.id] = true; }
+  S.brief = (studioText('Perbaiki artboard "', 'Improve the artboard "','请改进画板“') + sel.name + studioText('" sesuai penilaian gambar:', '" following the picture review:','”，遵循图片审查意见：') + '\n' + list.map(function (f, i) { return (i + 1) + '. ' + f.problem + (f.area ? ' (x ' + f.area[0] + ', y ' + f.area[1] + ', ' + f.area[2] + 'x' + f.area[3] + ')' : ''); }).join('\n')).slice(0, 6000);
+  showInspector('agents');
+}
+/* ---------- 0.19.0: desain dan kode tetap sama ---------- */
+function codeLink() { var a = targetArt(); return a && S.sync ? S.sync.links.filter(function (l) { return l.artboardId === a.id; })[0] : null; }
+function codeBlocked() { return !!(S.job && S.job.running) || ['design', 'handoff', 'development'].indexOf(S.unified && S.unified.phase) >= 0; }
+function codeHtml() {
+  var K = window.SYNERA_DSCODE, a = targetArt(), link = codeLink(), c = S.code, judge = S.vision && S.vision.judge, looking = !!(judge && judge.running);
+  if (!K || typeof api().designSync !== 'function') return '';
+  codeRefresh(link);
+  var rows = link && S.vision ? S.vision.rows.filter(function (r) { return r.kind === 'compare' && r.boards.some(function (b) { return b.artboardId === a.id; }); }).slice(-1) : [];
+  var failed = judge && !judge.running && judge.compare && judge.error && a && judge.artboardId === a.id ? '<p class="ds-error" role="alert">' + esc(judge.error) + '</p>' : '';
+  return K.html({ lang: studioText('id', 'en','zh'), art: a, sync: S.sync, busy: !!c.busy, blocked: codeBlocked(), error: c.error, done: c.done, pages: c.pages, picked: c.picked, pictures: c.pictures && Object.assign({ old: c.pictures.revision !== S.state.revision || !!link && c.pictures.mark !== link.mark }, c.pictures),
+    canLook: !!(S.vision && S.vision.enabled), looking: looking || S.visionBusy, member: S.visionMember, members: lookers().map(function (m) { return { id: m.accountId || m.id, name: m.name }; }), looks: failed + rows.map(function (r) { return visionRow(r, true); }).join('') });
+}
+/* Buka tab = periksa sekali kalau ada yang berubah. Kegagalan tidak diulang sendiri. */
+function codeRefresh(link) {
+  var c = S.code, session = S, root = S.sync && S.sync.root !== false;
+  if (root && !c.pages && !c.loading) { c.loading = true; Promise.resolve(api().designSync({ room: S.ctx.room || 'global', action: 'pages' })).then(function (r) { if (S !== session) return; c.loading = false; c.pages = r && r.ok ? r.pages : []; if (S.rightTab === 'code') renderRight(); }).catch(function () { c.pages = []; }); }
+  if (link && link.stale && !(link.report && link.report.error) && !c.busy && !S.sync.busy && !S.pending && !codeBlocked() && !link.auto) setTimeout(function () { if (S === session && !c.busy && S.rightTab === 'code') codeAction('check', { quiet: true }); }, 0);
+}
+async function codeAction(action, more) {
+  var session = S, c = S.code, a = targetArt(); if (c.busy) return; more = more || {};
+  if (S.pending) { if (!more.quiet) notify(studioText('Tunggu penyimpanan selesai.', 'Wait until saving is finished.','请等待保存完成。')); return; }
+  if (!a && action !== 'import') return;
+  if (a) S.selArt = a.id;
+  c.busy = true; if (!more.quiet) { c.error = ''; c.done = ''; } renderRight();
+  try {
+    var r = await api().designSync(Object.assign({ room: S.ctx.room || 'global', artboardId: a && a.id, action: action }, more)); if (S !== session) return;
+    if (!r || !r.ok) { c.error = (r && r.error) || studioText('Belum berhasil.', 'It did not work.','操作未成功。'); return; }
+    S.sync = r.sync; var x = r.result || {};
+    if (action === 'pictures') c.pictures = Object.assign({}, x, { design: x.design.preview, page: x.page.preview });
+    if (action === 'sync') c.done = studioText(x.toCode + ' perubahan masuk ke kode, ' + x.toDesign + ' masuk ke desain.', x.toCode + ' changes went to the code, ' + x.toDesign + ' to the design.', x.toCode + ' 处更改同步到代码，' + x.toDesign + ' 处同步到设计。');
+    if (action === 'generate') c.done = studioText('Halaman dibuat: ', 'Page created: ','已创建页面：') + x.page;
+    if (action === 'connect') c.done = studioText(x.matched + ' dari ' + x.total + ' elemen dikenali.', x.matched + ' of ' + x.total + ' elements were recognised.', '已识别 ' + x.matched + '/' + x.total + ' 个元素。');
+    if (action === 'import') { c.done = studioText(x.elements + ' elemen dibuat dari halaman itu.', x.elements + ' elements were created from that page.', '已从该页面创建 ' + x.elements + ' 个元素。'); c.goto = x.artboardId; }
+    if (action === 'undo') c.done = studioText('Sinkron terakhir dibatalkan.', 'The last sync was undone.','已撤销上次同步。');
+    if (['generate', 'connect', 'import', 'unlink'].indexOf(action) >= 0) c.pages = null;
+  } catch (e) { if (S === session) c.error = String(e.message || e); }
+  finally { if (S === session) { c.busy = false; if (c.goto) codeGoto(); else renderRight(); } }
+}
+function codeGoto() { var session = S, id = S.code.goto, n = 0; (function wait() { if (S !== session) return; var a = artById(id); if (a) { S.code.goto = null; S.pageId = a.pageId; S.sel = {}; S.selArt = a.id; renderAll(); centerArt(a); } else if (n++ < 30) setTimeout(wait, 200); else S.code.goto = null; })(); }
+function codePicked(name) { var el = S.el.right.querySelector('[data-code-page="' + name + '"]'); return el ? el.value : ''; }
+function codeClick(act, btn) {
+  var a = targetArt(), link = codeLink();
+  if (act === 'show') { var el = elById(btn.getAttribute('data-id')); if (el) { S.sel = {}; S.sel[el.id] = true; S.selArt = el.artboardId; renderAll(); } return; }
+  if (act === 'sync') return codeAction('sync', { direction: btn.getAttribute('data-direction') });
+  if (act === 'choose') { var ch = {}; ch[btn.getAttribute('data-key')] = btn.getAttribute('data-side'); return codeAction('sync', { choices: ch }); }
+  if (act === 'connect') return codeAction('connect', { page: codePicked('connect') });
+  if (act === 'import') { var w = S.el.right.querySelector('[data-code-width]'); return codeAction('import', { page: codePicked('import'), width: Number(w && w.value) || 1440 }); }
+  if (act === 'look') return lookPicture(true);
+  if (act === 'task' && link) { navigator.clipboard.writeText(window.SYNERA_DSCODE.task(link, a.name, S.lang)).then(function () { notify(studioText('Tugas disalin. Tempel di chat, lalu kirim.', 'Task copied. Paste it in the chat and send it.','任务已复制，请粘贴到聊天并发送。')); if (typeof S.ctx.goChat === 'function') S.ctx.goChat(); }).catch(function (e) { notify(String(e.message || e)); }); return; }
+  if (['check', 'generate', 'undo', 'unlink', 'pictures'].indexOf(act) >= 0) return codeAction(act);
+}
+function openComments() { return S.state.comments.filter(function (c) { return artById(c.artboardId); }); }
+function commentPlace(c) { var a = artById(c.artboardId), el = c.elementId && elById(c.elementId); return el && el.artboardId === a.id ? { x: a.x + el.x + Math.min(num(c.dx), el.w), y: a.y + el.y + Math.min(num(c.dy), el.h) } : { x: a.x + num(c.x), y: a.y + num(c.y) }; }
+function commentPins(inv) {
+  if (S.proto) return '';
+  return openComments().filter(function (c) { return !c.resolved && artById(c.artboardId).pageId === S.pageId; }).map(function (c, i) {
+    var p = commentPlace(c);
+    return '<button type="button" class="ds-pin' + (S.openComment === c.id ? ' on' : '') + '" data-ds-act="comment-open" data-id="' + esc(c.id) + '" title="' + esc(c.text.slice(0, 120)) + '" aria-label="' + esc(t('tools').comment + ': ' + c.text.slice(0, 80)) + '" style="left:' + p.x + 'px;top:' + p.y + 'px;transform:scale(' + inv + ') translate(-4px,-24px)">' + (i + 1) + '</button>';
+  }).join('');
+}
+function openComment(id) {
+  var c = S.state.comments.find(function (x) { return x.id === id; }), a = c && artById(c.artboardId);
+  if (!a) return;
+  S.openComment = id; S.pageId = a.pageId; S.selArt = a.id; S.sel = {}; if (c.elementId && elById(c.elementId)) S.sel[c.elementId] = true;
+  S.rightTab = 'check'; S.panels.right = true; renderAll();
+  var row = S.el.right.querySelector('[data-comment="' + CSS.escape(id) + '"]'); if (row) row.scrollIntoView({ block: 'nearest' });
+}
+function whoName(n) { return n === 'user' ? studioText('Bos', 'You','你') : n; }
+function commentsHtml() {
+  var list = openComments(), open = list.filter(function (c) { return !c.resolved; }), pins = open.filter(function (c) { return artById(c.artboardId).pageId === S.pageId; }), closed = list.filter(function (c) { return c.resolved; }).slice(-10).reverse();
+  var row = function (c) {
+    var n = pins.indexOf(c) + 1;
+    return '<div class="ds-comment' + (c.resolved ? ' done' : '') + (S.openComment === c.id ? ' on' : '') + '" data-comment="' + esc(c.id) + '"><button type="button" class="ds-comment-text" data-ds-act="comment-open" data-id="' + esc(c.id) + '"><b>' + (n ? n + '. ' : '') + esc(whoName(c.author)) + '</b><small>' + esc(artById(c.artboardId).name) + ' · ' + esc(fmtTime(c.at)) + '</small><span>' + esc(c.text) + '</span>' + (c.resolved ? '<em>' + esc(studioText('Selesai oleh ', 'Resolved by ','解决者：') + whoName(c.resolved.by) + (c.resolved.note ? ': ' + c.resolved.note : '')) + '</em>' : '') + '</button><button type="button" class="ds-btn" data-ds-act="comment-resolve" data-id="' + esc(c.id) + '" data-open="' + (c.resolved ? 1 : 0) + '">' + esc(c.resolved ? studioText('Buka lagi', 'Reopen','重新打开') : studioText('Selesai', 'Resolve','已完成')) + '</button></div>';
+  };
+  return '<div class="ds-panel-heading ds-comments-head"><b>' + esc(studioText('Komentar', 'Comments','评论')) + '</b><button type="button" class="ds-btn" data-ds-act="comment-tool">' + svgIcon('comment') + esc(studioText('Tambah', 'Add','添加')) + '</button></div>' +
+    (open.map(row).join('') || '<div class="ds-empty-note">' + esc(studioText('Belum ada komentar terbuka. Komentar di kanvas ikut dibaca agent yang mengerjakan artboard itu.', 'No open comments. Comments on the canvas are read by the agent working on that artboard.','暂无未解决评论。画布上的评论会由负责该画板的智能体阅读。')) + '</div>') +
+    (closed.length ? '<details class="ds-sec"' + secAttr('closed-comments', false) + '><summary>' + esc(studioText('Sudah selesai', 'Resolved','已解决')) + ' (' + closed.length + ')</summary>' + closed.map(row).join('') + '</details>' : '');
+}
+function openCommentBox(p, el) {
+  var a = el ? artById(el.artboardId) : artAt(p), old = S.el.stage.querySelector('.ds-comment-box');
+  if (old) old.remove();
+  if (!a) { notify(studioText('Klik di dalam artboard.', 'Click inside an artboard.','点击画板内部。')); return; }
+  var session = S, sz = stageSize(), box = document.createElement('div');
+  box.className = 'ds-comment-box';
+  box.style.left = clamp(p.sx, 8, Math.max(8, sz.w - 268)) + 'px'; box.style.top = clamp(p.sy, 8, Math.max(8, sz.h - 150)) + 'px';
+  box.innerHTML = '<textarea class="ds-in" maxlength="1000" aria-label="' + esc(t('tools').comment) + '" placeholder="' + esc(studioText('Tulis komentar untuk tim…', 'Write a comment for the team…','给团队写评论…')) + '"></textarea><div class="ds-btnrow"><button type="button" class="ds-btn" data-x>' + esc(studioText('Batal', 'Cancel','取消')) + '</button><button type="button" class="ds-btn ds-primary" data-ok>' + esc(studioText('Simpan', 'Save','保存')) + '</button></div>';
+  S.el.stage.appendChild(box);
+  var ta = box.querySelector('textarea');
+  function close() { box.remove(); if (S === session) { S.tool = 'select'; renderStageUi(pageArtboards()); } }
+  function save() {
+    var text = ta.value.trim(); if (!text) { ta.focus(); return; }
+    close();
+    apply('add_comment', { artboardId: a.id, elementId: el ? el.id : undefined, x: Math.round(p.x - a.x), y: Math.round(p.y - a.y), text: text });
+  }
+  box.querySelector('[data-x]').onclick = close; box.querySelector('[data-ok]').onclick = save;
+  box.addEventListener('keydown', function (e2) { e2.stopPropagation(); if (e2.key === 'Escape') close(); if (e2.key === 'Enter' && (e2.ctrlKey || e2.metaKey)) save(); });
+  setTimeout(function () { ta.focus(); }, 0);
+}
+function noteHtml() {
+  if (!S.job || !S.job.running) return '';
+  return '<section class="ds-job-card ds-note-card"><div class="ds-kicker">' + esc(studioText('MASUKAN UNTUK AGENT', 'MESSAGE TO THE AGENTS','给智能体的消息')) + '</div><textarea class="ds-in" data-design-note maxlength="1500" placeholder="' + esc(studioText('Contoh: warnanya lebih cerah, judul lebih besar', 'Example: brighter colours, bigger title','例如：颜色更鲜明，标题更大')) + '">' + esc(S.note) + '</textarea><div class="ds-btnrow"><button type="button" class="ds-btn ds-primary" data-ds-act="send-note"' + (S.noteBusy ? ' disabled' : '') + '>' + esc(studioText('Kirim masukan', 'Send message','发送消息')) + '</button></div><small class="ds-note">' + esc(studioText('Dibaca agent pada giliran berikutnya. Pesan di chat grup juga sampai ke sini.', 'Read by the agents on their next turn. Messages in the group chat arrive here too.','智能体会在下一轮读取；群聊消息也会到达这里。')) + '</small></section>';
+}
+async function sendNote() {
+  var session = S, gateway = api(), text = S.note.trim();
+  if (!text || S.noteBusy || typeof gateway.designNote !== 'function') return;
+  S.noteBusy = true; renderRight();
+  try {
+    var r = await gateway.designNote({ room: session.ctx.room || 'global', text: text });
+    if (S !== session) return;
+    if (r && r.ok) { S.note = ''; if (r.job) S.job = r.job; } else notify((r && r.error) || studioText('Masukan belum terkirim.', 'Message not sent.','消息未发送。'));
+  } catch (e) { if (S === session) notify(String(e.message || e)); }
+  finally { if (S === session) { S.noteBusy = false; if (document.activeElement && S.el.right.contains(document.activeElement)) document.activeElement.blur(); renderRight(); } }
+}
+function jobExtraHtml(job) {
+  var h = '';
+  if (job.revisions) h += '<small>' + esc(studioText('Putaran revisi dari Master', 'Revision rounds from the Master','主协调者的修订轮次') + ': ' + job.revisions + '/2') + '</small>';
+  (job.notes || []).slice(-5).forEach(function (n) {
+    var wait = n.to.filter(function (x) { return n.seen.indexOf(x) < 0; });
+    h += '<div class="ds-note-row"><span>' + esc(n.text) + '</span><small>' + esc(wait.length ? (job.running ? studioText('Menunggu giliran ', 'Waiting for ','等待 ') : studioText('Belum dibaca ', 'Not read by ','尚未阅读：')) + wait.join(', ') : studioText('Sudah dibaca ', 'Read by ','已阅读：') + n.to.join(', ')) + '</small></div>';
+  });
+  (job.vision || []).slice(-3).forEach(function (v) { h += '<small>' + esc(v.status === 'verified' ? v.by + studioText(' sudah melihat gambar revisi ', ' looked at the picture of revision ',' 查看了该设计版本的图片 ') + v.revision + (v.findings ? ' · ' + v.findings + ' ' + studioText('temuan', 'findings','条发现') : '') : visionStatus(v)) + '</small>'; });
+  if (job.visionProblem) h += '<small>' + esc(studioText('Gambar desain belum bisa dibuat: ', 'The design picture could not be made: ','无法生成设计图片：') + job.visionProblem) + '</small>';
+  if (!job.running && job.check) h += '<small>' + esc(studioText('Cek desain', 'Design check','设计检查') + ': ' + job.check.errors + ' ' + studioText('masalah', 'problems','个问题') + ', ' + job.check.warnings + ' ' + studioText('saran', 'suggestions','条建议')) + '</small>';
+  return h;
 }
 function setPath(obj, path, val) {
   var parts = path.split('.'), cur = obj;
@@ -1396,6 +1822,10 @@ function onChange(ev) {
     if(typeof S.ctx.chooseRoom==='function')S.ctx.chooseRoom(key);return;
   }
   if(inp.hasAttribute?.('data-job-member')){S.jobSelection[inp.getAttribute('data-job-member')]=inp.checked;return;}
+  if(inp.hasAttribute?.('data-vision-member')){S.visionMember=inp.value;return;}
+  if(inp.hasAttribute?.('data-code-auto')){codeAction('auto',{on:inp.checked});return;}
+  if(inp.hasAttribute?.('data-code-page')){S.code.picked=Object.assign({},S.code.picked);S.code.picked[inp.getAttribute('data-code-page')]=inp.value;return;}
+  if(inp.hasAttribute?.('data-code-width')){S.code.width=inp.value;return;}
   if(inp.hasAttribute?.('data-edit-selected')){S.editSelected=inp.checked;return;}
   if(S.gatewayOk!==true)return;
   if (inp.hasAttribute && inp.hasAttribute('data-token')) {
@@ -1460,6 +1890,7 @@ function onInput(ev) {
   if(inp.hasAttribute?.('data-layer-search')){
     S.layerQuery=inp.value;S.el.left.querySelectorAll('[data-ds-act="layer"]').forEach(b=>{b.hidden=!!S.layerQuery&&!b.textContent.toLowerCase().includes(S.layerQuery.toLowerCase());});return;
   }
+  if(inp.hasAttribute?.('data-design-note')){S.note=inp.value;return;}
   if(S.gatewayOk!==true)return;
   if (!inp.hasAttribute) return;
   /* warna & opasitas: pratinjau hidup tanpa menggambar ulang panel kanan */
@@ -1545,7 +1976,7 @@ function artAt(p) {
 }
 
 function onPointerDown(ev) {
-  if (S.gatewayOk!==true || ev.target.closest('.ds-tools,.ds-zoom,.ds-minimap,.ds-empty-card,.ds-banner,.ds-stage-status')) return;
+  if (S.gatewayOk!==true || ev.target.closest('.ds-tools,.ds-zoom,.ds-minimap,.ds-empty-card,.ds-banner,.ds-stage-status,.ds-pin,.ds-comment-box')) return;
   disengageFollow();S.root.focus();
   var p = toWorld(ev);
   var handle = ev.target.closest('[data-handle]');
@@ -1565,6 +1996,7 @@ function onPointerDown(ev) {
     return;
   }
   if (S.tool === 'zoom') { zoomBy(ev.altKey ? 1 / 1.4 : 1.4, p.sx, p.sy); return; }
+  if (S.tool === 'comment') { ev.preventDefault(); openCommentBox(p, elNode && elById(elNode.getAttribute('data-el'))); return; }
   if (S.tool === 'image') {
     var ia = artAt(p);
     S.importAt = ia ? { art: ia, rect: { x: snap8(p.x - ia.x - 160), y: snap8(p.y - ia.y - 120), w: 320, h: 240 } } : null;
@@ -1887,7 +2319,7 @@ function onKey(ev) { if(S.gatewayOk!==true)return;
     updateElements(movers.map(function (el) { return { el: el, patch: { x: el.x, y: el.y } }; }));
   }
   else if (!mod) {
-    var map = { v: 'select', h: 'hand', f: 'frame', r: 'rect', o: 'ellipse', l: 'line', t: 'text', i: 'image', z: 'zoom' };
+    var map = { v: 'select', h: 'hand', f: 'frame', r: 'rect', o: 'ellipse', l: 'line', t: 'text', i: 'image', z: 'zoom', c: 'comment' };
     if (map[k]) { S.tool = map[k]; if (S.tool === 'image') S.el.file.click(); renderStageUi(pageArtboards()); }
   }
 }

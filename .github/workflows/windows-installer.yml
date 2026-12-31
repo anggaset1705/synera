@@ -38,4 +38,20 @@ jobs:
           $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis -Filter "SYNERA_$($version)_x64-setup.exe")
           if ($files.Count -ne 1) { throw "Expected one matching installer" }
           $file = $files[0].FullName
-          gh release create "${{ github.ref_name }}" "$file" --title "SYNERA ${{ github.ref_name }}" --generate-notes --verify-tag
+          $assetName = $files[0].Name
+          $tag = $env:GITHUB_REF_NAME
+          # Idempotent publish: a release that already exists for this tag
+          # (for example one the owner created manually with his own
+          # installer) is reused as-is, never recreated or overwritten.
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "SYNERA $tag" --generate-notes --verify-tag
+            if ($LASTEXITCODE -ne 0) { throw "Release create failed" }
+          }
+          $assets = @(gh release view $tag --json assets --jq '.assets[].name')
+          if ($assets -contains $assetName) {
+            Write-Output "Asset $assetName already exists on $tag; leaving it untouched."
+          } else {
+            gh release upload $tag "$file"
+            if ($LASTEXITCODE -ne 0) { throw "Release upload failed" }
+          }

@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
-const {prepareSession,prepareFreshMuse,canRefresh}=require('./session-wake'),{SendJournal}=require('./send-journal'),{MemberQueue}=require('./member-queue'),{createAdapter}=require('./adapters');
+const {prepareSession,prepareFreshMuse,requireMuseConnection,canRefresh}=require('./session-wake'),{SendJournal}=require('./send-journal'),{MemberQueue}=require('./member-queue'),{createAdapter}=require('./adapters');
 const err=code=>Object.assign(Error(code),{code});
 const route='https://muse.ai/thread/verified-session';
 const state=(o={})=>({pageKey:route,composer:true,composerText:'',userCount:1,userText:'Halo',count:1,text:'old',generating:false,providerActivity:{state:'idle'},images:[],media:[],...o});
@@ -27,6 +27,21 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
  await prepareFreshMuse(freshSession,fakeSide,{...blankMuse,composerText:'manual'});
  assert.equal(opened,1);
  await assert.rejects(prepareFreshMuse(freshSession,{openNewChat:async()=>{},waitForReady:async()=>state()},blankMuse),e=>e.code==='CONTEXT_MISMATCH');
+ // Connection gate: verified idle passes without reload; a flapping status must
+ // settle; a dead page is reloaded once; still dead fails before any send.
+ {
+ const blankAt=(activity,o={})=>({...blankMuse,providerActivity:{state:activity},...o});
+ const gate=async(seq,{strict=true,o={},after=null}={})=>{let i=0,opens=0;const m=make({roomContext:freshContext,...o});const adapter={openNewChat:async()=>{opens++;if(after)seq=after,i=0;},waitForReady:async()=>seq[Math.min(i,seq.length-1)],readReply:async()=>seq[Math.min(++i,seq.length-1)]};
+  const out=await requireMuseConnection(m.session,adapter,seq[0],{strict,wait:async()=>{},polls:6}).then(state=>({state}),e=>({code:e.code}));return {...out,nav:m.calls.navigate,opens};};
+ let g=await gate([blankAt('idle')]);assert.equal(g.state.providerActivity.state,'idle');assert.deepEqual(g.nav,[]);
+ g=await gate([blankAt('unknown'),blankAt('idle'),blankAt('unknown'),blankAt('idle'),blankAt('idle')]);assert(g.state);assert.deepEqual(g.nav,[]);
+ g=await gate([blankAt('unknown')],{after:[blankAt('idle')]});assert(g.state);assert.deepEqual(g.nav,['https://muse.ai/thread/new']);assert.equal(g.opens,1);
+ g=await gate([blankAt('dormant')]);assert.equal(g.code,'PROVIDER_DORMANT');assert.equal(g.nav.length,1);
+ g=await gate([blankAt('unknown')],{strict:false});assert(g.state);assert.equal(g.nav.length,1);
+ g=await gate([blankAt('unknown'),blankAt('unknown',{composerText:'manual'})]);assert.equal(g.state.composerText,'manual');assert.equal(g.nav.length,0,'draft is never reloaded away');
+ g=await gate([blankAt('unknown')],{after:[blankAt('idle',{userCount:1})]});assert.equal(g.code,'CONTEXT_MISMATCH');
+ for(const o of [{recoveryHidden:()=>false},{transportState:{uncertain:{}}},{transportState:{draftPending:true}},{roomContext:context()},{roomContext:{...freshContext,service:'gemini'}}]){g=await gate([blankAt('unknown')],{o});assert(g.state);assert.equal(g.nav.length,0);}
+ }
  // Durable receipt survives a new process object. A different member or room
  // is unaffected and an owner-confirmed archive preserves the marker.
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'synera-receipts-'));try{

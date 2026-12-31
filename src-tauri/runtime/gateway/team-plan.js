@@ -7,7 +7,7 @@ const cap=(s,n)=>String(s||'').trim().slice(0,n);
 function planPrompt(job,nonce){
  const workers=job.workers.map(w=>{const m=job.members.find(x=>x.name===w.name);return {member:w.name,role:m?.role||'Developer'};});
  return ['SYNERA TEAM COMMANDER. Plan only; do NOT modify files or run commands.',
-  'Owner task: '+job.task,'Workspace: '+job.root,'Allowed mode: '+job.mode,
+  'Owner task: '+job.task,'Workspace: selected local project (use project-relative names, no absolute paths)','Allowed mode: '+job.mode,
   'Workers (assign each exactly once): '+JSON.stringify(workers),
   'Divide the original task into separate concrete role-specific assignments that run IN PARALLEL: each worker owns distinct files/areas so they never collide, and only a part that truly needs another member result waits for it. Implementers by role work at the same time (for example frontend and backend together), then the integrator/DevOps role merges and tests on localhost when a preview is approved, then QA roles check functionally and visually and return concrete defects to the owning worker by @name. Address each handover only to the named next member; everyone else stays standby and does not reply. For simple work, assign one implementer and other workers meaningful read-only inspection/integration checks. Do not invent extra requirements or expand the selected folder. Reviewer '+job.reviewer+' independently reviews the merged result after all parts finish.',
   'Return only one JSON object: {"nonce":"'+nonce+'","assignments":[{"member":"EXACT NAME","task":"specific role task naming the distinct files this member owns","acceptance":"concrete evidence","dependsOn":[],"mode":"'+(job.mode==='read-only'?'read-only':job.mode+' or read-only')+'"}]}. dependsOn lists exact member names whose finished result this part truly needs; leave it empty for independent parallel work. Use read-only for inspection, otherwise the original allowed mode. No tools, code, or prose outside JSON.'].join('\n');
@@ -30,9 +30,19 @@ function fallbackPlan(job){
   return {name:w.name,mode:job.mode,dependsOn:[],task:'Kerja barengan dengan anggota lain (paralel, bukan giliran). Ambil bagian yang sesuai peran '+role+' dari tugas pemilik. Baca struktur dan laporan anggota sebelumnya; kerjakan file/bagian milikmu sendiri agar tidak tabrakan dengan rekan yang bekerja bersamaan; jangan mengulangi atau menimpa hasil rekan. Jika tidak ada perubahan yang relevan untuk peranmu, lakukan pemeriksaan nyata dan laporkan tanpa mengubah file.',acceptance:'Bukti alat lokal dan laporan bagian '+role+' yang relevan dengan tujuan pemilik.'};
  });
 }
-async function makePlan(job,send){
- const nonce=randomUUID(),leader=job.members.find(m=>m.name===(job.orchestrator||job.reviewer));
- try{const reply=await send(leader,planPrompt(job,nonce),[]);if(!reply?.ok)throw Error('Planner tidak merespons.');return {source:'commander',assignments:parsePlan(reply.text,job,nonce)};}
- catch(e){if(job.orchestrator)throw Error('Rencana Master Orchestrator belum terverifikasi: '+String(e.message||e));return {source:'role-fallback',assignments:fallbackPlan(job)};}
+async function makePlan(job,send,shouldStop=()=>false){
+ const leader=job.members.find(m=>m.name===(job.orchestrator||job.reviewer));let problem=null;
+ try{
+  for(let attempt=0;attempt<3;attempt++){
+   if(shouldStop())throw Error('Planning paused by owner');
+   const nonce=randomUUID();
+   const correction=attempt?'\nFORMAT CORRECTION '+attempt+'/2. Previous verified response was rejected: '+String(problem?.message||problem).slice(0,240)+'. No assignment was applied. Return a NEW valid JSON object with the CURRENT nonce, exact roster, short plain-text task and acceptance, allowed mode, and exact dependencies. Use project-relative names, not absolute paths or backslashes. No tools or markdown.':'';
+   const reply=await send(leader,planPrompt(job,nonce)+correction,[]);
+   if(shouldStop())throw Error('Planning paused by owner');
+   if(!reply?.ok)throw Error(reply?.error||reply?.code||'Planner tidak merespons.');
+   try{return {source:'commander',assignments:parsePlan(reply.text,job,nonce)};}catch(e){problem=e;}
+  }
+  throw problem||Error('Invalid plan');
+ }catch(e){if(job.orchestrator||shouldStop())throw Error('Rencana Master Orchestrator belum terverifikasi: '+String(e.message||e));return {source:'role-fallback',assignments:fallbackPlan(job)};}
 }
 module.exports={planPrompt,parsePlan,fallbackPlan,makePlan};

@@ -37,7 +37,13 @@ let folders=null;
 function getFolders(){return folders||(folders=new RoomFolders(path.join(app.getPath('userData'),'data','workspace-rooms.json')));}
 function rootFor(room){return getFolders().get(roomName(room));}
 function mustRoot(room){const root=rootFor(room);if(!root)throw Error('Pilih folder proyek ruang ini dahulu.');const real=fs.realpathSync(root);if(path.relative(root,real)!=='')throw Error('Folder proyek berubah; pilih ulang.');return real;}
-function mutationGuard(room){if(getWork(room).running||starting.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Jeda pekerjaan ruang ini terlebih dahulu.');}
+function assertTakeoverRoot(room,root){
+ if(!root)return;const key=roomKey(room);
+ const within=(a,b)=>{const r=path.relative(a,b);return r===''||(!r.startsWith('..'+path.sep)&&r!=='..'&&!path.isAbsolute(r));};
+ for(const [k,w] of works){const j=w.job;if(k!==key&&j?.root&&!['completed','cancelled'].includes(j.status)&&(j.takeover||j.takeoverRequested)&&(within(j.root,root)||within(root,j.root)))throw Error('Project root is reserved by another room owner takeover.');}
+}
+function ownerCheckpoint(room){const j=getWork(room).job;return j&&!['completed','cancelled'].includes(j.status)&&(j.takeover||j.takeoverRequested)?j:null;}
+function mutationGuard(room,ownerEdit=false){assertTakeoverRoot(room,rootFor(room));const j=ownerCheckpoint(room);if(j&&(!ownerEdit||j.takeover?.status!=='owner'))throw Error('Owner takeover checkpoint is reserved; use its editor or return controls.');if(getUnified().busy(room)||designJobs.status(room)?.running)throw Error('Pause the design/unified task first.');if(getWork(room).running||starting.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Jeda pekerjaan ruang ini terlebih dahulu.');}
 
 
 function createWindow() {
@@ -120,10 +126,10 @@ function redact(text) {
 // IPC: pilih folder proyek lewat dialog bawaan OS.
 ipcMain.handle('kantor:pick-folder', async (e,room='global') => {
  if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
- try{room=roomName(room);await hydrateRooms();if(busyJob(getWork(room).status())||terminals.has(roomKey(room))||starting.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Selesaikan atau batalkan tugas/proses ruang ini sebelum mengganti folder.');
+ try{room=roomName(room);await hydrateRooms();if(getUnified().pending(room)||busyJob(getWork(room).status())||terminals.has(roomKey(room))||starting.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Selesaikan atau batalkan tugas/proses ruang ini sebelum mengganti folder.');
  const result=await dialog.showOpenDialog(mainWindow,{title:'Folder proyek — '+(room==='global'?'Grup Kantor':room),properties:['openDirectory']});
  if(result.canceled||!result.filePaths.length)return {ok:true,root:null};
- if(busyJob(getWork(room).status())||terminals.has(roomKey(room))||starting.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Ruang sedang bekerja.');
+ if(getUnified().pending(room)||busyJob(getWork(room).status())||terminals.has(roomKey(room))||starting.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Ruang sedang bekerja.');
  return {ok:true,root:await getFolders().assign(room,result.filePaths[0])};
  }catch(err){return {ok:false,error:String(err.message||err)};}
 });
@@ -150,20 +156,37 @@ ipcMain.handle('kantor:read-file', async (e, filePath,room='global') => {
     filePath=await getFolders().resolve(room,filePath);
     const stat = await fs.promises.stat(filePath);
     if (stat.size > 512 * 1024) return { ok: false, error: 'File terlalu besar untuk editor ringan' };
-    const content = await fs.promises.readFile(filePath, 'utf8');
-    return { ok: true, content };
+    const bytes=await fs.promises.readFile(filePath);const content=bytes.toString('utf8');
+    return { ok: true, content,hash:require('./gateway/workspace').hash(bytes) };
   } catch (err) {
     return { ok: false, error: String(err.message || err) };
   }
 });
 
 // IPC: simpan file dari editor.
-ipcMain.handle('kantor:write-file', async (e, filePath, content,room='global') => {
+ipcMain.handle('kantor:write-file', async (e, filePath, content,room='global',expectedHash=null) => {
   if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
   try {
-    mutationGuard(room);filePath=await getFolders().resolve(room,filePath);mutationGuard(room);
-    await fs.promises.writeFile(filePath, String(content), 'utf8');
-    return { ok: true };
+    room=roomName(room);mutationGuard(room,true);filePath=await getFolders().resolve(room,filePath);mutationGuard(room,true);
+    const engine=getWork(room),j=ownerCheckpoint(room),key=roomKey(room);
+    if(j){
+     if(!engine.authorizeTakeover({job:j,stage:'edit'}))throw Error('Owner edit authorization unavailable.');
+     const T=require('./gateway/human-takeover'),root=mustRoot(room),rel=path.relative(root,filePath).replace(/\\/g,'/');
+     const before=T.beforeFile(j,getDesign(room).state(),rel,expectedHash,content);
+     manualOps.add(key);
+     try{
+      const {WorkspaceTools,hash}=require('./gateway/workspace'),tools=new WorkspaceTools(root);
+      const result=await tools.execute({op:'write',path:rel,expectedHash,content},false);
+      const after=hash(Buffer.from(content,'utf8'));if(!result?.ok)throw Error('Owner file write failed');
+      T.recordFile(j,rel,before.hash,after);engine.save();return {ok:true,hash:after};
+     }finally{manualOps.delete(key);}
+    }
+    manualOps.add(key);
+    try{
+     if(expectedHash!==null&&require('./gateway/workspace').hash(await fs.promises.readFile(filePath))!==expectedHash)throw Error('File changed since opening; reload the editor.');
+     await fs.promises.writeFile(filePath, String(content), 'utf8');
+     return {ok:true,hash:require('./gateway/workspace').hash(Buffer.from(String(content),'utf8'))};
+    }finally{manualOps.delete(key);}
   } catch (err) {
     return { ok: false, error: String(err.message || err) };
   }
@@ -344,8 +367,8 @@ const chatStopWaves=new Map();
 function trackChatWave(room){const wave={requested:false};let set=chatStopWaves.get(room);if(!set){set=new Set();chatStopWaves.set(room,set)}set.add(wave);return wave;}
 function releaseChatWave(room,wave){const set=chatStopWaves.get(room);if(!set)return;set.delete(wave);if(!set.size)chatStopWaves.delete(room);}
 function turnCancel(wave){return wave?{get requested(){return wave.requested},attempted:false,clicked:false}:null;}
-ipcMain.handle('chat:stop',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const key=roomName(p?.room),waves=chatStopWaves.get(key);if(!waves?.size)return {ok:false,error:'Tidak ada pengiriman chat yang dapat dihentikan. Pekerjaan proyek menggunakan Jeda/Batalkan.'};for(const w of waves)w.requested=true;return {ok:true,requested:true,count:waves.size};}catch(err){return {ok:false,error:String(err.message||err)}}});
-const {prepareSession,prepareFreshMuse}=require('./gateway/session-wake');const {SendJournal}=require('./gateway/send-journal');let sendJournal=null;
+ipcMain.handle('chat:stop',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const key=roomName(p?.room),waves=chatStopWaves.get(key);if(!waves?.size){if(getUnified().busy(key)){getUnified().stop(key);return {ok:true,requested:true,count:1};}return {ok:false,error:'Tidak ada pengiriman chat yang dapat dihentikan. Pekerjaan proyek menggunakan Jeda/Batalkan.'};}for(const w of waves)w.requested=true;return {ok:true,requested:true,count:waves.size};}catch(err){return {ok:false,error:String(err.message||err)}}});
+const {prepareSession,prepareFreshMuse,requireMuseConnection}=require('./gateway/session-wake');const {SendJournal}=require('./gateway/send-journal');let sendJournal=null;
 function getSendJournal(){return sendJournal||(sendJournal=new SendJournal(path.join(app.getPath('userData'),'data','send-receipts')));}
 const activeProviderScopes=new Map();const {ProviderTurn}=require('./gateway/provider-turn');
 const loginTimers = new Map();
@@ -370,7 +393,7 @@ function getNativeDms(){
     onTask:startNativeProject,
     onClaim:claimNativeThread,
     onContext:state=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('dm:context-status',state);},
-    onAnswer:(rec,text)=>publish(rec.room,{id:randomUUID(),name:'SYNERA Sistem',ok:true,text})
+    onAnswer:(rec,text)=>publish(rec.room,{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'answer',text})
   });
   nativeDmTimer=setInterval(()=>nativeDms.tick().catch(()=>{}),5000);nativeDmTimer.unref?.();
   nativeDmPoll=setInterval(()=>nativeDms.pollActive(),500);nativeDmPoll.unref?.();
@@ -431,6 +454,12 @@ function claimNativeThread(rec,before,permission={}){
 async function startNativeProject(rec,intent,expectedRoot){
  const room=roomName(rec.room),m=memberMeta.get(rec.id);
  if(!m||isGroupRoom(room)||memberRoomOf(m)!==room||m.connected!==true)throw Error('DM akun tidak terverifikasi.');
+ if(intent.kind==='unified'){
+  const root=mustRoot(room);if(path.relative(root,expectedRoot)!=='')throw Error('Folder proyek berubah.');
+  const members=scopeRoster({members:[m]},room);
+  const r=getUnified().start({room,kind:intent.unifiedKind,task:intent.task,designMembers:members,developmentMembers:members,root:intent.unifiedKind==='integrated'?root:null,source:'native-dm'});
+  return {message:'Unified task '+r.run.id+'. Follow it in Design Studio; no second task was started.'};
+ }
  return startRoomProject(room,intent,expectedRoot,[m],true);
 }
 function assertMemberPermissions(root,members){
@@ -441,7 +470,7 @@ function assertMemberPermissions(root,members){
  }
 }
 async function startRoomProject(room,intent,expectedRoot,members,solo,reviewerId=null,directed=false){
- const root=mustRoot(room);assertMemberPermissions(root,members);if(path.relative(root,expectedRoot)!=='')throw Error('Folder proyek telah berubah.');
+ if(getUnified().pending(room))throw Error('Unified task is active or blocked; use its controls first.');const root=mustRoot(room);assertTakeoverRoot(room,root);assertMemberPermissions(root,members);if(path.relative(root,expectedRoot)!=='')throw Error('Folder proyek telah berubah.');
  if(!isGroupRoom(room)&&!solo)throw Error('Jenis ruang tidak cocok.');
  const key=roomKey(room),engine=getWork(room);
  if(starting.has(key)||terminals.has(key)||manualOps.has(key)||engine.running)throw Error('Ruang masih bekerja. Tunggu pekerjaan aktif selesai.');
@@ -536,7 +565,11 @@ ipcMain.handle('member:open-hp', async(e,member)=>{
         finally{checking=false;}
       },3000);loginTimers.set(id,timer);
     }
-    return {ok:true,loggedIn,loginUnknown,model:det.selected,models:det.options};
+    // Owner explicitly opened this account. Sample status only; do not
+    // navigate, send, reset or infer anything about unresolved old turns.
+    const health=login?undefined:await require('./gateway/session-health').inspectHealth(adapter,session,meta.service);
+    if(health)global.__kantorLog?.('provider-open-health '+JSON.stringify({member:meta.name,service:meta.service,loggedIn,loginUnknown,health}));
+    return {ok:true,loggedIn,loginUnknown,model:det.selected,models:det.options,health};
   }catch(err){return {ok:false,error:String(err.message||err)};}
 });
 ipcMain.handle('member:sleep',async(_event,member)=>{
@@ -560,7 +593,7 @@ async function sendQueued(target,text,thread,fromSupervisor=false,fileIds=[],wor
   try{
     return await sendQueue.enqueue(id,async()=>{
       if(!workspace)typing(thread,target.name,'ready',jobId);
-      const reply=opts.cancel?.requested?{id:jobId,jobId,name:target.name,ok:false,code:'STOPPED',error:'Pesan dibatalkan sebelum dikirim.'}:await sendOne(target,text,thread,fromSupervisor,fileIds,workspace,jobId,opts);
+      const reply=(opts.cancel?.requested||opts.authorize&&!opts.authorize('queued'))?{id:jobId,jobId,name:target.name,ok:false,code:'STOPPED',error:'Pesan dibatalkan sebelum dikirim.'}:await sendOne(target,text,thread,fromSupervisor,fileIds,workspace,jobId,opts);
       if(!workspace)publish(thread,reply);
       return reply;
     },()=>{if(!workspace)typing(thread,target.name,'queued',jobId);});
@@ -625,25 +658,29 @@ async function sendOne(target, text, thread, fromSupervisor=false, fileIds=[], w
     }
     if(opts.cancel?.requested)throw Object.assign(Error('Pengiriman dibatalkan sebelum dikirim.'),{code:'STOPPED'});
     ready=await prepareFreshMuse(session,adapter,ready);
+    ready=await requireMuseConnection(session,adapter,ready,{strict:!!workspace,log:global.__kantorLog});
     ready=group?await groupContext.prepareGroupContext(session,adapter,ready,{dm,log:global.__kantorLog,allowAutomationDraft:!!workspace}):await ensureContext(session,adapter,ready,{recoverMapped:true});
     if(getAutomationPrefs().enabled('rotate')&&!opts.cancel?.requested&&safeSettings&&!ready.generating&&!opts.fixedModel&&await adapter.isContextNearFull(session))await adapter.rotateChat(session,'Kamu '+target.name+', peran '+(target.role||'')+'.');
     if(group){const latest=await adapter.readReply(session);groupContext.assertGroupBaseline(session,latest,dm,{allowAutomationDraft:!!workspace});}
     const files=getAttachments().resolve(fileIds);
-    let lateReply=null;
+    let lateReply=null;const automationMarker=workspace&&meta.service==='muse'?jobId:null;
+    
+    const makeTurn=(before,prompt)=>new ProviderTurn(session.roomContext,before,prompt,{protectedUrl:group?dm:()=>null,automationMarker,onAccept:proof=>getSendJournal().confirmRoute(receiptKey,jobId,proof)});
     try{
       // Tahap 4 chat bersih: pesan terkirim apa adanya. Info proyek/grup
       // adalah data internal (menu Proyek/Aktivitas + penghubung), tidak
       // ditempel ke pesan anggota.
-      const message=String(text).trim();if(!workspace){activityStage='sending';activityLabel='Menunggu konfirmasi pengiriman provider…';typing(thread,meta.name,activityStage,jobId,activityLabel);}
-      const verifyConfirmed=(cur,before,prompt)=>{if(!turn)turn=new ProviderTurn(session.roomContext,before,prompt,{protectedUrl:group?dm:()=>null});return turn.accept(cur);};
-      sent=await adapter.sendMessage(session,message,{cancel:opts.cancel,verifyConfirmed,beforeClick:()=>getSendJournal().begin(receiptKey,jobId),afterNoClick:()=>getSendJournal().complete(receiptKey,jobId),attachments:files,readyTimeoutMs:workspace?90000:60000,sendButtonTimeoutMs:30000,confirmTimeoutMs:90000,automation:!!workspace,...(group?{verifyBeforeFill:before=>groupContext.assertGroupBaseline(session,before,dm,{allowAutomationDraft:!!workspace})}:{})});
+      const message=String(text).trim()+(automationMarker?'\n\nSYNERA TURN ID: '+automationMarker:'');if(!workspace){activityStage='sending';activityLabel='Menunggu konfirmasi pengiriman provider…';typing(thread,meta.name,activityStage,jobId,activityLabel);}
+      
+      const verifyConfirmed=(cur,before,prompt)=>{if(!turn)turn=makeTurn(before,prompt);return turn.accept(cur);};
+      if(opts.authorize&&!opts.authorize('sending'))throw Object.assign(Error('Replacement authorization changed before send.'),{code:'STOPPED'});sent=await adapter.sendMessage(session,message,{cancel:opts.cancel,verifyConfirmed,beforeClick:({before,prompt})=>{if(opts.authorize&&!opts.authorize('sending'))throw Object.assign(Error('Replacement authorization changed before click.'),{code:'STOPPED'});getSendJournal().begin(receiptKey,jobId,{service:meta.service,before,prompt});},afterNoClick:()=>getSendJournal().complete(receiptKey,jobId),attachments:files,readyTimeoutMs:workspace?90000:60000,sendButtonTimeoutMs:30000,confirmTimeoutMs:90000,automation:!!workspace,...(group?{verifyBeforeFill:before=>groupContext.assertGroupBaseline(session,before,dm,{allowAutomationDraft:!!workspace})}:{})});
       confirmed=true;activityStage=null;activityLabel=null;turn.bind(jobId);
     }catch(e){
       if(e.code!=='SEND_UNCONFIRMED'||!e.before)throw e;
       // The send may have succeeded slowly. Observe the same turn only; never
       // send it a second time. Media creation can take much longer.
       if(!workspace){activityStage='sending';activityLabel='Pengiriman belum terkonfirmasi; sedang memeriksa provider…';typing(thread,meta.name,activityStage,jobId,activityLabel);}
-      turn=turn||new ProviderTurn(session.roomContext,e.before,e.prompt,{protectedUrl:group?dm:()=>null});
+      turn=turn||makeTurn(e.before,e.prompt);
       const recovered=await adapter.waitForReply(session,{baseline:e.before,prompt:e.prompt,media:isMedia,timeoutMs:isMedia?5*60*1000:90000,cancel:opts.cancel,verifyReply:cur=>turn.verify(cur)});
       if(recovered.stopped&&turn.route){turn.bind(jobId);getSendJournal().complete(receiptKey,jobId);if(session.transportState)session.transportState.uncertain=null;throw Object.assign(Error('Respons dihentikan di layanan.'),{code:'STOPPED'});}
        if(!recovered.ok)throw e;
@@ -665,7 +702,11 @@ async function sendOne(target, text, thread, fromSupervisor=false, fileIds=[], w
  chatEvents.add('chat:partial',{thread,name:meta.name,jobId,text:String(partial).slice(0,180000)});
 }:undefined;
 const onActivity=!workspace?state=>{if(state.state==='reconnecting'){activityStage='reconnecting';activityLabel='Memulihkan koneksi…';}else if(['active','waiting','unknown'].includes(state.state)){activityStage='provider-work';const raw=String(state.label||'');activityLabel=state.state==='unknown'?'Status pekerjaan provider belum terverifikasi…':raw.trim()?raw.replace(/[\u0000-\u001f]/g,' ').slice(0,160):state.state==='waiting'?'Menunggu proses provider…':'Sedang bekerja…';}else{activityStage=state.state==='media'?'media':state.state==='typing'?'generating':'verifying';activityLabel=activityStage==='verifying'?'Memverifikasi balasan…':null;}typing(thread,meta.name,activityStage,jobId,activityLabel);}:undefined;
-const reply=lateReply||await adapter.waitForReply(session,{baseline:sent.before,prompt:sent.prompt,media:isMedia,timeoutMs:opts.replyTimeoutMs||(isMedia?20:3)*60*1000,onPartial,onActivity,cancel:opts.cancel,verifyReply:cur=>turn.verify(cur)});
+let reply=lateReply||await adapter.waitForReply(session,{baseline:sent.before,prompt:sent.prompt,media:isMedia,timeoutMs:opts.replyTimeoutMs||(isMedia?20:3)*60*1000,onPartial,onActivity,cancel:opts.cancel,verifyReply:cur=>turn.verify(cur)});
+    if(!reply.ok&&reply.timeout&&workspace&&!isMedia&&!opts.authorize&&opts.recoveryAllowed?.()&&getAutomationPrefs().enabled('recovery')){
+      const observed=await require('./gateway/confirmed-recovery').observeConfirmedReply({session,adapter,journal:getSendJournal(),key:receiptKey,jobId,turn,sent,enabled:()=>opts.recoveryAllowed?.()===true&&getAutomationPrefs().enabled('recovery'),cancel:opts.cancel,onActivity});
+      if(observed?.ok){reply=observed;global.__kantorLog('chat '+meta.service+' same_turn_observation=ok');}
+    }
     if(!reply.ok) {
       if(!workspace)sup.clear(watchKey);
       if(reply.stopped){getSendJournal().complete(receiptKey,jobId);if(session.transportState)session.transportState.uncertain=null;}
@@ -727,6 +768,9 @@ async function relay(frontier,roster,thread,allReplies,seenEdges=new Set(),wave=
 ipcMain.handle('chat:send',async(_event,payload)=>{
   if(!mainSender(_event))return {ok:false,error:'Pemanggil tidak diizinkan.',targets:[],replies:[]};
   const {text,thread='global',members=[],fileIds=[]}=payload||{};
+  // The File task button is an explicit owner choice, so wording in any
+  // language is never reinterpreted as a skill, browser or design command.
+  const taskMode=['read-only','files'].includes(payload?.taskMode)?payload.taskMode:null;
   try{roomName(thread);}catch(e){return {ok:false,error:e.message,targets:[],replies:[]};}
   let files;
   try{files=getAttachments().resolve(fileIds);}catch(err){return {ok:false,error:String(err.message||err),targets:[],replies:[]};}
@@ -737,17 +781,29 @@ ipcMain.handle('chat:send',async(_event,payload)=>{
    const {localIntent}=require('./gateway/custom-chat-project');
    const root=rootFor(thread),group=isGroupRoom(thread);
    try{
+     const syncAsk=taskMode||files.length?null:require('./gateway/design-sync-chat').syncCommand(message);
+     if(syncAsk){
+       const run=()=>require('./gateway/design-sync-chat').runCommand(getSync(),roomName(thread),syncAsk),rows=syncAsk.action==='check'||!root?await run():await syncLocked(roomName(thread),run);
+       return {ok:true,targets:[],replies:rows.map(r=>({id:randomUUID(),name:'SYNERA Sistem',ok:true,...r}))};
+     }
+     // While a design runs, the owner's words go to the designers themselves.
+     const liveDesign=!taskMode&&!files.length?designJobs.status(thread):null;
+     if(liveDesign?.running){
+       const {noteTargets}=require('./gateway/design-followup'),{explicitUserTargets}=require('./gateway/routing');
+       const to=noteTargets(liveDesign,explicitUserTargets(message,roster).map(m=>m.name),message),passed=to?noteDesign(thread,message,to):null;
+       if(passed)return {ok:true,targets:passed.note.to,replies:[passed.reply]};
+     }
      const {browserCommand,selectBrowserMembers}=require('./gateway/browser-command');
-     const sIntent=skillIntent(message,files);
+     const sIntent=taskMode?null:skillIntent(message,files);
      if(sIntent){
        const named=roster.find(m=>new RegExp('@'+m.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i').test(message))||roster[0];
        workStatus(thread,named?.name||'SYNERA','mencari dan memasang skill…');
        try{
          const text2=await runSkillIntent(sIntent,named?.name||'');
-         return {ok:true,targets:named?[named.name]:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,text:text2}]};
+         return {ok:true,targets:named?[named.name]:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'answer',text:text2}]};
        }finally{workStatus(thread,named?.name||'SYNERA',null);}
      }
-     const browserIntent=!files.length?browserCommand(message):null;
+     const browserIntent=!taskMode&&!files.length?browserCommand(message):null;
      if(browserIntent){
        const selected=selectBrowserMembers({text:message,roster,thread,group});const accepted=[];
        for(const member of selected){
@@ -757,7 +813,7 @@ ipcMain.handle('chat:send',async(_event,payload)=>{
          if(browser.active||browser.takenOver||browser.pendingStart)throw Error('Sesi browser anggota masih aktif. Selesaikan pekerjaan atau kembalikan kontrol dahulu.');browser.pendingStart=true;workStatus(thread,member.name,member.name+' sedang mengetik…');accepted.push(member);const wave=trackChatWave(thread);browser.chatCancel=wave;
          (async()=>{
           const scope=taskScope(thread,'browser-'+randomUUID());const sendBrowser=prompt=>sendQueued(member,prompt,thread,true,[],scope,{fixedModel:true,replyTimeoutMs:180000,cancel:turnCancel(wave)});
-          const notify=(text,progress=false)=>{if(wave.requested)return;const system=/^SYNERA Sistem:/i.test(text);publish(thread,{id:randomUUID(),name:system?'SYNERA Sistem':member.name,ok:true,text,kind:progress?'browser-progress':'browser-result',jobId:workStatusIds.get(thread+'|'+member.name)||undefined});};
+          const notify=(text,progress=false)=>{if(wave.requested)return;const system=/^SYNERA Sistem:/i.test(text);publish(thread,{id:randomUUID(),name:system?'SYNERA Sistem':member.name,ok:true,...(system?{level:'attention',member:member.name}:{}),text,kind:progress?'browser-progress':'browser-result',jobId:workStatusIds.get(thread+'|'+member.name)||undefined});};
           const naturalBrowserReport=async observation=>{
            workStatus(thread,member.name,'membaca halaman Browser dan mengabari pemilik…');
            const prompt=[
@@ -803,17 +859,48 @@ ipcMain.handle('chat:send',async(_event,payload)=>{
        }
        return {ok:true,targets:accepted.map(m=>m.name),replies:[]};
      }
-     const choice=localIntent({text:message,root,roster,thread,group,files:files.length,media:mediaRequested(message)});
+     const parsedUnified=taskMode?null:parseUnifiedCommand(message);const unifiedCommand=parsedUnified&&(!mediaRequested(message)||parsedUnified.explicit||parsedUnified.kind==='integrated')?parsedUnified:null;
+     const {classifyFollowUp,assignBoards,recentContext}=require('./gateway/design-followup');
+     let revise=!taskMode&&!files.length&&!mediaRequested(message)&&!unifiedCommand?.explicit&&unifiedCommand?.kind!=='integrated'?classifyFollowUp(message,getDesign(thread).state()):null;
+     // Ordinary words become a design follow-up only when this room has a
+     // clear designer for it; otherwise the message stays an ordinary chat.
+     if(revise&&!unifiedCommand){const online=roster.filter(m=>m.connected===true);try{selectUnifiedTeam({room:thread,roster:group?online:online.filter(m=>memberRoomOf(m)===thread),mentions:require('./gateway/routing').explicitUserTargets(message,online),kind:'design'});}catch{revise=null;}}
+     const designCommand=revise||unifiedCommand;
+     if(designCommand){
+       if(files.length)throw Error('Import design assets or project files first. Unified start with chat attachments is not supported yet.');
+       const {explicitUserTargets}=require('./gateway/routing');
+       const online=roster.filter(m=>m.connected===true);
+       const mentions=explicitUserTargets(message,online);
+       if(/@\w+/.test(message)&&!mentions.length&&!/@semuanya\b/i.test(message))throw Error('No matching connected mentioned agent.');
+       if(!group&&online.filter(m=>memberRoomOf(m)===thread).length!==1)throw Error('DM agent is not connected.');
+       const choices=selectUnifiedTeam({room:thread,roster:group?online:online.filter(m=>memberRoomOf(m)===thread),mentions,kind:designCommand.kind});
+       const partition=require('./gateway/agent-failover').partitionDevelopment(choices.development,{enabled:group&&designCommand.kind==='integrated'&&!mentions.length&&!/@\w+/.test(message)&&getAutomationPrefs().enabled('failover')});
+       const result=getUnified().start({room:thread,kind:designCommand.kind,task:designCommand.task,context:recentContext(payload?.recent),...(revise?{boards:assignBoards(getDesign(thread).state(),choices.design,message)}:{}),designMembers:scopeRoster({members:choices.design},thread),developmentMembers:scopeRoster({members:partition.active},thread),standby:partition.standby.length?scopeRoster({members:partition.standby},thread):[],root:designCommand.kind==='integrated'?mustRoot(thread):null,source:'chat'});
+       return {ok:true,targets:choices.design.map(m=>m.name),replies:[],unifiedId:result.run.id};
+     }
+     if(!files.length&&/^\/(?:unified-resume|terpadu-lanjut)$/i.test(message)){
+       const j=await getUnified().resume(thread);return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'answer',text:'Unified checkpoint: '+j.phase}]};
+     }
+     if(!files.length&&/^\/(?:unified-cancel|terpadu-batal)$/i.test(message)){
+       const u=getUnified(),j=u.status(thread);
+       if(j?.phase!=='blocked'||u.busy(thread)||getWork(thread).running||designJobs.status(thread)?.running)throw Error('Wait for blocked task and active turns to settle first');
+       if(j?.codeJobId&&getWork(thread).job?.id===j.codeJobId&&['paused','blocked'].includes(getWork(thread).job.status))getWork(thread).abandon();u.cancel(thread);return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'answer',text:'Unified task cancelled. Saved design and code retained.'}]};
+     }
+     if(!files.length&&/^\/(?:unified-status|terpadu-status)$/i.test(message)){
+       const j=getUnified().status(thread);
+       return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'answer',text:j?'Unified task '+j.id+' — '+j.phase+'. Design revision '+j.designRevision+'. '+j.reason:'No unified task in this room.'}]};
+     }
+     const choice=localIntent({text:message,root,roster,thread,group,files:files.length,media:mediaRequested(message),taskMode});
      if(choice?.kind==='context'){
-       if(!root)return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,text:'Belum ada folder proyek yang terhubung ke ruang ini. Pilih folder melalui Kerjakan proyek atau menu Proyek.'}]};
+       if(!root)return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'answer',text:'Belum ada folder proyek yang terhubung ke ruang ini. Pilih folder melalui Kerjakan proyek atau menu Proyek.'}]};
        mustRoot(thread);
        const c=projectDmContext(thread);
-       if(c){const i=c.info;const lines=['Proyek terpilih: '+i.name,'Folder PC: '+i.root,'Status: '+i.status+(i.jobId?' (tugas '+i.jobId+', mode '+i.mode+')':'')];if(i.total)lines.push('Pekerja siap: '+i.ready+'/'+i.total);if(i.checks)lines.push('Validasi: '+i.passed+'/'+i.checks);if(i.changed)lines.push('File diubah: '+i.changedPaths.join(', '));lines.push('Info ini dari data internal SYNERA; pesan bos tidak diteruskan ke anggota.');return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,text:lines.join('\n')}]};}
+       if(c){const i=c.info;const lines=['Proyek terpilih: '+i.name,'Folder PC: '+i.root,'Status: '+i.status+(i.jobId?' (tugas '+i.jobId+', mode '+i.mode+')':'')];if(i.total)lines.push('Pekerja siap: '+i.ready+'/'+i.total);if(i.checks)lines.push('Validasi: '+i.passed+'/'+i.checks);if(i.changed)lines.push('File diubah: '+i.changedPaths.join(', '));lines.push('Info ini dari data internal SYNERA; pesan bos tidak diteruskan ke anggota.');return {ok:true,targets:[],replies:[{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'answer',text:lines.join('\n')}]};}
      }else if(choice?.kind==='work'){
        const result=await startRoomProject(thread,choice.intent,choice.root,choice.selected,choice.solo,choice.reviewerId,choice.directed);
        for(const m of choice.selected)workStatus(thread,m.name,'mesin SYNERA berjalan…');kendaliLog('[SYNERA] '+result.message);return {ok:true,targets:choice.selected.map(m=>m.name),replies:[]};
      }
-   }catch(err){return {ok:false,error:String(err.message||err),targets:[],replies:[]};}
+   }catch(err){return {ok:false,code:err.code||null,error:String(err.message||err),targets:[],replies:[]};}
   let targets;
   if(!isGroupRoom(thread)) targets=roster.filter(m=>memberRoomOf(m)===thread);
   else {
@@ -874,19 +961,144 @@ function workToolPublisher(room,jobId,name){
  };
 }
 function workEvent(room,data){if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('work:status',{room,job:data});}
-async function captureLocal(url,width,height){
+async function captureLocal(url,width,height,name=''){
   url=loopback(url);const data=await require('electron').native('preview',{url,width,height});
   const bytes=Buffer.from(data.data||'','base64');if(!bytes.length||bytes.length>50*1024*1024)throw Error('Screenshot QA tidak valid.');
   const tmp=await fs.promises.mkdtemp(path.join(app.getPath('temp'),'synera-review-'));
-  try{const file=path.join(tmp,'localhost-'+width+'-'+Date.now()+'.png');await fs.promises.writeFile(file,bytes);return await getAttachments().import([file]);}
+  try{const file=path.join(tmp,(String(name).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'localhost-'+width)+'-'+Date.now()+'.png');await fs.promises.writeFile(file,bytes);return await getAttachments().import([file]);}
   finally{await fs.promises.rm(tmp,{recursive:true,force:true}).catch(()=>{});}
 }
 function getWork(room='global'){
  room=roomName(room);const key=roomKey(room);
  if(!works.has(key)){const engine=new WorkSupervisor({
   file:path.join(app.getPath('userData'),'data',room==='global'?'workspace-task.json':'workspace-task-'+key+'.json'),
-  send:async(member,prompt,ids,meta)=>sendQueued(member,['bootstrap','review'].includes(meta?.phase)?prompt:prompt+skillBlockFor(engine.job?.task||''),room,true,ids,taskScope(room,engine.job.id+(meta?.reviewAttempt?'-review-'+meta.reviewAttempt:meta?.taskAttempt?'-worker-'+meta.taskAttempt:''))), 
-  toolsFactory:root=>new (require('./gateway/workspace').WorkspaceTools)(root,{designFile:designFile(room),screenshot:captureLocal, onLog:(cmd,result)=>terminalEvent(room,cmd+'\n'+JSON.stringify(result)+'\n')}), planGroup:true,
+  send:async(member,prompt,ids,meta)=>{
+   if(meta?.takeoverTaskId||meta?.takeoverReview){
+    const worker=meta.takeoverTaskId?engine.job?.workers.find(w=>w.taskId===meta.takeoverTaskId&&w.name===member.name):null;
+    const authorize=stage=>engine.authorizeTakeover({job:engine.job,worker,member,stage,review:meta.takeoverReview===true})===true;
+    if(!authorize('admit'))return {ok:false,code:'STOPPED',error:'Owner handback authorization unavailable.'};
+    return sendQueued(member,prompt,room,true,[],taskScope(room,engine.job.id+'-owner-return'),{authorize});
+   }
+   if(meta?.masterDecision){
+    const authorize=stage=>engine.authorizeMaster({job:engine.job,member,stage})===true;
+    if(!authorize('admit'))return {ok:false,code:'STOPPED',error:'Master authorization unavailable.'};
+    return sendQueued(member,prompt,room,true,[],taskScope(room,engine.job.id+'-master-verdict'),{authorize});
+   }
+   const w=meta?.failoverTaskId?engine.job?.workers?.find(x=>x.taskId===meta.failoverTaskId):null;
+   const authorize=w?.replacement?stage=>engine.authorizeFailover({job:engine.job,worker:w,from:w.replacement.from,to:member,stage})===true:null;
+   if(meta?.failoverTaskId&&(!authorize||!authorize('continue')))return {ok:false,code:'STOPPED',error:'Replacement authorization unavailable.'};
+   return sendQueued(member,['bootstrap','review'].includes(meta?.phase)?prompt:prompt+skillBlockFor(engine.job?.task||''),room,true,ids,taskScope(room,engine.job.id+(meta?.reviewAttempt?'-review-'+meta.reviewAttempt:meta?.taskAttempt?'-worker-'+meta.taskAttempt:'')),authorize?{authorize}:{});}, 
+  canvasState:()=>getDesign(room).state(),
+  authorizeTakeover:({job,worker,member,stage,review=false})=>{
+   try{
+    if(!job||job!==engine.job||!isGroupRoom(room)||manualOps.has(key)||terminals.has(key)||starting.has(key)||designJobs.status(room)?.running||path.relative(mustRoot(room),job.root)!=='')return false;
+    const u=getUnified().status(room),t=job.takeover,returning=['launch','continue','review','admit','queued','sending','finish'].includes(stage);
+    if(!u||u.kind!=='integrated'||u.codeJobId!==job.id||!u.handoff)return false;
+    if(stage==='request'){if(!engine.running||u.phase!=='development'||job.status!=='running'||engine.pauseRequested)return false;}
+    else if(['begin','edit','preview','return'].includes(stage)){if(engine.running||job.status!=='paused'||u.phase!=='blocked'||(stage==='begin'?!!t:t?.status!=='owner'))return false;}
+    else if(returning){if(stage==='launch'){if(engine.running||t?.status!=='returning'||job.status!=='paused'||!['development','blocked'].includes(u.phase))return false;}
+     else if(!engine.running||engine.pauseRequested||job.status!=='running'||t?.status!=='returned'||u.phase!=='development'||u.stopRequested)return false;
+     if(u.handoff.ownerTakeoverId!==t.id||u.ownerHandoff?.digest!==t.approved?.digest)return false;
+     if(worker&&(!t.pending.includes(worker.taskId)||worker.name!==member?.name||!job.workers.includes(worker)))return false;
+     if(['review','admit','queued','sending'].includes(stage)&&!worker&&member?.name!==job.reviewer)return false;
+     if(review&&member?.name!==job.reviewer)return false;
+     if(!['launch','finish'].includes(stage)&&!worker&&member?.name!==job.reviewer)return false;
+     require('./gateway/human-takeover').protectedFiles(job,getDesign(room).state());
+    }else return false;
+    if(job.masterState?.enabled&&!getAutomationPrefs().enabled('master'))return false;
+    const roster=lastRosters.get(room)||[],identity=m=>[memberIdOf(m),m.name,serviceIdOf(m),String(m.role||'')].join('|');
+    if(job.members.some(m=>!roster.some(x=>x.connected===true&&identity(x)===identity(m)))||member&&!job.members.some(m=>identity(m)===identity(member)))return false;
+    assertMemberPermissions(job.root,job.members);
+    // Other projects or terminals cannot share a handback checkpoint.
+    if([...works.values()].some(w=>w!==engine&&w.running)||[...terminals.keys()].some(k=>k!==key)||[...starting.keys()].some(k=>k!==key)||[...manualOps].some(k=>k!==key))return false;
+    const manager=getBrowserManager(),returnScope=taskScope(room,job.id+'-owner-return');
+    for(const m of job.members){
+     const id=memberIdOf(m),target=m.name===member?.name;
+     if(recoveryLocks.has(id))return false;
+     if(stage==='request')continue; // drain the current wave, never stop or replay its send
+     if(target&&stage==='sending'){if(!busy.has(id)||activeProviderScopes.get(lane(id,room))!==returnScope||sendQueue.size(id)!==1)return false;}
+     else if(target&&stage==='queued'){if(busy.has(id)||sendQueue.size(id)!==1)return false;}
+     else if(busy.has(id)||sendQueue.has(id))return false;
+     if([...designJobs.jobs.values()].some(d=>d.running&&d.workers?.some(w=>w.name===m.name)))return false;
+     if([...syneraBrowsers.values()].some(b=>b.memberName===m.name&&(b.active||b.takenOver||b.pendingStart)))return false;
+     for(const scope of [taskScope(room,job.id),returnScope,taskScope(room,job.id+'-master-verdict')]){
+      const receiptKey=id+'|'+scope,transport=manager.transportStates.get(receiptKey);
+      getSendJournal().assertClear(receiptKey);
+      if(manager.registry.get(receiptKey,serviceIdOf(m))?.pending||transport?.uncertain||(transport?.draftPending&&!(target&&stage==='sending'&&scope===returnScope)))return false;
+     }
+    }
+    return true;
+   }catch{return false;}
+  },
+  authorizeMaster:({job,member,stage})=>{
+   try{
+    if(!job?.masterState?.enabled||!getAutomationPrefs().enabled('master')||!isGroupRoom(room)||!member||member.name!==job.orchestrator||member.name===job.reviewer||job!==engine.job||!engine.running||engine.pauseRequested||job.status!=='running'||!['verify','finish'].includes(job.phase)||manualOps.has(key)||terminals.has(key)||designJobs.status(room)?.running)return false;
+    if(!['admit','queued','sending','finish'].includes(stage))return false;
+    const u=getUnified().status(room);
+    if(!u||u.kind!=='integrated'||u.phase!=='development'||u.stopRequested||u.codeJobId!==job.id||!u.masterIntelligence||path.relative(mustRoot(room),job.root)!=='')return false;
+    const canvas=getDesign(room),state=require('./gateway/persistent-task').handoffState(canvas),digest=v=>require('crypto').createHash('sha256').update(JSON.stringify(v)).digest('hex');
+    if(!u.handoff||state.revision!==u.handoff.revision||digest(state)!==u.handoff.sha256||!job.recoveryState?.canvasDigest||require('./gateway/persistent-task').canvasDigest(canvas.state())!==job.recoveryState.canvasDigest)return false;
+    const roster=lastRosters.get(room)||[],identity=m=>[memberIdOf(m),m.name,serviceIdOf(m),String(m.role||'')].join('|');
+    if(job.members.some(m=>!roster.some(x=>x.connected===true&&identity(x)===identity(m)))||member&&!job.members.some(m=>identity(m)===identity(member)))return false;
+    assertMemberPermissions(job.root,job.members);
+    const manager=getBrowserManager(),verdictScope=taskScope(room,job.id+'-master-verdict');
+    for(const m of job.members){
+     const id=memberIdOf(m),target=m.name===member.name;
+     if(recoveryLocks.has(id))return false;
+     if(target&&stage==='sending'){if(!busy.has(id)||activeProviderScopes.get(lane(id,room))!==verdictScope||sendQueue.size(id)>1)return false;}
+     else if(target&&stage==='queued'){if(busy.has(id)||sendQueue.size(id)!==1)return false;}
+     else if(busy.has(id)||sendQueue.has(id))return false;
+     if(require('./gateway/account-hold').heldElsewhere({id,engine,works,memberIdOf,manager:getBrowserManager(),journal:getSendJournal()}))return false;
+     if([...designJobs.jobs.values()].some(d=>d.running&&d.workers?.some(w=>w.name===m.name)))return false;
+     if([...syneraBrowsers.values()].some(b=>b.memberName===m.name&&(b.active||b.takenOver||b.pendingStart)))return false;
+     for(const scope of [taskScope(room,job.id),...(job.takeover?[taskScope(room,job.id+'-owner-return')]:[]),...(target?[verdictScope]:[])]){
+      const receiptKey=id+'|'+scope,transport=manager.transportStates.get(receiptKey);
+      getSendJournal().assertClear(receiptKey);
+      if(manager.registry.get(receiptKey,serviceIdOf(m))?.pending||transport?.uncertain||(transport?.draftPending&&!(target&&stage==='sending'&&scope===verdictScope)))return false;
+     }
+    }
+    return true;
+   }catch{return false;}
+  },
+  verifyFailover:async({job,from})=>{
+   // Inspect the same existing task view only. No navigation, reset, send,
+   // wake/reload or session archive is performed for failover.
+   const id=memberIdOf(from),service=serviceIdOf(from),scope=taskScope(room,job.id),key=id+'|'+scope,manager=getBrowserManager();
+   const rec=manager.windows.get(key);if(!rec||rec.service!==service||rec.win.isDestroyed())return false;
+   getSendJournal().assertClear(key);
+   const session=await manager.ensureBrowser(id,service,{scope});
+   if(session.roomContext?.key!==key||session.transportState?.uncertain||session.transportState?.draftPending)return false;
+   const state=await createAdapter(service).readReply(session),mapped=manager.registry.get(key,service);
+   getSendJournal().assertClear(key);
+   return require('./gateway/agent-failover').sourceQuotaSettled({service,state,mapped,foreign:manager.registry.foreign(service,state?.pageKey,key)});
+  },
+  authorizeFailover:({job,worker,from,to,stage})=>require('./gateway/agent-failover').authorizeRoomReplacement({
+   job,worker,from,to,stage,room,roster:lastRosters.get(room),enabled:getAutomationPrefs().enabled('failover')&&!engine.pauseRequested,
+   root:rootFor(room)?mustRoot(room):null,revision:getDesign(room).state().revision,
+   blockedRoom:!engine.running||engine.job!==job||terminals.has(key)||manualOps.has(key),
+   permits:(a,b)=>{assertMemberPermissions(job.root,[a,b]);return true;},
+   accountBusy:(m,isTarget,phase)=>{
+    const id=memberIdOf(m),own=taskScope(room,job.id);
+    if(recoveryLocks.has(id))return true;
+    if(isTarget&&phase==='sending'){
+     if(!busy.has(id)||activeProviderScopes.get(lane(id,room))!==own||sendQueue.size(id)>1)return true;
+    }else if(isTarget&&phase==='queued'){
+     if(busy.has(id)||sendQueue.size(id)!==1)return true;
+    }else if(busy.has(id)||sendQueue.has(id))return true;
+    if(require('./gateway/account-hold').heldElsewhere({id,engine,works,memberIdOf,manager:getBrowserManager(),journal:getSendJournal()}))return true;
+    if([...designJobs.jobs.values()].some(j=>j.running&&j.workers?.some(w=>w.name===m.name)))return true;
+    return [...syneraBrowsers.values()].some(b=>b.memberName===m.name&&(b.active||b.takenOver||b.pendingStart));
+   },
+   scopeClear:(m,isTarget,phase)=>{
+    const manager=getBrowserManager(),scope=taskScope(room,job.id),id=memberIdOf(m),receiptKey=id+'|'+scope;
+    getSendJournal().assertClear(receiptKey);
+    const mapped=manager.registry.get(receiptKey,serviceIdOf(m)),transport=manager.transportStates.get(receiptKey);
+    if(mapped?.pending||transport?.uncertain||((phase!=='sending'||!isTarget)&&transport?.draftPending))return false;
+    if(isTarget&&phase==='admit'&&(mapped||manager.windows.has(receiptKey)))return false;
+    return true;
+   }
+  }),
+  toolsFactory:root=>new (require('./gateway/workspace').WorkspaceTools)(root,{designFile:designFile(room),designCanvas:getDesign(room),screenshot:captureLocal, onLog:(cmd,result)=>terminalEvent(room,cmd+'\n'+JSON.stringify(result)+'\n')}), planGroup:true,
   autoPublish:async(job,record)=>{
    if(!job.commitDone||!job.branch?.startsWith('kantor/'))throw Error('Commit tugas belum siap.');
    const remote=await currentRemote(job.root),host=getGitHost(),base=await host.defaultBranch(remote.provider,remote.owner,remote.repo);
@@ -905,17 +1117,20 @@ function getWork(room='global'){
     await host.mergePullRequest(remote.provider,{owner:remote.owner,repo:remote.repo,number:job.pullRequest.number,method:'merge'});record('merged');
    }
   },
-  workerEngine:params=>{const emit=workToolPublisher(room,engine.job?.id,params.member?.name);return runAgent({...params,designFile:designFile(room),onEvent:event=>{try{emit(event)}catch{}params.onEvent?.(event)},send:prompt=>sendQueued(params.member,prompt+skillBlockFor(engine.job?.task||params.task),room,true,[],taskScope(room,engine.job.id))});},
+  workerEngine:params=>{const emit=workToolPublisher(room,engine.job?.id,params.member?.name);return runAgent({...params,designFile:designFile(room),onEvent:event=>{try{emit(event)}catch{}params.onEvent?.(event)},send:prompt=>sendQueued(params.member,prompt+skillBlockFor(engine.job?.task||params.task),room,true,[],taskScope(room,engine.job.id),{recoveryAllowed:()=>engine.job?.recoveryState?.allowed===true&&!engine.pauseRequested})});},
   toolPublisher:(member)=>workToolPublisher(room,engine.job?.id,member.name),
   publishStatus:(name,text)=>workStatus(room,name,text),
   browserFactory:(member,root)=>browserFor(room,member,root,engine),
-  publish:(name,text,files)=>publish(room,{id:randomUUID(),name,ok:true,text,files,kind:'work-log',workJobId:engine.job?.id,workStatus:engine.job?.status}),
-  update:data=>workEvent(room,data),screenshot:captureLocal,
+  publish:(name,text,files,meta)=>publish(room,{...(meta||{}),id:randomUUID(),name,ok:true,text,files,kind:'work-log',workJobId:engine.job?.id,workStatus:engine.job?.status}),
+  update:data=>{workEvent(room,data);if(unifiedWorkspace)unifiedWorkspace.codeChanged(room,data);},screenshot:captureLocal,
   terminal:(cmd,result)=>terminalEvent(room,'\n[AI] '+cmd+'\n'+(result.stdout||'')+'\n'+(result.stderr||'')+'\n')
  });attachIsolation(engine,{bootstrap:true,turboAllowed:(self,opts)=>{
   if(!getAutomationPrefs().enabled('turbo')||!isGroupRoom(room)||!opts.root||!Array.isArray(opts.members))return false;
   try{if(path.relative(fs.realpathSync(mustRoot(room)),fs.realpathSync(opts.root))!=='')return false;assertMemberPermissions(opts.root,opts.members);if([...works.values()].some(w=>w!==self&&w.running)||manualOps.size||terminals.size||[...starting.keys()].some(k=>k!==key))return false;return true;}catch{return false;}
- },canRestartTask:(member,t,j)=>require('./gateway/isolated-recovery').canRestartConfirmedTask({member,scope:taskScope(room,j.id+(t.attemptScope?'-worker-'+t.attemptScope:'')),manager:getBrowserManager(),journal:getSendJournal(),busy:id=>busy.has(id),adapterFor:createAdapter}),managedRoot:path.join(app.getPath('userData'),'isolated-projects'),canStart:(self,opts)=>{assertMemberPermissions(opts.root,opts.members);if([...works.values()].some(w=>w!==self&&w.running)||manualOps.size||terminals.size||[...starting.keys()].some(k=>k!==key))throw Error('Other project/terminal activity must settle before isolated execution.');}});works.set(key,engine);}
+ },canRestartTask:(member,t,j)=>require('./gateway/isolated-recovery').canRestartConfirmedTask({member,scope:taskScope(room,j.id+(t.attemptScope?'-worker-'+t.attemptScope:'')),manager:getBrowserManager(),journal:getSendJournal(),busy:id=>busy.has(id),adapterFor:createAdapter}),managedRoot:path.join(app.getPath('userData'),'isolated-projects'),canStart:(self,opts)=>{assertMemberPermissions(opts.root,opts.members);if([...works.values()].some(w=>w!==self&&w.running)||manualOps.size||terminals.size||[...starting.keys()].some(k=>k!==key))throw Error('Other project/terminal activity must settle before isolated execution.');}});works.set(key,engine);
+  // The engine stopped while a member worked: say it once in the chat.
+  if(engine.interruptedNow?.length&&!getUnified().pending(room))engine.log('Tugas terputus karena mesin SYNERA berhenti saat '+engine.interruptedNow.join(', ')+' bekerja.','SYNERA Sistem',[],{chat:true,level:'attention',code:'INTERRUPTED_EXECUTION'});
+ }
  return works.get(key);
 }
 async function hydrateRooms(){
@@ -938,7 +1153,7 @@ function scopeRoster(p,room){
 function assertOfficeIdle(){
  if(busy.size||sendQueue.lanes.size||starting.size||manualOps.size)throw Error('Tunggu anggota menyelesaikan proses yang sedang berjalan.');
 }
-function assertRoomIdle(room){
+function assertRoomIdle(room){if(getUnified().pending(room)||designJobs.status(room)?.running||designJobs.judgeStatus(room)?.running)throw Error('Finish or cancel the design/unified task first.');
  const key=roomKey(room);if(busyJob(getWork(room).status())||terminals.has(key)||starting.has(key)||manualOps.has(key))throw Error('Selesaikan atau batalkan tugas/terminal ruang ini terlebih dahulu.');
 }
 function clearRoomWatch(room){
@@ -987,15 +1202,42 @@ ipcMain.handle('office:member-change',async(e,p)=>{
   return {ok:true};
  }catch(err){return {ok:false,error:String(err.message||err)};}
 });
-workHandler('work:status',(_p,room)=>getWork(room).status());
-workHandler('work:start',async(p,room)=>{if(designJobs.status(room)?.running)throw Error('Stop or finish the current design task first.');
+function tryRecoverBoundary(room,p,engine){
+ const j=engine.job;if(j?.takeover||j?.takeoverRequested||!p?.recoverBoundary||!isGroupRoom(room)||!j?.recoveryState?.interrupted||!getAutomationPrefs().enabled('recovery')||j.masterState?.enabled&&!getAutomationPrefs().enabled('master')||engine.running)return false;
+ const unified=getUnified(),u=unified.status(room),key=roomKey(room);
+ if(!u||u.kind!=='integrated'||u.phase!=='blocked'||u.interruptedPhase!=='development'||u.stopRequested||u.codeJobId!==j.id||!u.handoff||u.handoff.revision!==j.recoveryState.designRevision)return false;
+ const roster=Array.isArray(p.members)?p.members.filter(m=>m?.connected===true):[],root=mustRoot(room);
+ const valid=()=>{
+  try{
+   if(!getAutomationPrefs().enabled('recovery')||engine.running||engine.job!==j||unified.status(room)?.id!==u.id||unified.status(room)?.stopRequested||starting.has(key)||manualOps.has(key)||terminals.has(key)||designJobs.status(room)?.running)return false;
+   const canvas=getDesign(room),state=require('./gateway/persistent-task').handoffState(canvas);if(!j.recoveryState.canvasDigest||require('./gateway/persistent-task').canvasDigest(canvas.state())!==j.recoveryState.canvasDigest)return false;
+   if(state.revision!==u.handoff.revision||require('crypto').createHash('sha256').update(JSON.stringify(state)).digest('hex')!==u.handoff.sha256)return false;
+   if(path.relative(mustRoot(room),root)!=='')return false;
+   const identity=m=>[memberIdOf(m),m.name,serviceIdOf(m),String(m.role||'')].join('|');
+   if(new Set(roster.map(memberIdOf)).size!==roster.length||j.members.some(m=>!roster.some(x=>identity(x)===identity(m))))return false;
+   assertMemberPermissions(root,j.members);
+   for(const m of j.members){
+    const id=memberIdOf(m),receiptKey=id+'|'+taskScope(room,j.id),manager=getBrowserManager();
+    if(busy.has(id)||sendQueue.has(id)||recoveryLocks.has(id)||manager.registry.get(receiptKey,serviceIdOf(m))?.pending||manager.transportStates.get(receiptKey)?.uncertain||manager.transportStates.get(receiptKey)?.draftPending)return false;
+    getSendJournal().assertClear(receiptKey);
+    if(require('./gateway/account-hold').heldElsewhere({id,engine,works,memberIdOf,manager:getBrowserManager(),journal:getSendJournal()}))return false;if([...designJobs.jobs.values()].some(d=>d.running&&d.workers?.some(w=>w.name===m.name)))return false;
+    if([...syneraBrowsers.values()].some(b=>b.memberName===m.name&&(b.active||b.takenOver||b.pendingStart)))return false;
+   }
+   return true;
+  }catch{return false;}
+ };
+ if(!valid())return false;lastRosters.set(room,roster);
+ return engine.resumeBoundary(root,valid);
+}
+workHandler('work:status',(p,room)=>{const engine=getWork(room);try{tryRecoverBoundary(room,p,engine);}catch(e){global.__kantorLog('Persistent recovery blocked: '+String(e.message||e));}return engine.status();});
+workHandler('work:start',async(p,room)=>{if(getUnified().pending(room))throw Error('Unified task is active or blocked.');if(designJobs.status(room)?.running)throw Error('Stop or finish the current design task first.');
  const key=roomKey(room);if(starting.has(key))throw Error('Ruang sedang memulai tugas.');if(terminals.has(key)||manualOps.has(key))throw Error('Hentikan terminal/operasi Git ruang ini sebelum kerja otomatis.');
- const root=mustRoot(room);assertMemberPermissions(root,scopeRoster(p,room));const url=p.url?loopback(p.url):'';assertPort(room,url);starting.set(key,portOf(url));
+ const root=mustRoot(room);assertTakeoverRoot(room,root);assertMemberPermissions(root,scopeRoster(p,room));const url=p.url?loopback(p.url):'';assertPort(room,url);starting.set(key,portOf(url));
  try{return await getWork(room).start({root,task:p.task,members:scopeRoster(p,room),url,preview:p.preview,commit:p.commit,autoGit:p.autoGit,autoMerge:p.autoMerge,freeTerminal:p.freeTerminal,reviewer:p.reviewer,mode:p.mode||"auto",maxConcurrency:p.maxConcurrency,projectIntelligence:p.projectIntelligence===true,trustedNodeTests:p.trustedNodeTests===true,solo:!isGroupRoom(room)});}finally{starting.delete(key);}
 });
-workHandler('work:pause',(_p,room)=>getWork(room).pause());
-workHandler('work:resume',(_p,room)=>{if(terminals.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Hentikan terminal/operasi Git ruang ini dulu.');assertPort(room,getWork(room).job?.url);return getWork(room).resume(mustRoot(room));});
-workHandler('work:cancel',(_p,room)=>getWork(room).abandon());
+workHandler('work:pause',(_p,room)=>{if(getUnified().busy(room))getUnified().stop(room);else getWork(room).pause();return getWork(room).status();});
+workHandler('work:resume',(_p,room)=>{if(getUnified().pending(room))return getUnified().resume(room).then(()=>getWork(room).status());if(terminals.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Hentikan terminal/operasi Git ruang ini dulu.');assertPort(room,getWork(room).job?.url);return getWork(room).resume(mustRoot(room));});
+workHandler('work:cancel',(_p,room)=>{const u=getUnified(),j=u.status(room);if(u.pending(room)){if(j.phase!=='blocked'||getWork(room).running||designJobs.status(room)?.running||manualOps.has(roomKey(room)))throw Error('Pause and wait before cancelling unified task.');if(j.codeJobId&&getWork(room).job?.id===j.codeJobId&&['paused','blocked'].includes(getWork(room).job.status))getWork(room).abandon();u.cancel(room);return getWork(room).status();}return getWork(room).abandon();});
 workHandler('work:approve',(p,room)=>{if(!isGroupRoom(room)||p.confirm!==true||typeof p.head!=='string')throw Error('Explicit group review approval required.');if(terminals.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Stop project terminal or Git operation first.');return getWork(room).approve(mustRoot(room),p.head);});
 workHandler('work:deliver',(p,room)=>{if(!isGroupRoom(room)||p.confirm!==true||typeof p.head!=='string'||!['apply','rollback'].includes(p.operation))throw Error('Explicit local owner delivery required.');if(terminals.has(roomKey(room))||manualOps.has(roomKey(room)))throw Error('Stop project terminal or Git operation first.');return getWork(room).deliver(mustRoot(room),p.head,p.operation);});
 workHandler('work:owner-evidence',(p,room)=>{if(!isGroupRoom(room)||p.confirm!==true||typeof p.head!=='string')throw Error('Explicit owner evidence required.');return getWork(room).recordEvidence(mustRoot(room),p.head,p.category,p.status,p.evidence);});
@@ -1091,7 +1333,7 @@ ipcMain.handle('member:room-hp',async(e,p)=>{if(!mainSender(e))return {ok:false,
  if(p.reset)return await require('./gateway/session-recover').restoreSession({manager:getBrowserManager(),member:m,scope,adapter:createAdapter(m.service),journal:getSendJournal(),isBusy:id=>sendQueue.has(id)||busy.has(id),locks:recoveryLocks});
  await getBrowserManager().ensureBrowser(m.id,m.service,{scope,visible:true,label:room==='global'?'Grup Kantor':room});return {ok:true};
  }catch(err){return {ok:false,error:String(err.message||err)};}});
-app.on('before-quit',()=>{clearInterval(nativeDmTimer);clearInterval(nativeDmPoll);
+app.on('before-quit',()=>{clearInterval(syncTimer);clearInterval(nativeDmTimer);clearInterval(nativeDmPoll);
  quotaReader.close();
   for(const w of works.values())w.stop();for(const c of terminals.values()){if(c.pid){if(process.platform==='win32')execFile('taskkill.exe',['/PID',String(c.pid),'/T','/F'],{windowsHide:true},()=>{});else c.kill();}}
   supervisor?.stop();clearInterval(idleTimer);
@@ -1126,30 +1368,273 @@ async function runSkillIntent(intent,memberName){
 // Design Studio: mesin kanvas lokal bersama renderer + alat anggota design_*.
 const {designFileForRoom,openDesignDocument}=require('./gateway/design-documents');
 const {DesignJobs}=require('./gateway/design-job');
+const {UnifiedWorkspace,classifyUnified:parseUnifiedCommand,selectTeam:selectUnifiedTeam}=require('./gateway/unified-workspace');
+let unifiedWorkspace=null;
+function getUnified(){
+ if(unifiedWorkspace)return unifiedWorkspace;
+ unifiedWorkspace=new UnifiedWorkspace({
+  dir:path.join(app.getPath('userData'),'data','unified-runs'),canvasFor:getDesign,codeNote:(room,state)=>getSync().handoff(room,state),autoRecoveryEnabled:()=>getAutomationPrefs().enabled('recovery'),masterEnabled:()=>getAutomationPrefs().enabled('master'),
+    designStart:p=>designJobs.start(p),designStop:room=>designJobs.stop(room),
+  designResume:(j,r)=>{
+   const scope=taskScope(j.room,'design-'+r.job.id),manager=getBrowserManager();
+   for(const m of j.designMembers){
+    const id=memberIdOf(m),key=id+'|'+scope;
+    for(const part of ['','-1','-2']){getSendJournal().assertClear(key+part);if(manager.registry.get(key+part,serviceIdOf(m))?.pending)throw Error('Original design session is not settled; no replay.');}
+    if(busy.has(id)||sendQueue.has(id)||recoveryLocks.has(id))throw Error('Original design session is not settled; no replay.');
+   }
+   return designJobs.start({room:j.room,task:j.task,members:j.designMembers,artboardId:r.artboardId,resume:r});
+  },
+  codeStatus:room=>getWork(room).status(),codePause:room=>getWork(room).pause(),
+  codeRecover:async(j,w)=>{
+   const room=j.room,key=roomKey(room),engine=getWork(room),job=engine.job;
+   if(job?.id!==j.codeJobId||engine.running||!['paused','blocked'].includes(job.status)||starting.has(key)||terminals.has(key)||manualOps.has(key))throw Error('Original project checkpoint unavailable or active.');
+   const root=mustRoot(room);if(path.relative(root,j.root)!=='')throw Error('Project folder changed.');
+   const m=job.members.find(m=>m.name===w.name);if(!m||!job.workers.some(x=>x.name===w.name&&x.status==='blocked'&&x.report===w.report))throw Error('Blocked task member mismatch.');
+   assertMemberPermissions(root,[m]);
+   const member=rememberMember(m);
+   return require('./gateway/session-recover').restoreSession({manager:getBrowserManager(),member,scope:taskScope(room,job.id),adapter:createAdapter(member.service),journal:getSendJournal(),isBusy:id=>sendQueue.has(id)||busy.has(id),locks:recoveryLocks});
+  },
+  codeResume:async j=>{
+   const room=j.room,key=roomKey(room),engine=getWork(room);
+   if(engine.job?.id!==j.codeJobId||engine.running||starting.has(key)||terminals.has(key)||manualOps.has(key))throw Error('Original project checkpoint unavailable or active.');
+   const root=mustRoot(room);if(path.relative(root,j.root)!=='')throw Error('Project folder changed.');
+   assertMemberPermissions(root,engine.job.members);assertPort(room,engine.job.url);
+   const {safePath,hash}=require('./gateway/workspace');
+   const known=[];
+   for(const rel of engine.job.changed||[]){
+    const receipt=[...engine.job.evidence].reverse().find(e=>e.path===rel&&e.op==='write'&&e.ok&&e.hash);
+    if(!receipt)throw Error('Missing file checkpoint for '+rel);
+    const bytes=await fs.promises.readFile(await safePath(root,rel));if(hash(bytes)!==receipt.hash)throw Error('Saved file changed; review before resuming: '+rel);
+    known.push({path:rel,hash:receipt.hash});
+   }
+   for(const w of engine.job.workers.filter(w=>w.status==='blocked')){
+    w.context=(w.context||'')+'\nResume this exact saved task. Existing verified files: '+JSON.stringify(known)+'. Read and validate the existing files first; do not recreate or overwrite them unless an actual defect is found. Read the same design revision. Complete remaining verification and report the evidence.';
+   }
+   engine.save();return engine.resume(root);
+  },
+  preflight:({room,kind,designMembers,developmentMembers,root,handoff})=>{
+    const key=roomKey(room),members=[...designMembers,...developmentMembers];
+    const open=getWork(room).status();
+    if(open&&!open.running&&['paused','blocked'].includes(open.status))throw Error('Room has an unfinished saved task.');
+    if(starting.has(key)||terminals.has(key)||manualOps.has(key)||busyJob(open)||designJobs.status(room)?.running)throw Error('Room has an active or unresolved task/terminal.');
+    if(!members.length||members.some(m=>busy.has(memberIdOf(m))||sendQueue.lanes.has(memberIdOf(m))))throw Error('Selected agents must be idle.');
+    if(kind==='integrated'){
+      const actual=mustRoot(room);
+      if(!root||path.relative(actual,root)!=='')throw Error('Project folder changed.');assertTakeoverRoot(room,actual);
+      assertMemberPermissions(actual,members);
+    }
+  },
+  codeStart:async({room,root,task,members,standby=[],failoverRevision=null,persistentRecovery=false,masterIntelligence=false})=>{
+    if(path.relative(mustRoot(room),root)!=='')throw Error('Project folder changed.');assertTakeoverRoot(room,root);
+    assertMemberPermissions(root,members);
+    const key=roomKey(room);if(starting.has(key)||terminals.has(key)||manualOps.has(key)||busyJob(getWork(room).status()))throw Error('Room is busy.');
+    starting.set(key,'');try{return await getWork(room).start({root,task,members,mode:'development',solo:members.length===1,directed:false,commit:false,autoGit:false,autoMerge:false,freeTerminal:false,standby,failoverRevision,failoverCanvas:true,persistentRecovery:persistentRecovery===true&&getAutomationPrefs().enabled('recovery'),masterIntelligence:masterIntelligence===true,recoveryCanvasDigest:require('./gateway/persistent-task').canvasDigest(getDesign(room).state())});}finally{starting.delete(key);}
+  },
+  notify:(room,event,j)=>publish(room,{...event,ok:true,kind:'work-log',workJobId:j.id,workStatus:j.phase}),
+  onError:e=>global.__kantorLog('Unified workspace: '+String(e.message||e))
+ });
+ return unifiedWorkspace;
+}
+// 0.19.0: one artboard, one page of code, kept the same.
+let designSync=null;
+function getSync(){
+ if(!designSync){
+  const {DesignSync}=require('./gateway/design-sync');
+  const open=(url,width,height)=>require('electron').native('preview',{url:loopback(url),width,height});
+  open.picture=(url,width,height)=>captureLocal(url,width,height,'halaman');
+  designSync=new DesignSync({dir:path.join(app.getPath('userData'),'data','design-links'),canvasFor:getDesign,rootFor:room=>rootFor(room)?mustRoot(room):null,open,guard:syncGuard,log:x=>global.__kantorLog(x)});
+ }
+ return designSync;
+}
+// Never write design or files while someone else works on them.
+function syncGuard(room){
+ const key=roomKey(room),root=mustRoot(room);assertTakeoverRoot(room,root);
+ if(ownerCheckpoint(room))throw Error('Proyek ini sedang dipegang pemilik lewat Ambil alih. Kembalikan dulu, lalu sinkronkan.');
+ if(getUnified().busy(room)||designJobs.status(room)?.running||getWork(room).running||starting.has(key))throw Error('Tunggu tugas di ruang ini selesai atau jeda dulu, lalu sinkronkan.');
+ for(const w of works.values())if(w.running&&w.job?.root&&path.relative(w.job.root,root)==='')throw Error('Folder proyek ini sedang dikerjakan ruang lain.');
+}
+async function syncLocked(room,fn){
+ const key=roomKey(room);syncGuard(room);if(manualOps.has(key))throw Error('Perubahan lain di ruang ini belum selesai. Coba lagi sebentar.');
+ manualOps.add(key);try{return await fn(getSync());}finally{manualOps.delete(key);}
+}
+// Links set to automatic, and pages an agent just finished. Runs only when a
+// side really changed; a conflict waits for the owner.
+let syncTicking=false;
+async function syncTick(){
+ if(syncTicking)return;syncTicking=true;
+ try{
+  const s=getSync();
+  for(const {room} of [...getFolders().rooms.values()]){
+   let links;try{links=s.links(room);}catch{continue;}
+   const job=works.get(roomKey(room))?.job;
+   if(job?.status==='completed'&&job.changed?.length&&path.relative(job.root||'',rootFor(room))===''&&s.load(room).adopted!==job.id)try{
+    syncGuard(room);s.load(room).adopted=job.id;s.save(room);
+    const made=await syncLocked(room,()=>s.adoptPages(room,job.changed,'agent'));
+    for(const m of made)if(!m.known)publish(room,{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'done',text:'Design linked "'+String(getDesign(room).state().artboards.find(a=>a.id===m.artboardId)?.name||'').replace(/"/g,' ')+'" / '+m.page+'.'});
+   }catch(e){global.__kantorLog('design sync adopt: '+String(e.message||e));}
+   for(const l of links.filter(l=>l.auto)){
+    // Half-typed work is left alone for one tick; a busy room is tried again later.
+    if(!await s.due(room,l)||manualOps.has(roomKey(room)))continue;try{syncGuard(room);}catch{continue;}
+    try{const before=l.report?.items?.filter(i=>i.kind==='conflict').length||0,r=await syncLocked(room,()=>s.sync(room,l.artboardId,{by:'auto'})),after=r.report.items.filter(i=>i.kind==='conflict').length;
+     if(after>before)publish(room,{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'attention',text:require('./gateway/design-sync-chat').outcome({name:getDesign(room).state().artboards.find(a=>a.id===l.artboardId)?.name,page:l.page},r)});}
+    catch(e){s.giveUp(l);global.__kantorLog('design sync auto: '+String(e.message||e));}
+   }
+  }
+ }catch(e){global.__kantorLog('design sync tick: '+String(e.message||e));}finally{syncTicking=false;}
+}
+const syncTimer=setInterval(()=>void syncTick(),4000);syncTimer.unref?.();
+async function projectPages(root){
+ const out=[],walk=async(dir,rel,depth)=>{if(out.length>=200||depth>4)return;for(const x of await fs.promises.readdir(dir,{withFileTypes:true}).catch(()=>[])){const p=rel?rel+'/'+x.name:x.name;try{require('./gateway/workspace').relative(p);}catch{continue;}if(x.isDirectory())await walk(path.join(dir,x.name),p,depth+1);else if(x.isFile()&&/\.html?$/i.test(x.name))out.push(p);if(out.length>=200)return;}};
+ await walk(root,'',0);return out.sort((a,b)=>a.split('/').length-b.split('/').length||a.localeCompare(b));
+}
+// Both pictures of one screen side by side, and how much of the area differs.
+async function syncPictures(room,artboardId){
+ const mark=await getSync().mark(mustRoot(room),getSync().link(room,artboardId)),V=require('./gateway/design-vision'),stamp=()=>({label:'',code:''}),design=await designJobs.look({state:getDesign(room).state(),artboardId,stamp:stamp()}),page=await designJobs.lookCode({room,artboardId,stamp:stamp()});
+ // The bridge turns a file address into a loadable one only under the name "preview".
+ const preview=id=>{const f=getAttachments().items.get(id);return {preview:f?getAttachments().public(f).preview:null};};
+ return {artboardId,at:new Date().toISOString(),mark,revision:getDesign(room).state().revision,design:preview(design.fileId),page:preview(page.fileId),difference:V.changedShare(design.facts,page.facts)};
+}
+ipcMain.handle('design:sync',async(e,p)=>{
+ if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
+ try{
+  const room=roomName(p?.room),s=getSync(),id=String(p?.artboardId||''),a=String(p?.action||'');let result=null;
+  if(a==='pages')return {ok:true,pages:await projectPages(mustRoot(room))};
+  if(a==='check')result=await s.check(room,id);
+  else if(a==='pictures')result=await syncPictures(room,id);
+  else if(a==='sync')result=await syncLocked(room,()=>s.sync(room,id,{direction:p.direction||'both',choices:p.choices||null}));
+  else if(a==='generate')result=await syncLocked(room,()=>s.generate(room,id,p.page||''));
+  else if(a==='connect')result=await syncLocked(room,()=>s.connect(room,id,p.page));
+  else if(a==='import')result=await syncLocked(room,()=>s.importPage(room,p.page,p.width));
+  else if(a==='undo')result=await syncLocked(room,()=>s.undo(room,id));
+  else if(a==='unlink')result=s.unlink(room,id);
+  else if(a==='auto')result=s.setAuto(room,id,p.on===true);
+  else throw Error('Tindakan sinkron tidak dikenal.');
+  return {ok:true,result,sync:await s.view(room)};
+ }catch(err){return {ok:false,error:String(err.message||err)};}
+});
 const designJobs=new DesignJobs({
  canvasFor:getDesign,
- send:(member,prompt,room,id,cancel)=>sendQueued(member,prompt,room,true,[],taskScope(room,'design-'+id),{cancel,fixedModel:true})
+ lookCode:async({room,artboardId,stamp})=>{
+  const shot=await getSync().picture(room,artboardId,stamp),bytes=await fs.promises.readFile(getAttachments().resolve([shot.files[0].id])[0].path);
+  return {fileId:shot.files[0].id,board:shot.board,view:shot.view,facts:require('./gateway/design-vision').measure(bytes,shot.view,shot.board)};
+ },
+ linked:(room,boards)=>{const b=getSync().brief(room,boards.length?boards:null);return b?'\n'+b+'\nThese screens already have code. Change their elements in place and keep the element ids; do not delete and recreate them. SYNERA carries your saved changes to the page.':'';},
+ onChange:(room,job)=>{
+  try{getUnified().designChanged(room,job);}catch(e){global.__kantorLog('Unified checkpoint: '+String(e.message||e));throw e;}
+  for(const w of job.workers||[])workStatus(room,w.name,job.running&&['working','queued','planned','paused'].includes(w.status)?'Design Studio: '+(['queued','planned'].includes(w.status)?w.status:w.detail||w.status):null);
+ },
+ send:(member,prompt,room,id,cancel,{files=[],part=0,judge=false}={})=>sendQueued(member,prompt,room,true,files,taskScope(room,(judge?'look-':'design-')+id+(part?'-'+part:'')),{cancel,fixedModel:true}),
+ // One picture for one agent to judge. The code in "stamp" is written only in it.
+ looking:()=>getAutomationPrefs().enabled('designVision'),
+ look:async({state,artboardId,stamp})=>{
+  const name=state.artboards.find(a=>a.id===artboardId)?.name||'artboard',shot=await require('./gateway/design-shot').shootBoard({state,artboardId,stamp,capture:(url,w,h)=>captureLocal(url,w,h,'nilai-'+name)});
+  const bytes=await fs.promises.readFile(getAttachments().resolve([shot.files[0].id])[0].path);
+  return {fileId:shot.files[0].id,board:shot.board,view:shot.view,facts:require('./gateway/design-vision').measure(bytes,shot.view,shot.board)};
+ },
+ onVision:({room,row})=>{getVision(room).add(row);global.__kantorLog('design look by '+row.by+' kind='+row.kind+' status='+row.status+' pictures='+row.boards.length+' findings='+row.findings.length);},
+ sharing:()=>getAutomationPrefs().enabled('designShots'),
+ share:({room,jobId,member,artboardId,note,reason})=>shareDesign(room,artboardId,{name:member,note,reason,designJobId:jobId}),
+ say:({room,member,text,vision})=>publish(room,{id:randomUUID(),name:member,ok:true,kind:'design-note',text,...(vision?{designVision:vision}:{})})
 });
+// What agents saw in the pictures of a room, newest last. Kept beside the design.
+const visionLogs=new Map();
+function getVision(room){const key=roomKey(roomName(room));if(!visionLogs.has(key))visionLogs.set(key,new (require('./gateway/design-vision').VisionLog)(path.join(app.getPath('userData'),'data','design-vision',key+'.json')));return visionLogs.get(key);}
+function visionView(room){
+ const preview=id=>{const f=getAttachments().items.get(id);return f?getAttachments().public(f).preview:null;};
+ return {enabled:getAutomationPrefs().enabled('designVision'),judge:designJobs.judgeStatus(room),rows:getVision(room).list().map(r=>({...r,boards:r.boards.map(b=>({...b,preview:preview(b.fileId)}))}))};
+}
+ipcMain.handle('design:look',async(e,p)=>{
+ if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
+ try{
+  const room=roomName(p?.room),members=scopeRoster(p||{},room);if(members.length!==1)throw Error('Pilih satu anggota untuk menilai gambar.');
+  const id=memberIdOf(members[0]);if(getUnified().busy(room))throw Error('Tunggu tugas desain di ruang ini selesai dulu.');
+  if(p?.compare===true)getSync().link(room,String(p?.artboardId||''));
+  if(busy.has(id)||sendQueue.lanes.has(id)||recoveryLocks.has(id))throw Error(members[0].name+' sedang mengerjakan hal lain. Coba lagi sebentar.');
+  if(require('./gateway/account-hold').heldElsewhere({id,engine:null,works,memberIdOf,manager:getBrowserManager(),journal:getSendJournal()}))throw Error(members[0].name+' masih punya kiriman yang belum terkonfirmasi. Pilih anggota lain.');
+  return {ok:true,judge:designJobs.judge({room,member:members[0],artboardId:String(p?.artboardId||''),note:typeof p?.note==='string'?p.note:'',compare:p?.compare===true})};
+ }catch(err){return {ok:false,error:String(err.message||err)};}
+});
+// Picture of a saved artboard in the room chat. It shows what is saved, nothing more.
+async function shareDesign(room,artboardId,{name,note='',reason='progress',designJobId=null}){
+ const shot=await require('./gateway/design-shot').shootBoard({state:getDesign(room).state(),artboardId,capture:(url,w,h)=>captureLocal(url,w,h,'desain-'+(getDesign(room).state().artboards.find(a=>a.id===artboardId)?.name||'artboard'))});
+ publish(room,{id:randomUUID(),name,ok:true,kind:'design-shot',text:'',files:shot.files,designShot:{board:shot.board.name,artboardId,revision:shot.revision,reason,note:String(note||'').slice(0,300),designJobId}});
+ return {board:shot.board,revision:shot.revision};
+}
+function noteDesign(room,text,to){
+ const note=designJobs.addNote(room,{text,to});if(!note)return null;
+ return {note,reply:{id:randomUUID(),name:'SYNERA Sistem',ok:true,level:'done',text:'Design note passed to '+note.to.join(', ')+'.'}};
+}
+ipcMain.handle('design:note',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const room=roomName(p?.room),r=noteDesign(room,p?.text,Array.isArray(p?.to)?p.to.map(String):[]);if(!r)throw Error('Tidak ada tugas desain yang sedang berjalan di ruang ini.');return {ok:true,to:r.note.to,job:designJobs.status(room)};}catch(err){return {ok:false,error:String(err.message||err)};}});
+ipcMain.handle('design:share',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const r=await shareDesign(roomName(p?.room),String(p?.artboardId||''),{name:'Design Studio',note:typeof p?.note==='string'?p.note:'',reason:'owner'});return {ok:true,...r};}catch(err){return {ok:false,error:String(err.message||err)};}});
+ipcMain.handle('design:audit',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{return {ok:true,report:require('./gateway/design-audit').audit(getDesign(roomName(p?.room)).state(),{artboardIds:p?.artboardId?[String(p.artboardId)]:null})};}catch(err){return {ok:false,error:String(err.message||err)};}});
 ipcMain.handle('design:start',async(e,p)=>{
  if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
  try{
   const room=roomName(p?.room),members=scopeRoster(p||{},room);
   if(!members.length||members.some(m=>busy.has(memberIdOf(m))||sendQueue.lanes.has(memberIdOf(m))))throw Error('Selected agents must be idle.');
   if(busyJob(getWork(room).status())||starting.has(roomKey(room)))throw Error('Stop or finish the active project first.');
-  return {ok:true,job:designJobs.start({room,task:p?.task,members,artboardId:p?.artboardId})};
+  const r=getUnified().start({room,kind:'design',task:p?.task,designMembers:members,artboardId:p?.artboardId,source:'studio'});return {ok:true,job:r.job,unified:r.run};
  }catch(err){return {ok:false,error:String(err.message||err)};}
 });
 ipcMain.handle('design:stop',async(e,p)=>{
  if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};
- try{return {ok:true,job:designJobs.stop(roomName(p?.room))};}catch(err){return {ok:false,error:String(err.message||err)};}
+ try{const room=roomName(p?.room);if(getUnified().busy(room))getUnified().stop(room);return {ok:true,job:designJobs.status(room),unified:getUnified().view(room)};}catch(err){return {ok:false,error:String(err.message||err)};}
 });
 
-function designFile(room){return designFileForRoom(app.getPath('userData'),roomName(room));} function getDesign(room){return openDesignDocument(designFile(room));}
+function designFile(room){return designFileForRoom(app.getPath('userData'),roomName(room));} function getDesign(room){const c=openDesignDocument(designFile(room));c.agentWriteGuard=()=>!getUnified().reserved(room)&&!ownerCheckpoint(room);return c;}
 
-ipcMain.handle('design:state',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{return {ok:true,state:getDesign(p?.room).state(),job:designJobs.status(roomName(p?.room))};}catch(err){return {ok:false,error:String(err.message||err)};}});
-ipcMain.handle('design:apply',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const room=roomName(p?.room),op=String(p?.op||'');if(['replace_state'].includes(op))throw Error('Use granular edit operations.');if(designJobs.status(room)?.running&&['undo','redo'].includes(op))throw Error('Stop the design job before document-wide undo/redo.');const r=getDesign(room).apply('user',op,{...(p?.args||{}),expectedRevision:p?.expectedRevision});if(op==='set_paused'&&p?.args?.takeover&&p.args.paused)designJobs.stop(room,p.args.member);return {ok:true,result:r,state:getDesign(room).state(),job:designJobs.status(room)};}catch(err){return {ok:false,error:String(err.message||err),state:getDesign(p?.room).state()};}});
+async function ownerTakeoverControl(room,p,u,j){
+ await hydrateRooms();const engine=getWork(room),job=engine.job;
+ if(!j||j.kind!=='integrated'||j.codeJobId!==job?.id||p.runId!==j.id||p.codeJobId!==job.id||p.confirm!==true)throw Error('Confirm the exact integrated task checkpoint.');
+ if(Array.isArray(p.members)){
+  const roster=p.members.filter(m=>m?.connected===true);
+  const identity=m=>[memberIdOf(m),m.name,serviceIdOf(m),String(m.role||'')].join('|');
+  if(new Set(roster.map(memberIdOf)).size!==roster.length||job.members.some(m=>!roster.some(x=>identity(x)===identity(m))))throw Error('Current connected roster changed.');
+  lastRosters.set(room,roster);
+ }
+ if(p.action==='takeover-request')engine.requestTakeover();
+ else if(p.action==='takeover-begin')engine.beginTakeover();
+ else if(p.action==='takeover-preview'){if(p.takeoverId!==job.takeover?.id)throw Error('Owner checkpoint mismatch.');engine.previewTakeover();}
+ else if(p.action==='takeover-return'){
+  if(p.takeoverId!==job.takeover?.id||typeof p.digest!=='string')throw Error('Confirm the exact owner diff.');
+  const approved=engine.adoptTakeover(p.digest);
+  try{u.adoptOwnerHandoff(room,approved);engine.launchTakeover();}
+  catch(e){const run=u.load(room);u.checkpoint(run,'blocked','Owner handoff not launched; inspect saved checkpoint. '+String(e.message||e));throw e;}
+ }else throw Error('Unknown takeover control');
+}
+async function inspectBlockedTaskSession(room,p,u){
+ const v=u.view(room),j=u.status(room),engine=getWork(room),job=engine.job;
+ if(!v?.canRecover||p.confirm!==true||p.runId!==v.id||p.codeJobId!==v.codeJobId||p.member!==v.recoverMember||job?.id!==j?.codeJobId||engine.running||!['paused','blocked'].includes(job.status))throw Error('Confirm the exact blocked task session first.');
+ const m=job.members.find(m=>m.name===p.member);
+ if(!m||!job.workers.some(w=>w.name===m.name&&w.status==='blocked'))throw Error('Blocked task member mismatch.');
+ assertMemberPermissions(mustRoot(room),[m]);
+ const member=rememberMember(m),id=member.id,scope=taskScope(room,job.id),key=id+'|'+scope;
+ if(sendQueue.has(id)||busy.has(id)||recoveryLocks.has(id))throw Error('Agent is busy; wait for the settled task.');
+ const manager=getBrowserManager();
+ recoveryLocks.add(id);
+ try{
+  const receipt=getSendJournal().get(key);const receiptRoute=require('./gateway/send-journal').receiptRoute(receipt,member.service,manager.registry,key);const session=await manager.ensureBrowser(id,member.service,{scope,visible:true,label:'Inspect blocked task '+member.name,receiptRoute});
+  if(session.roomContext?.key!==key)throw Error('Original task scope mismatch.');
+  const state=await createAdapter(member.service).readReply(session);
+  const mapped=manager.registry.get(key,member.service),proof=receipt&&require('./gateway/session-recover').receiptIdentity({key,service:member.service,registry:manager.registry,receipt,state});
+  const health=await require('./gateway/session-health').inspectHealth(createAdapter(member.service),session,member.service,{first:state});
+  const inspection={receiptPresent:!!receipt,mapped:!!mapped,verifiedOriginal:!!proof,providerActivity:health.activity,composer:health.composer,generating:health.generating,authRequired:health.authRequired,providerActionRequired:health.providerActionRequired,health};
+  global.__kantorLog?.('blocked-task-health '+JSON.stringify({job:job.id,member:member.name,service:member.service,inspection}));return inspection;
+ }finally{recoveryLocks.delete(id);}
+}
+ipcMain.handle('unified:control',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const room=roomName(p?.room),u=getUnified(),j=u.status(room);if(String(p?.action||'').startsWith('takeover-'))await ownerTakeoverControl(room,p,u,j);else if(p?.action==='stop')u.stop(room);else if(p?.action==='resume')await u.resume(room);else if(p?.action==='inspect-session'){const inspection=await inspectBlockedTaskSession(room,p,u);return {ok:true,unified:u.view(room),inspection};}else if(p?.action==='recover'){const v=u.view(room);if(p.confirm!==true||!v?.canRecover||p.runId!==v.id||p.codeJobId!==v.codeJobId||p.member!==v.recoverMember)throw Error('Confirm the exact blocked task session first.');await u.recover(room);}else if(p?.action==='cancel'){if(j?.phase!=='blocked'||designJobs.status(room)?.running||getWork(room).running||manualOps.has(roomKey(room)))throw Error('Wait for active turns to settle first');if(j.codeJobId&&getWork(room).job?.id===j.codeJobId&&['paused','blocked'].includes(getWork(room).job.status))getWork(room).abandon();u.cancel(room);}else throw Error('Unknown unified control');return {ok:true,unified:u.view(room)};}catch(err){return {ok:false,error:String(err.message||err)};}});
+ipcMain.handle('design:state',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{return {ok:true,sync:await getSync().view(roomName(p?.room)).catch(err=>({root:true,busy:null,links:[],error:String(err.message||err)})),vision:visionView(roomName(p?.room)),state:getDesign(p?.room).state(),job:designJobs.status(roomName(p?.room))||getUnified().status(roomName(p?.room))?.designJob||null,unified:getUnified().view(roomName(p?.room))};}catch(err){return {ok:false,error:String(err.message||err)};}});
+ipcMain.handle('design:apply',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const room=roomName(p?.room),op=String(p?.op||'');if(['replace_state'].includes(op))throw Error('Use granular edit operations.');const {NOTE_OPS}=require('./gateway/design-ops');if(getUnified().reserved(room)&&!NOTE_OPS.has(op))throw Error('Design revision is reserved for development. Pause the project before editing.');if(designJobs.status(room)?.running&&['undo','redo'].includes(op))throw Error('Stop the design job before document-wide undo/redo.');const engine=getWork(room),job=ownerCheckpoint(room),canvas=getDesign(room);
+let before=null;
+if(job){
+ if(!engine.authorizeTakeover({job,stage:'edit'})||NOTE_OPS.has(op)||['set_paused','undo','redo','export_design','get_canvas_state','inspect_element','capture_artboard','audit_design','replace_state'].includes(op)||!require('./gateway/design-canvas').DESIGN_OPS.includes(op))throw Error('Only granular owner edits are allowed during takeover.');
+ before=canvas.state();require('./gateway/human-takeover').assertOwner(job,before);
+ if(p?.expectedRevision!==before.revision||job.takeover.designOps.length>=50)throw Error('Owner canvas revision or edit budget changed.');
+}
+const args={...(p?.args||{}),expectedRevision:NOTE_OPS.has(op)?undefined:p?.expectedRevision};const r=job?canvas.applyOwnerTakeover(op,args):canvas.apply('user',op,args);
+if(job){require('./gateway/human-takeover').recordCanvas(job,before,canvas.state(),op);engine.save();}if(op==='set_paused'&&p?.args?.takeover&&p.args.paused)designJobs.stop(room,p.args.member);return {ok:true,result:r,state:getDesign(room).state(),job:designJobs.status(room)};}catch(err){return {ok:false,error:String(err.message||err),state:getDesign(p?.room).state()};}});
 const {safeDirectory,saveRaster}=require('./gateway/design-export-raster');
-function designExportDir(room){const root=rootFor(room);return safeDirectory(root?path.join(mustRoot(room),'design-export'):path.join(app.getPath('userData'),'design-export',roomKey(room)));}
+function designExportDir(room){assertTakeoverRoot(room,rootFor(room));if(ownerCheckpoint(room))throw Error('Export blocked while owner checkpoint is reserved.');const root=rootFor(room);return safeDirectory(root?path.join(mustRoot(room),'design-export'):path.join(app.getPath('userData'),'design-export',roomKey(room)));}
 ipcMain.handle('design:capture',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const c=getDesign(roomName(p?.room)),s=c.state(),r=c.apply('user','capture_artboard',{artboardId:p?.artboardId});return {ok:true,svg:r.svg,artboard:r.artboard,revision:s.revision};}catch(err){return {ok:false,error:String(err.message||err)};}});
 ipcMain.handle('design:save-rendered',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{const room=roomName(p?.room),s=getDesign(room).state(),board=s.artboards.find(a=>a.id===p?.artboardId);if(!board||s.revision!==p?.revision)throw Error('Artboard changed during export; export again');return saveRaster(designExportDir(room),board,p?.format,p?.base64);}catch(err){return {ok:false,error:String(err.message||err)};}});
 ipcMain.handle('design:export',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{
@@ -1175,6 +1660,14 @@ ipcMain.handle('skill:approve',async(e,p)=>{if(!mainSender(e))return {ok:false,e
 ipcMain.handle('skill:reject',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{getSkills().rejectPending(p?.id);return {ok:true,skills:getSkills().list(),pending:getSkills().pending()};}catch(err){return {ok:false,error:String(err.message||err)};}});
 ipcMain.handle('skill:toggle',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{getSkills().setEnabled(p?.id,p?.enabled);return {ok:true,skills:getSkills().list(),pending:getSkills().pending()};}catch(err){return {ok:false,error:String(err.message||err)};}});
 ipcMain.handle('skill:remove',async(e,p)=>{if(!mainSender(e))return {ok:false,error:'Tidak diizinkan.'};try{getSkills().remove(p?.id);return {ok:true,skills:getSkills().list(),pending:getSkills().pending()};}catch(err){return {ok:false,error:String(err.message||err)};}});
+
+// Members and groups live in the WebView storage; this is their copy in app data.
+const rosterFile=()=>path.join(app.getPath('userData'),'data','workspace-roster.json');
+ipcMain.handle('roster:save',async(e,p)=>{if(!mainSender(e)||!Array.isArray(p?.members)||!Array.isArray(p?.groups)||p.members.length>500||p.groups.length>500||[...p.members,...p.groups].some(x=>!x||typeof x!=='object'))return {ok:false};
+ const next={schema:1,members:p.members,groups:p.groups};if(JSON.stringify(next).length>30*1024*1024)return {ok:false};
+ require('./gateway/safe-json').saveJson(rosterFile(),next);return {ok:true};});
+ipcMain.handle('roster:load',async e=>{if(!mainSender(e))return {ok:false};const v=require('./gateway/safe-json').loadJson(rosterFile(),{check:x=>Array.isArray(x.members)&&Array.isArray(x.groups)}).value;return {ok:true,members:v?.members||[],groups:v?.groups||[]};});
+ipcMain.handle('data:notices',async e=>mainSender(e)?{ok:true,notices:require('./gateway/safe-json').takeNotices()}:{ok:false});
 
 ipcMain.handle('dev:health',async e=>{
  if(!mainSender(e))return {ok:false};

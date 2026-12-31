@@ -62,7 +62,7 @@ async function inspectImage(filePath){
 class AttachmentStore {
   constructor(root) { this.root=root; this.items=new Map(); this.index=path.join(root,'attachment-index.json');
     try {
-      const list=JSON.parse(fs.readFileSync(this.index,'utf8'));
+      const list=require('./safe-json').loadJson(this.index,{check:Array.isArray}).value;
       for(const x of Array.isArray(list)?list:[]){try{
         if(!/^[0-9a-f-]{36}$/i.test(x?.id||'')||typeof x.name!=='string'||safeName(x.name)!==x.name)continue;
         const artifact=x.artifact&&isArtifactURL(x.artifact.url)&&/^[a-z0-9-]{1,100}$/.test(x.artifact.memberId||'')?x.artifact:null;
@@ -79,7 +79,7 @@ class AttachmentStore {
   persist(){
     fs.mkdirSync(this.root,{recursive:true});
     const rows=[...this.items.values()].map(({id,name,size,kind,width,height,quality,artifact})=>({id,name,size,kind,width,height,quality,artifact}));
-    const tmp=this.index+'.tmp';fs.writeFileSync(tmp,JSON.stringify(rows,null,2));fs.renameSync(tmp,this.index);
+    require('./safe-json').saveJson(this.index,rows);
   }
   public(item) { return {id:item.id,name:item.name,size:item.size,kind:item.kind,preview:['image','video'].includes(item.kind)?pathToFileURL(item.path).href:null,width:item.width||null,height:item.height||null,quality:item.quality||null,artifact:!!item.artifact}; }
   artifact(id){const item=this.items.get(id);if(!item?.artifact)throw err('ARTIFACT_UNKNOWN','Artifact tidak ditemukan.');return item.artifact;}

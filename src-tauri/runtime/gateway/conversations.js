@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
+const {loadJson,saveJson}=require('./safe-json');
 const PROVIDER_HOST={muse:'muse.ai',chatgpt:'chatgpt.com',claude:'claude.ai',gemini:'gemini.google.com'};
 function conversationUrl(service,value){
  try{const u=new URL(value);if(u.protocol!=='https:'||u.hostname!==PROVIDER_HOST[service]||u.username||u.password)return null;
@@ -13,8 +14,8 @@ const museFresh=s=>{try{const u=new URL(s?.pageKey);return u.origin==='https://m
 const blank=s=>!!s?.composer&&!s.authRequired&&!s.generating&&!s.mediaPending&&!['active','waiting','dormant'].includes(s.providerActivity?.state)&&!s.pendingAttachment&&!String(s.composerText||'').trim()&&!s.count&&!s.userCount&&!String(s.text||'').trim()&&!(s.media||[]).length;
 function contextError(msg){return Object.assign(Error(msg),{code:'CONTEXT_MISMATCH'});}
 class ConversationRegistry{
- constructor(file){this.file=file;this.records=new Map();if(file)try{for(const [key,v] of Object.entries(JSON.parse(fs.readFileSync(file,'utf8'))))if(v?.service&&conversationUrl(v.service,v.url))this.records.set(key,v);}catch{}}
- save(){if(!this.file)return;fs.mkdirSync(path.dirname(this.file),{recursive:true});const tmp=this.file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(Object.fromEntries(this.records),null,2));fs.renameSync(tmp,this.file);}
+ constructor(file){this.file=file;this.records=new Map();if(file)for(const [key,v] of Object.entries(loadJson(file).value||{}))if(v?.service&&conversationUrl(v.service,v.url))this.records.set(key,v);}
+ save(){if(this.file)saveJson(this.file,Object.fromEntries(this.records));}
  get(key,service){const v=this.records.get(key);return v?.service===service?v:null;}
  owner(service,url,key){const known=conversationUrl(service,url);if(!known)return null;for(const [k,v] of this.records)if(k!==key&&v.service===service&&v.url===known)return k;return null;}
  // Separate account profiles may legitimately have identical URL paths; keys include member id.

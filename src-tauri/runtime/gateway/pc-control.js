@@ -9,6 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
+const { loadJson, saveJson } = require('./safe-json');
 const LEVELS = ['penuh', 'folder', 'chat'];
 const MAX_READ = 256 * 1024;
 const MAX_WRITE = 1024 * 1024;
@@ -18,17 +19,18 @@ const memberKey = (m) => String(m || '').trim().toLowerCase().replace(/[^a-z0-9]
 
 class PermissionStore {
   constructor(file) { this.file = file; this.data = this.load(); this.mtime = 0; try { this.mtime = fs.statSync(file).mtimeMs; } catch {} }
-  load() { try { return JSON.parse(fs.readFileSync(this.file, 'utf8').replace(/^\uFEFF/, '')); } catch { return {}; } }
+  // Kalau file izin rusak dan salinannya juga hilang, jangan diam-diam
+  // menaikkan anggota "chat" ke "folder": semua turun ke chat sampai diatur ulang.
+  load() { const r = loadJson(this.file); if (r.state !== 'lost') return r.value || {}; this.data = { _lost: true }; this.save(); return this.data; }
   save() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2), { mode: 0o600 });
+    saveJson(this.file, this.data, { mode: 0o600 });
     try { this.mtime = fs.statSync(this.file).mtimeMs; } catch {}
   }
   get(member) {
     try { const m = fs.statSync(this.file).mtimeMs; if (m !== this.mtime) { this.data = this.load(); this.mtime = m; } } catch {}
     const rec = this.data[memberKey(member)] || {};
     return {
-      level: LEVELS.includes(rec.level) ? rec.level : 'folder',
+      level: LEVELS.includes(rec.level) ? rec.level : this.data._lost ? 'chat' : 'folder',
       folder: rec.folder || '',
       allowSensitive: rec.allowSensitive === true,
     };
@@ -45,7 +47,7 @@ class PermissionStore {
     return next;
   }
   remove(member) { const key = memberKey(member); if (key && Object.prototype.hasOwnProperty.call(this.data, key)) { delete this.data[key]; this.save(); } }
-  all() { return this.data; }
+  all() { const { _lost, ...members } = this.data; return members; }
 }
 
 function isSensitive(p) {
@@ -181,7 +183,7 @@ class PcControl {
         if (Buffer.byteLength(content) > MAX_WRITE) throw Error('Isi file terlalu besar');
         fs.mkdirSync(path.dirname(f), { recursive: true });
         const tmp = f + '.synera-tmp';
-        fs.writeFileSync(tmp, content); fs.renameSync(tmp, f);
+        fs.writeFileSync(tmp, content); require('./atomic-replace').replaceFile(tmp, f);
         return { path: f, bytes: Buffer.byteLength(content) };
       }
       case 'file.delete': {

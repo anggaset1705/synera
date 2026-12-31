@@ -1,12 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use std::{collections::HashMap, io::{BufRead, BufReader, Write}, path::{Path,PathBuf}, process::{Child,ChildStdin,Command,Stdio}, sync::{Arc,Mutex}, time::Duration};
+use std::{collections::HashMap, io::{BufRead, BufReader, Write}, path::{Path,PathBuf}, process::{Child,ChildStdin,ChildStdout,Command,Stdio}, sync::{Arc,Mutex}, time::Duration};
 use serde_json::{json,Value};
 use tauri::{AppHandle,Emitter,LogicalPosition,LogicalSize,Manager,Position,Rect,Size,WebviewBuilder,WebviewWindow,WebviewWindowBuilder,WebviewUrl,WindowBuilder,WindowEvent};
 use tokio::sync::oneshot;
 use base64::{Engine,engine::general_purpose::STANDARD};
 use tauri_plugin_dialog::DialogExt;
 
-mod dm; type Reply = Result<Value,String>;
+mod dm; mod single; mod splash; type Reply = Result<Value,String>;
 struct Download { service:String, expected:String, token:String, path:PathBuf, limit:u64, claimed:bool, cancelled:bool, opaque_image:bool }
 fn allowed_download(service:&str,url:&tauri::Url)->bool {
  let suffixes:&[&str]=match service{
@@ -55,7 +55,7 @@ fn log_download_gate(root:&PathBuf,service:&str,stage:&str,url:&tauri::Url,detai
   let _=writeln!(f,"{service} {stage} scheme={} host={} blob_origin={embedded} {detail}",url.scheme(),url.host_str().unwrap_or("(none)"));
  }
 }
-struct Bridge { downloads: Mutex<HashMap<String,Download>>, input: Mutex<ChildStdin>, child: Mutex<Child>, pending: Mutex<HashMap<String,oneshot::Sender<Reply>>>, seq: std::sync::atomic::AtomicU64, root: PathBuf }
+struct Bridge { downloads: Mutex<HashMap<String,Download>>, input: Mutex<ChildStdin>, child: Mutex<Child>, pending: Mutex<HashMap<String,oneshot::Sender<Reply>>>, seq: std::sync::atomic::AtomicU64, closing: std::sync::atomic::AtomicBool, root: PathBuf }
 impl Bridge {
  fn send(&self,v:Value)->Result<(),String>{let mut i=self.input.lock().map_err(|e|e.to_string())?; writeln!(i,"{}",v).map_err(|e|e.to_string())?; i.flush().map_err(|e|e.to_string())}
 }
@@ -270,7 +270,8 @@ async fn preview(app:AppHandle,b:Arc<Bridge>,p:Value)->Reply{
  if !matches!(url.scheme(),"http"|"https")||!matches!(url.host_str(),Some("localhost"|"127.0.0.1"|"[::1]"))||!url.username().is_empty()||url.password().is_some(){return Err("Only local project preview is accepted".into())}
  let origin=url.origin().ascii_serialization();
  let nav_origin=origin.clone();
- let id=format!("agent-preview-{}",b.seq.fetch_add(1,std::sync::atomic::Ordering::Relaxed));
+ let started=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d|d.as_millis()).unwrap_or(0);
+ let id=format!("agent-preview-{started}-{}",b.seq.fetch_add(1,std::sync::atomic::Ordering::Relaxed));
  let dir=b.root.join("preview").join(&id);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
  let width=num(&p,"width",1280).clamp(320,1920);let height=num(&p,"height",900).clamp(240,1200);
  let w=WebviewWindowBuilder::new(&app,&id,WebviewUrl::External(tauri::Url::parse("about:blank").unwrap()))
@@ -291,7 +292,9 @@ async fn preview(app:AppHandle,b:Arc<Bridge>,p:Value)->Reply{
   tokio::time::sleep(Duration::from_millis(800)).await;
   cdp(w.clone(),"Page.captureScreenshot".into(),json!({"format":"png","fromSurface":true})).await
  }.await;
- let _=w.destroy();let _=std::fs::remove_dir_all(&dir);
+ let _=w.destroy();
+ // WebView2 holds its folder for a moment after the window is gone.
+ tauri::async_runtime::spawn(async move{for _ in 0..20{if std::fs::remove_dir_all(&dir).is_ok()||!dir.exists(){return}tokio::time::sleep(Duration::from_millis(500)).await;}});
  result
 }
 
@@ -535,20 +538,75 @@ fn normal_path(p:PathBuf)->PathBuf{
  if let Some(v)=s.strip_prefix(r"\\?\") {return PathBuf::from(v)}
  p
 }
-fn start(app:&AppHandle)->Result<(),String>{
- let root=normal_path(app.path().app_local_data_dir().map_err(|e|e.to_string())?);std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
- std::fs::write(root.join("startup.log"),"Tauri setup entered\n").map_err(|e|e.to_string())?;
- let runtime=normal_path(app.path().resource_dir().map_err(|e|e.to_string())?).join("runtime");
- let runtime=if runtime.join("engine.js").exists(){runtime}else{Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime")};
- let mut c=Command::new(runtime.join("node.exe"));c.arg("engine.js").current_dir(&runtime).env("SYNERA_DATA",&root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(std::fs::File::create(root.join("engine-errors.log")).map_err(|e|e.to_string())?);
+// Startup times only (no content), so a slow start can be explained later.
+fn boot_mark(root:&Path,label:&str){
+ static T0:std::sync::OnceLock<std::time::Instant>=std::sync::OnceLock::new();
+ let ms=T0.get_or_init(std::time::Instant::now).elapsed().as_millis();
+ if let Ok(mut f)=std::fs::OpenOptions::new().create(true).append(true).open(root.join("startup.log")){let _=writeln!(f,"{ms} ms {label}");}
+}
+// Swaps the opening logo for the main window, once.
+fn reveal(w:&WebviewWindow,logo:&splash::Splash){
+ static DONE:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+ if DONE.swap(true,std::sync::atomic::Ordering::SeqCst){return}
+ let _=w.show();let _=w.set_focus();let logo=logo.clone();
+ std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(140));logo.close();});
+}
+// The local engine starts first and works while WebView2 is still opening.
+// The window has the opening screen's colour, so it is never a white sheet.
+fn open_main(app:&tauri::App,logo:splash::Splash)->Result<(),String>{
+ let root=normal_path(app.path().app_local_data_dir().map_err(|e|e.to_string())?);
+ std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
+ let _=std::fs::write(root.join("startup.log"),"");boot_mark(&root,"setup entered");
+ let messages=start(app.handle())?;
+ let conf=app.config().app.windows.iter().find(|w|w.label=="main").cloned().ok_or("Main window configuration missing")?;
+ let marks=root.clone();let shown=logo.clone();
+ WebviewWindowBuilder::from_config(app.handle(),&conf).map_err(|e|e.to_string())?.on_page_load(move|w,p|match p.event(){tauri::webview::PageLoadEvent::Started=>boot_mark(&marks,"page started"),_=>{boot_mark(&marks,"page loaded");reveal(&w,&shown);}}).build().map_err(|e|{logo.close();e.to_string()})?;
+ // The window must appear even if the page never reports that it loaded.
+ let (late,logo)=(app.handle().clone(),logo.clone());std::thread::spawn(move||{std::thread::sleep(Duration::from_secs(8));if let Some(w)=late.get_webview_window("main"){reveal(&w,&logo)}});
+ boot_mark(&root,"window ready");std::thread::spawn(messages);Ok(())
+}
+// Returns the message loop. It must start after the main window exists: engine
+// requests that touch windows would otherwise race with its creation.
+fn spawn_engine(root:&Path,runtime:&Path)->Result<(Child,ChildStdin,ChildStdout),String>{
+ // Earlier messages stay readable: a crash must still be explainable after a restart.
+ let log=root.join("engine-errors.log");
+ if std::fs::metadata(&log).map(|m|m.len()>512*1024).unwrap_or(false){let _=std::fs::rename(&log,root.join("engine-errors.old.log"));}
+ let errors=std::fs::OpenOptions::new().create(true).append(true).open(&log).map_err(|e|e.to_string())?;
+ let mut c=Command::new(runtime.join("node.exe"));c.arg("engine.js").current_dir(runtime).env("SYNERA_DATA",root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(errors);
  #[cfg(windows)] {use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}
  let mut child=c.spawn().map_err(|e|format!("Engine unavailable: {e}"))?;
- let _=std::fs::write(root.join("startup.log"),format!("Tauri setup entered; node PID {}; runtime {}\n",child.id(),runtime.display()));let input=child.stdin.take().ok_or("Engine stdin")?;let out=child.stdout.take().ok_or("Engine stdout")?;
- let b=Arc::new(Bridge{downloads:Mutex::new(HashMap::new()),input:Mutex::new(input),child:Mutex::new(child),pending:Mutex::new(HashMap::new()),seq:std::sync::atomic::AtomicU64::new(1),root});app.manage(b.clone());app.manage(dm::DmState::default());
- let a=app.clone();std::thread::spawn(move||{
-  for line in BufReader::new(out).lines().map_while(Result::ok){
+ let input=child.stdin.take().ok_or("Engine stdin")?;let out=child.stdout.take().ok_or("Engine stdout")?;
+ Ok((child,input,out))
+}
+// Preview browsers of an earlier run; their folders were still locked back then.
+fn clear_old_previews(root:PathBuf){
+ std::thread::spawn(move||if let Ok(list)=std::fs::read_dir(root.join("preview")){for e in list.flatten(){if e.file_name().to_string_lossy().starts_with("agent-preview-")&&e.file_type().map(|t|t.is_dir()).unwrap_or(false){let _=std::fs::remove_dir_all(e.path());}}});
+}
+// At most three new starts in ten minutes; after that something is really broken.
+fn may_restart(recent:&mut Vec<std::time::Instant>,now:std::time::Instant)->bool{
+ recent.retain(|t|now.duration_since(*t)<Duration::from_secs(600));if recent.len()>=3{return false}recent.push(now);true
+}
+// Windows the stopped engine was driving. The new one does not know them, and it
+// opens its own with the same login profile when it needs them.
+fn close_orphans(app:&AppHandle,b:&Bridge){
+ for (label,view) in app.webviews(){if label!="main"&&view.window().label()=="main"{let _=view.close();}}
+ for (label,w) in app.windows(){if label!="main"{let _=w.destroy();}}
+ b.downloads.lock().unwrap().clear();if let Some(dm)=app.try_state::<dm::DmState>(){dm.clear();}
+}
+fn start(app:&AppHandle)->Result<Box<dyn FnOnce()+Send>,String>{
+ let root=normal_path(app.path().app_local_data_dir().map_err(|e|e.to_string())?);std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
+ let runtime=normal_path(app.path().resource_dir().map_err(|e|e.to_string())?).join("runtime");
+ let runtime=if runtime.join("engine.js").exists(){runtime}else{Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime")};
+ clear_old_previews(root.clone());
+ let (child,input,out)=spawn_engine(&root,&runtime)?;
+ boot_mark(&root,&format!("engine started; node PID {}; runtime {}",child.id(),runtime.display()));
+ let b=Arc::new(Bridge{downloads:Mutex::new(HashMap::new()),input:Mutex::new(input),child:Mutex::new(child),pending:Mutex::new(HashMap::new()),seq:std::sync::atomic::AtomicU64::new(1),closing:std::sync::atomic::AtomicBool::new(false),root});app.manage(b.clone());app.manage(dm::DmState::default());
+ let a=app.clone();Ok(Box::new(move||{let (mut out,mut starts)=(out,Vec::new());loop{
+  let mut reader=BufReader::new(out);let mut line=Vec::new();
+  // Bytes, not text: one broken character must not end the connection.
+  while{line.clear();matches!(reader.read_until(b'\n',&mut line),Ok(n) if n>0)}{
    if line.len()>100_000_000 {continue}
-   let Ok(v)=serde_json::from_str::<Value>(&line) else{continue};
+   let Ok(v)=serde_json::from_slice::<Value>(&line) else{continue};
    match v["type"].as_str(){
     Some("reply")=>{if let Some(tx)=b.pending.lock().unwrap().remove(v["id"].as_str().unwrap_or("")){let _=tx.send(if v["ok"]==true{Ok(v["value"].clone())}else{Err(v["error"].as_str().unwrap_or("Engine error").into())});}}
     Some("event")=>{if let Some(w)=a.get_window("main"){if let Some(name)=v["event"].as_str(){let _=w.emit(name,v["data"].clone());}}}
@@ -557,11 +615,49 @@ fn start(app:&AppHandle)->Result<(),String>{
    }
   }
   for (_,tx) in b.pending.lock().unwrap().drain(){let _=tx.send(Err("Local engine stopped".into()));}
- });Ok(())
+  let closing=||b.closing.load(std::sync::atomic::Ordering::SeqCst);
+  if closing(){return}
+  let code={let mut c=b.child.lock().unwrap();let _=c.kill();c.wait().ok().and_then(|s|s.code())};
+  boot_mark(&b.root,&format!("engine stopped, code {code:?}"));
+  close_orphans(&a,&b);
+  let tell=|last:bool|{if let Some(w)=a.get_window("main"){let _=w.emit("engine:state",json!({"restarted":!last,"final":last}));}};
+  if !may_restart(&mut starts,std::time::Instant::now()){tell(true);return}
+  std::thread::sleep(Duration::from_millis(700));if closing(){return}
+  match spawn_engine(&b.root,&runtime){
+   Ok((mut child,input,next))=>{
+    boot_mark(&b.root,&format!("engine started again; node PID {}",child.id()));
+    // The owner may have closed the app in this very moment.
+    {let mut slot=b.child.lock().unwrap();if closing(){let _=child.kill();return}*slot=child;}
+    *b.input.lock().unwrap()=input;out=next;tell(false);
+   }
+   Err(e)=>{boot_mark(&b.root,&e);tell(true);return}
+  }
+ }}))
+}
+// Asks the engine to finish and waits for it; killing it is only the last resort.
+fn stop_engine(b:&Bridge){
+ b.closing.store(true,std::sync::atomic::Ordering::SeqCst);let _=b.send(json!({"type":"shutdown"}));
+ for _ in 0..50{if !matches!(b.child.lock().unwrap().try_wait(),Ok(None)){return}std::thread::sleep(Duration::from_millis(100));}
+ let _=b.child.lock().unwrap().kill();
 }
 fn main(){
- let app=tauri::Builder::default().on_window_event(|window,event|{if window.label()=="main"{if let WindowEvent::CloseRequested{api,..}=event{api.prevent_close();window.app_handle().exit(0);}}}).plugin(tauri_plugin_dialog::init()).invoke_handler(tauri::generate_handler![engine]).setup(|app|{start(app.handle()).map_err(std::io::Error::other)?;Ok(())}).build(tauri::generate_context!()).expect("Failed to start SYNERA");
- app.run(|app,event|if let tauri::RunEvent::Exit=event{if let Some(b)=app.try_state::<Arc<Bridge>>(){let _=b.send(json!({"type":"shutdown"}));std::thread::sleep(Duration::from_millis(500));let _=b.child.lock().unwrap().kill();}});
+ let context=tauri::generate_context!();
+ let Some(single)=single::acquire(&context.config().identifier,8000) else{return};
+ let logo=splash::Splash::open();
+ let app=tauri::Builder::default().on_window_event(|window,event|{if window.label()=="main"{if let WindowEvent::CloseRequested{api,..}=event{api.prevent_close();window.app_handle().exit(0);}}}).plugin(tauri_plugin_dialog::init()).invoke_handler(tauri::generate_handler![engine]).setup(move|app|{open_main(app,logo).map_err(std::io::Error::other)?;let a=app.handle().clone();single.on_request(move||if let Some(w)=a.get_window("main"){let _=w.unminimize();let _=w.show();let _=w.set_focus();});Ok(())}).build(context).expect("Failed to start SYNERA");
+ app.run(|app,event|if let tauri::RunEvent::Exit=event{if let Some(b)=app.try_state::<Arc<Bridge>>(){stop_engine(&b);}});
+}
+
+#[cfg(test)]
+mod engine_restart_tests {
+ use super::*;
+ #[test]
+ fn a_crash_loop_ends(){
+  let t=std::time::Instant::now();let mut v=Vec::new();
+  assert!((0..3).all(|i|may_restart(&mut v,t+Duration::from_secs(i))));
+  assert!(!may_restart(&mut v,t+Duration::from_secs(4)));
+  assert!(may_restart(&mut v,t+Duration::from_secs(700)));
+ }
 }
 
 #[cfg(test)]
