@@ -5,7 +5,7 @@
 const {randomUUID}=require('crypto');
 const cap=(s,n)=>String(s||'').trim().slice(0,n);
 function planPrompt(job,nonce){
- const workers=job.workers.map(w=>{const m=job.members.find(x=>x.name===w.name);return {member:w.name,role:m?.role||'Developer'};});
+ const workers=job.workers.map(w=>{const m=job.members.find(x=>x.name===w.name);return {member:w.name,role:m?.role||'Developer',skills:Array.isArray(m?.skillCapabilities)?m.skillCapabilities.slice(0,12):[]};});
  return ['SYNERA TEAM COMMANDER. Plan only; do NOT modify files or run commands.',
   'Owner task: '+job.task,'Workspace: selected local project (use project-relative names, no absolute paths)','Allowed mode: '+job.mode,
   'Workers (assign each exactly once): '+JSON.stringify(workers),

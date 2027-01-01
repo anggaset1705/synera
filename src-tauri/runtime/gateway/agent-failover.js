@@ -73,7 +73,7 @@ function authorizeRoomReplacement({job,worker,from,to,stage,room,roster,enabled,
   if(!root||require('path').relative(root,job.root)!==''||!Number.isInteger(job.failover.designRevision)||revision!==job.failover.designRevision)return false;
   if(!job.failover.standby.some(m=>same(m,to)))return false;
   if(stage==='admit'){if(!candidates(job,worker).some(m=>same(m,to)))return false;}
-  else if(!['continue','queued','sending'].includes(stage)||worker.name!==to.name||!same(worker.replacement?.from,from)||!same(worker.replacement?.to,to))return false;
+  else if(!['continue','queued','sending','click'].includes(stage)||worker.name!==to.name||!same(worker.replacement?.from,from)||!same(worker.replacement?.to,to))return false;
   if(!Array.isArray(roster)||!roster.some(m=>m.connected===true&&same(m,from))||!roster.some(m=>m.connected===true&&same(m,to)))return false;
   return permits(from,to)===true&&!accountBusy(from,false,stage)&&!accountBusy(to,true,stage)&&scopeClear(from,false,stage)===true&&scopeClear(to,true,stage)===true;
  }catch{return false;}

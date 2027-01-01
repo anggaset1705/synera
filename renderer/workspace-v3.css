@@ -290,3 +290,25 @@
 #app[data-workspace="v3"] .composer-bottom .v3-stop-design+.btn.primary{margin-left:4px}
 .v3-seen{display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;opacity:.72}
 .v3-seen svg{flex:none}
+
+/* Keep the member editor usable on smaller displays and long custom libraries. */
+#dialog[open]:has(#agent-provider){display:flex;flex-direction:column;width:min(580px,calc(100vw - 30px));max-height:85vh;overflow:hidden}
+#dialog:has(#agent-provider) .modal-head,#dialog:has(#agent-provider) .modal-foot{flex:0 0 auto}
+#dialog:has(#agent-provider) .modal-body{min-height:0;overflow:auto;flex:1 1 auto}
+#agent-skill-list{max-height:168px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px}
+#agent-skill-list label[hidden],#agent-skill-list[hidden],#agent-skill-search[hidden]{display:none!important}
+#agent-skill-list label{overflow-wrap:anywhere}
+#agent-skill-search{margin-bottom:6px}
+/* Stage 3: measured virtual message rows; native scroll anchoring is replaced by stable row anchors. */
+#app[data-workspace="v3"] .messages{overflow-anchor:none}
+#app[data-workspace="v3"] .v3-virtual-row{display:flow-root;min-width:0}
+#app[data-workspace="v3"] .v3-virtual-spacer{width:1px;pointer-events:none;flex:none}
+#app[data-workspace="v3"] .v3-virtual-row img.chat-img,#app[data-workspace="v3"] .v3-virtual-row video.chat-video{max-width:100%;height:auto;object-fit:contain}
+
+/* Compact installed skill library. Native details preserves keyboard access. */
+#app[data-workspace="v3"] .v3-installed-skills > summary{cursor:pointer;padding:4px 0;line-height:1.5}
+#app[data-workspace="v3"] .v3-skill-count{margin-inline-start:12px;font-weight:400;color:var(--sub)}
+#app[data-workspace="v3"] .v3-installed-skills[open] > summary{margin-bottom:12px}
+#app[data-workspace="v3"] .v3-skill-pager{justify-content:center;gap:12px;padding:12px 0 0;flex-wrap:wrap}
+#app[data-workspace="v3"] .v3-skill-pager small{color:var(--sub)}
+#app[data-workspace="v3"] .v3-installed-skills .v3-skill-table{max-width:100%}

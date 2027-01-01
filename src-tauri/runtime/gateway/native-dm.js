@@ -11,9 +11,9 @@ function dmIntent(text){const raw=String(text||'');if(mediaRequested(raw)&&!/^@(
 const START={muse:'https://muse.ai/thread/new',gemini:'https://gemini.google.com/app',chatgpt:'https://chatgpt.com/',claude:'https://claude.ai/new'};
 function isStart(service,value){try{const u=new URL(value),t=new URL(START[service]);return u.protocol===t.protocol&&u.hostname===t.hostname&&!u.username&&!u.password&&u.port===t.port&&u.pathname.replace(/\/$/,'')===t.pathname.replace(/\/$/,'');}catch{return false;}}
 class NativeDmManager{
- constructor({native,file,registry,now=Date.now,adapter=createAdapter,idleMs=120000,contextFor=()=>null,onContext=()=>{},onTask=async()=>null,onClaim=()=>false,onAnswer=()=>{},controlled=false,unified=false}){
-  Object.assign(this,{native,file,registry,now,adapter,idleMs,contextFor,onContext,onTask,onClaim,onAnswer,controlled,unified});this.contextFile=file?file+'.context.json':null;this.receipts={};this.contextState=new Map();if(this.contextFile)this.receipts=loadJson(this.contextFile).value||{};
-  this.records=new Map();this.current=null;this.serial=Promise.resolve();this.saved={};
+ constructor({native,file,registry,now=Date.now,adapter=createAdapter,idleMs=120000,contextFor=()=>null,onContext=()=>{},onTask=async()=>null,onClaim=()=>false,onAnswer=()=>{},controlled=false,unified=false,policy=null,isReserved=()=>false,hasReceipt=()=>false,onVisibilityChange=()=>{},allowSleep=()=>true}){
+  Object.assign(this,{native,file,registry,now,adapter,idleMs,contextFor,onContext,onTask,onClaim,onAnswer,controlled,unified,policy,isReserved,hasReceipt,onVisibilityChange,allowSleep});this.contextFile=file?file+'.context.json':null;this.receipts={};this.contextState=new Map();if(this.contextFile)this.receipts=loadJson(this.contextFile).value||{};
+  this.records=new Map();this.current=null;this.serial=Promise.resolve();this.saved={};this.retired=0;this.probes=0;
   if(file)for(const [id,v] of Object.entries(loadJson(file).value||{}))if(/^[a-z0-9-]{1,100}$/.test(id)&&START[v?.service]&&conversationUrl(v.service,v.url))this.saved[id]={service:v.service,url:conversationUrl(v.service,v.url)};
  }
  enqueue(fn){const run=this.serial.then(fn);this.serial=run.catch(()=>{});return run;}
@@ -27,8 +27,9 @@ class NativeDmManager{
  async remember(rec){
   try{
    const url=this.valid(rec.id,rec.service,rec.room,await this.native('dm-url',{id:rec.id}));
-   if(url&&(this.saved[rec.id]?.url!==url||this.saved[rec.id]?.service!==rec.service)){this.saved[rec.id]={service:rec.service,url};this.save();}
-  }catch{}
+   if(this.records.get(rec.id)===rec&&url&&(this.saved[rec.id]?.url!==url||this.saved[rec.id]?.service!==rec.service)){this.saved[rec.id]={service:rec.service,url};this.save();}
+   return !!url;
+  }catch{return false;}
  }
  contextStatus(rec,state,message,details={}){
   const v={id:rec.id,room:rec.room,state,message,...details};const old=this.contextState.get(rec.id);
@@ -307,7 +308,7 @@ class NativeDmManager{
  async hideCurrent(){
   const rec=this.records.get(this.current);if(!rec){this.current=null;return;}
   await this.native('dm-hide',{id:rec.id});
-  rec.hiddenAt=this.now();this.current=null;
+  rec.hiddenAt=this.now();this.current=null;this.onVisibilityChange();
   await this.remember(rec);
  }
  setView(req){
@@ -318,7 +319,7 @@ class NativeDmManager{
    if(!rect||!['x','y','width','height'].every(k=>Number.isSafeInteger(rect[k])&&rect[k]>=0)||rect.width<80||rect.height<80)throw Error('Panel DM belum siap.');
    if(this.current&&this.current!==id)await this.hideCurrent();
    let rec=this.records.get(id);
-   if(rec&&rec.service!==service)throw Error('Layanan akun berubah. Buka ulang SYNERA.');
+   if(rec&&(rec.service!==service||rec.room!==room))throw Error('Identitas ruang atau layanan berubah. Buka ulang SYNERA.');
    if(!rec){
     const saved=this.saved[id]?.service===service?this.valid(id,service,room,this.saved[id].url):null;
     const old=this.registry.get(id+'|'+chatScope(room),service);
@@ -331,46 +332,64 @@ class NativeDmManager{
    }
    if(this.unified)await this.ensureQueue(rec);
    await this.native('dm-layout',{id,rect});
-   rec.hiddenAt=null;rec.quietSince=null;rec.projectMode=projectMode!==false;this.current=id;this.scheduleContext(rec);
+   rec.hiddenAt=null;rec.quietSince=null;rec.projectMode=projectMode!==false;this.current=id;this.onVisibilityChange();this.scheduleContext(rec);
    return {ok:true,visible:true,id,state:this.contextState.get(id)||null};
   });
  }
- async safe(rec){
+ async inspectIdle(rec){
   try{
-   if(await this.native('dm-downloads',{id:rec.id}))return false;
+   if(this.hasReceipt(rec.id+"|"+chatScope(rec.room))||this.registry.get(rec.id+"|"+chatScope(rec.room),rec.service)?.pending||await this.native('dm-downloads',{id:rec.id}))return false;
    const state=await this.adapter(rec.service).readReply({evaluate:expression=>this.native('dm-evaluate',{id:rec.id,expression})});
    // Never discard drafts, pending uploads/downloads, active generations, sign-in pages, or unknown UI.
-   if(!state.composer||state.authRequired||state.generating||state.mediaPending||state.pendingAttachment||String(state.composerText||'').trim())return false;
+   if(!state.composer||require('./session-wake').protectedState(state)||(rec.service==='muse'&&state.providerActivity?.state!=='idle'))return false;
    // Only sleep a saved conversation or a verified empty new chat.
    const url=this.valid(rec.id,rec.service,rec.room,state.pageKey);
-   return !!url||(!state.userCount&&!state.count&&!String(state.text||'').trim()&&!(state.media||[]).length);
+   const routeSafe=!!url&&this.saved[rec.id]?.service===rec.service&&this.saved[rec.id]?.url===url||(!url&&isStart(rec.service,state.pageKey)&&!state.userCount&&!state.count&&!String(state.text||'').trim()&&!(state.media||[]).length);
+   return routeSafe?JSON.stringify([state.pageKey,state.userCount??0,state.count??0,state.providerActivity?.state||null]):false;
   }catch{return false;}
  }
+ async safe(rec){return !!await this.inspectIdle(rec);}
+ resourceCounts(){return {views:this.records.size,visible:this.current?1:0,hidden:this.records.size-(this.current?1:0),contextStates:this.contextState.size,retired:this.retired,probes:this.probes};}
+ probe(rec,ms=2500){if(rec.probing)return Promise.resolve(false);rec.probing=true;this.probes++;const work=this.inspectIdle(rec).finally(()=>{rec.probing=false;});return require("./session-health").boundedRead(work,ms);}
  tick(){if(this.ticking)return Promise.resolve();this.ticking=true;
-  return this.enqueue(async()=>{
-   for(const rec of this.records.values()){
-    await this.remember(rec);
-    if(rec.id===this.current){this.scheduleContext(rec);continue;}
-    if(rec.syncing||rec.sending||rec.hiddenAt==null||this.now()-rec.hiddenAt<this.idleMs)continue;
-    if(!await this.safe(rec)){rec.quietSince=null;continue;}
-    if(rec.quietSince==null){rec.quietSince=this.now();continue;}
-    if(this.now()-rec.quietSince<15000)continue;
-    await this.remember(rec);await this.native('dm-close',{id:rec.id});
-    this.records.delete(rec.id);
-   }
-  }).finally(()=>{this.ticking=false;});
+  const observe=async()=>{
+   const active=this.records.get(this.current);
+   if(active){if(!active.remembering){active.remembering=true;void this.remember(active).finally(()=>{active.remembering=false;});}if(this.current===active.id&&this.records.get(active.id)===active)this.scheduleContext(active);}
+   if(!this.allowSleep())return;
+   const eligible=rec=>this.records.get(rec.id)===rec&&rec.id!==this.current&&!rec.syncing&&!rec.sending&&!rec.claiming&&!this.isReserved(rec.id)&&!this.hasReceipt(rec.id+"|"+chatScope(rec.room))&&rec.hiddenAt!=null&&this.now()-rec.hiddenAt>=(this.policy?.()?.dmIdleMs??this.idleMs);
+   const rec=[...this.records.values()].filter(r=>eligible(r)&&!r.probing).sort((a,b)=>(a.lastIdleProbe??-1)-(b.lastIdleProbe??-1))[0];
+   if(!rec)return;
+   const hiddenAt=rec.hiddenAt;rec.lastIdleProbe=this.now();
+   const unchanged=()=>eligible(rec)&&rec.hiddenAt===hiddenAt;
+   const safe=await this.probe(rec);
+   if(!unchanged())return;
+   if(!safe){rec.quietSince=null;rec.quietSignature=null;return;}
+   if(rec.quietSince==null||rec.quietSignature!==safe){rec.quietSince=this.now();rec.quietSignature=safe;return;}
+   if(this.now()-rec.quietSince<15000)return;
+   await this.enqueue(async()=>{
+    if(!unchanged())return;
+    // The final check is read-only, time bounded, and cannot close an
+    // unverified view. Navigation is never queued behind an entire sweep.
+    const check=await this.probe(rec,1200);
+    if(!check||check!==rec.quietSignature||!unchanged()||!this.allowSleep()){rec.quietSince=null;return;}
+    // Native sleep rechecks downloads and auth popup presence atomically.
+    if(await this.native('dm-sleep',{id:rec.id})!==true){rec.quietSince=null;return;}
+    this.records.delete(rec.id);this.contextState.delete(rec.id);this.retired++;
+   });
+  };
+  return observe().finally(()=>{this.ticking=false;});
  }
  remove(id,force=false){
   return this.enqueue(async()=>{
    const rec=this.records.get(id);
-   if(rec&&!force&&(rec.syncing||!await this.safe(rec)))throw Error('DM asli masih memiliki draf, login, unduhan, atau respons aktif. Selesaikan dahulu.');
+   if(rec&&!force&&(rec.syncing||this.isReserved(rec.id)||!await this.safe(rec)))throw Error('DM asli masih memiliki draf, login, unduhan, atau respons aktif. Selesaikan dahulu.');
    if(rec&&!force)await this.remember(rec);
    // Owner-confirmed removal discards the local DM pointer/draft state;
    // provider-side history itself is not deleted by SYNERA.
    await this.native('dm-close',{id}).catch(()=>{});
    this.records.delete(id);this.contextState.delete(id);
    if(Object.prototype.hasOwnProperty.call(this.saved,id)){delete this.saved[id];this.save();}
-   if(this.current===id)this.current=null;
+   if(this.current===id){this.current=null;this.onVisibilityChange();}
   });
  }
 }

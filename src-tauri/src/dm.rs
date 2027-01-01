@@ -100,6 +100,7 @@ pub async fn native_dm(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
  "dm-configure"=>{let w=dm_view(&app,id)?;configure_script(&app,&w,&label,text(&p,"source")?).await?;Ok(json!(true))},
  "dm-layout"=>{let w=dm_view(&app,id)?;let(position,size)=rectangle(&app,&p["rect"])?;w.set_position(position).map_err(|e|e.to_string())?;w.set_size(size).map_err(|e|e.to_string())?;w.show().map_err(|e|e.to_string())?;Ok(json!(true))},
  "dm-hide"=>{if let Ok(w)=dm_view(&app,id){w.hide().map_err(|e|e.to_string())?;}Ok(json!(true))},
+ "dm-sleep"=>{if app.webviews().keys().any(|k|k.starts_with("native-dm-popup-")){return Ok(json!(false))}let state=app.state::<DmState>();if state.sessions.lock().unwrap().get(&label).map(|d|d.load(Ordering::Relaxed)>0).unwrap_or(true){return Ok(json!(false))}let w=dm_view(&app,id)?;w.close().map_err(|e|e.to_string())?;state.sessions.lock().unwrap().remove(&label);state.scripts.lock().unwrap().remove(&label);Ok(json!(true))},
  "dm-close"=>{if let Ok(w)=dm_view(&app,id){w.close().map_err(|e|e.to_string())?;}app.state::<DmState>().sessions.lock().unwrap().remove(&label);app.state::<DmState>().scripts.lock().unwrap().remove(&label);Ok(json!(true))},
  "dm-url"=>{let w=dm_view(&app,id)?;Ok(json!(w.url().map_err(|e|e.to_string())?.as_str()))},
  "dm-downloads"=>{let n=app.state::<DmState>().sessions.lock().unwrap().get(&label).map(|d|d.load(Ordering::Relaxed)).unwrap_or(0);Ok(json!(n))},

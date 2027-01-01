@@ -7,7 +7,7 @@
 const assert = require('node:assert/strict'), fs = require('fs'), path = require('path'), vm = require('vm');
 const src = fs.readFileSync(path.join(__dirname, '../../../renderer/engine.js'), 'utf8');
 const start = src.indexOf('function persistMessage(');
-const end = src.indexOf('async function restoreHistory()');
+const end = src.indexOf('const HISTORY_PAGE=');
 assert(start >= 0 && end > start, 'persistMessage tidak ditemukan');
 const browserBranch = src.slice(src.indexOf("if(reply.kind==='browser-card'"), src.indexOf("if (reply.id && seenReplies.has(reply.id))"));
 assert(browserBranch.includes('persistMessage(key,existing)'), 'kartu Browser wajib disimpan ke riwayat');
@@ -15,17 +15,18 @@ assert(browserBranch.includes('persistMessage(key,existing)'), 'kartu Browser wa
 const records = [];
 const store = {
   add(v) { records.push(v); },
-  index() {
+  put(v,i) { records[i]=v; },
+  index(name) { assert.equal(name,'roomHistoryId');
     return {
       openCursor(range) {
         const req = {};
-        const rows = records.map((v, i) => ({ v, i })).filter(r => r.v.room === range.value);
+        const rows = records.map((v, i) => ({ v, i })).filter(r => r.v&&r.v.room===range.value[0]&&r.v.message.historyId===range.value[1]);
         let pos = 0;
         const step = () => {
           if (pos >= rows.length) { req.result = null; }
           else {
             const row = rows[pos++];
-            req.result = { value: row.v, update(nv) { records[row.i] = nv; }, delete() { records[row.i] = null; }, continue: () => queueMicrotask(step) };
+            req.result = { primaryKey:row.i, value: row.v, update(nv) { records[row.i] = nv; }, delete() { records[row.i] = null; }, continue: () => queueMicrotask(step) };
           }
           req.onsuccess && req.onsuccess();
         };
@@ -40,7 +41,7 @@ const context = {
   historyOpen: () => Promise.resolve(db),
   historyError: (e) => { throw e; },
   IDBKeyRange: { only: (value) => ({ value }) },
-  console,
+  structuredClone,console,
 };
 vm.runInNewContext(src.slice(start, end) + '\nthis.persistMessage = persistMessage;', context);
 

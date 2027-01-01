@@ -44,4 +44,21 @@ function saveJson(file,value,{backup=true,mode=0o666,indent=2}={}){
  put(file,text,mode);if(backup)twin(file,text,mode);
 }
 const takeNotices=()=>notices.splice(0);
-module.exports={loadJson,saveJson,takeNotices};
+// Async derived-data commits. Same atomic replace and fsync protocol as
+// synchronous critical state, but sharing violations never block the event loop.
+const asyncWriters=new Map(),delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function putAsync(file,text,mode){
+ await fs.promises.mkdir(path.dirname(file),{recursive:true});
+ const tmp=file+'.'+crypto.randomUUID()+'.tmp';let handle;
+ try{
+  handle=await fs.promises.open(tmp,'wx',mode);await handle.writeFile(text);await handle.sync();await handle.close();handle=null;
+  for(let i=1;;i++){try{await fs.promises.rename(tmp,file);break;}catch(e){if(!['EPERM','EACCES','EBUSY'].includes(e.code)||i>=12)throw e;await delay(Math.min(20*i,200));}}
+ }finally{if(handle)await handle.close().catch(()=>{});await fs.promises.rm(tmp,{force:true}).catch(()=>{});}
+}
+function saveJsonAsync(file,value,{backup=true,mode=0o666,indent=0}={}){
+ const text=JSON.stringify(value,null,indent);if(text===undefined)return Promise.reject(Error('Nothing to save'));
+ const key=path.resolve(file),prior=asyncWriters.get(key)||Promise.resolve();
+ const next=prior.catch(()=>{}).then(async()=>{await putAsync(key,text,mode);if(backup)try{await putAsync(key+'.bak',text,mode);}catch(e){try{global.__kantorLog?.('[Data] Async backup unavailable: '+path.basename(key));}catch{}}});
+ asyncWriters.set(key,next);return next.finally(()=>{if(asyncWriters.get(key)===next)asyncWriters.delete(key);});
+}
+module.exports={loadJson,saveJson,saveJsonAsync,takeNotices};

@@ -264,11 +264,13 @@ function page(ctx) {
     '<div class="ds-loading">' + esc(loading) + '</div></div>';
 }
 
+const stage3Views=new Map();
+function suspend(){if(!S)return;if(S.poll){clearInterval(S.poll);S.poll=null;}stage3Views.set(S.ctx.room||'global',{pageId:S.pageId,sel:{...S.sel},selArt:S.selArt,view:{...S.view},tool:S.tool,rightTab:S.rightTab,layerQuery:S.layerQuery,panels:{...S.panels},openSecs:{...S.openSecs}});if(stage3Views.size>30)stage3Views.delete(stage3Views.keys().next().value);}
 function mount(ctx) {
   ctx = ctx || {};
   var root = document.querySelector('.ds');
   if (!root) return;
-  if (S && S.poll) clearInterval(S.poll);
+  if(S)suspend();
   S = {
     ctx: ctx, root: root, lang: ctx.uiLang === 'en' ? 'en' : 'id',
     state: emptyState(ctx), pageId: null, sel: {}, selArt: null,
@@ -277,6 +279,7 @@ function mount(ctx) {
     pausedLocal: {}, drag: null, guides: [], marquee: null, drawBox: null,
     exportResult: '', fitted: false, poll: null, space: false, openSecs: {}, panels:{left:true,right:true}, cursorNodes:new Map(), follow:true
   };
+  const saved=stage3Views.get(ctx.room||'global');if(saved)Object.assign(S,saved,{fitted:true});
   root.setAttribute('data-mode', ctx.uiMode === 'dark' ? 'dark' : 'light');
   renderSkeleton();
   bindEvents();
@@ -355,7 +358,7 @@ function unifiedStatusHtml(){
   recoveryInfo+='<small><b>'+esc(studioText('Pengawasan Master: ','Master supervision: ')+mp.master)+'</b> · '+esc(mp.counts.ready+'/'+mp.workers.length)+' '+esc(studioText('bagian selesai','parts ready'))+'</small>';
   var nextLabels={verify_standby:studioText('Verifikasi cadangan','Verify standby'),owner_quota:studioText('Perlu kuota atau agent setara','Quota or matching agent needed'),inspect_original_session:studioText('Periksa sesi asli; jangan kirim ulang','Inspect original session; no resend'),owner_action:studioText('Tindakan pemilik','Owner action'),wait_dependency:studioText('Tunggu dependensi','Wait for dependency'),bounded_retry_guard:studioText('Periksa syarat recovery terbatas','Check bounded recovery guards'),inspect_checkpoint:studioText('Inspeksi checkpoint','Inspect checkpoint')};
   for(const w of mp.workers)recoveryInfo+='<small>'+esc(w.name+' · '+(ms[w.state]||w.state)+(w.waiting?.length?' · '+w.waiting.join(', '):'')+' · '+w.proofCount+' '+studioText('bukti','receipts')+(w.reason?' · '+(recoveryLabels[w.reason]||w.reason):'')+(w.state==='blocked'&&nextLabels[w.next]?' · '+nextLabels[w.next]:''))+'</small>';
-  var gateLabels={pending:studioText('Menunggu QA','Waiting for QA'),awaiting:studioText('Master sedang menilai','Master reviewing'),accepted:studioText('Master menerima bukti','Master accepted evidence'),blocked:studioText('Keputusan perlu inspeksi','Decision needs inspection')};
+  var gateLabels={pending:studioText('Menunggu QA','Waiting for QA'),awaiting:studioText('Master sedang menilai','Master reviewing'),accepted:studioText('Master menerima bukti','Master accepted evidence'),blocked:mp.gateRecoverable?studioText('Keputusan Master belum terkirim � aman dilanjutkan','Master decision not sent � safe to resume'):studioText('Keputusan perlu inspeksi','Decision needs inspection')};
   recoveryInfo+='<small role="status">'+esc(gateLabels[mp.gate]||mp.gate)+'</small>';
   if(mp.gateReason&&!mp.decision)recoveryInfo+='<small role="status">'+esc(mp.gateReason)+'</small>';if(mp.decision){recoveryInfo+='<small>'+esc(mp.decision.decision.toUpperCase()+': '+mp.decision.reason)+'</small>';
    if(mp.decision.targets?.length)recoveryInfo+='<small>'+esc(studioText('Usulan revisi (belum dieksekusi): ','Suggested revision (not executed): ')+mp.decision.targets.map(t=>t.name).join(', '))+'</small>';
@@ -397,7 +400,7 @@ function unifiedStatusHtml(){
    actions+='<button class="ds-btn ds-primary" data-ds-act="unified-recover-confirm">'+studioText('Konfirmasi pemulihan','Confirm session restore')+'</button><button class="ds-btn" data-ds-act="unified-recover-cancel">'+studioText('Batal pemulihan','Cancel restore')+'</button>';
   }else if(u.canRecover)actions+='<button class="ds-btn" data-ds-act="unified-recover">'+studioText('Pulihkan sesi tugas','Restore task session')+' · '+esc(u.recoverMember)+'</button>';
   if(u.canRecover&&!u.recovering&&!matching)actions+='<button class="ds-btn" data-ds-act="unified-inspect-session">'+studioText('Periksa sesi tugas asli','Inspect original task session')+' · '+esc(u.recoverMember)+'</button>';
-  if(u.canResume)actions+='<button class="ds-btn" data-ds-act="unified-resume">'+(u.resumeReview?studioText('Lanjutkan review','Resume review'):u.resumeDesign?studioText('Lanjutkan desain','Resume design'):studioText('Lanjutkan kode','Resume code'))+'</button>';
+  if(u.canResume)actions+='<button class="ds-btn" data-ds-act="unified-resume">'+(u.resumeMaster?studioText('Lanjutkan keputusan Master','Resume Master decision'):u.resumeReview?studioText('Lanjutkan review','Resume review'):u.resumeDesign?studioText('Lanjutkan desain','Resume design'):studioText('Lanjutkan kode','Resume code'))+'</button>';
   if(!u.recovering&&!matching)actions+='<button class="ds-btn danger" data-ds-act="unified-cancel">'+studioText('Akhiri tugas','End task')+'</button>';
  }
  return '<section class="ds-job-card ds-unified-card"><div class="ds-kicker">'+studioText('TUGAS TERPADU','UNIFIED TASK')+' · '+esc(label)+'</div><p>'+esc(u.task||'')+'</p><small>'+esc(studioText('Revisi desain','Design revision'))+' '+esc(u.designRevision)+'</small>'+(u.reason?'<p class="ds-error">'+esc(u.reason)+'</p>':'')+recoveryInfo+warning+'<div class="ds-btnrow">'+actions+'</div></section>';
@@ -448,13 +451,16 @@ function agentPromptHtml(){
  var names=team.map(function(m){return '<label class="ds-agent-choice"><input type="checkbox" data-job-member="'+esc(m.accountId||m.id)+'" '+(S.jobSelection[m.accountId||m.id]?'checked ':'')+(running?'disabled':'')+'><span class="ds-av" style="background:'+esc(memberColor(m.name))+'">'+esc(initials(m.name))+'</span><span class="ds-choice-label"><b>'+esc(m.name)+'</b><small>'+esc(m.role||m.service||'')+'</small></span></label>';}).join('');
  var disabled=running||['design','handoff','development','blocked'].includes(S.unified?.phase)||S.starting||!team.length||S.gatewayOk!==true||!!S.ctx.legacy;
  var rows=job?.workers?.map(w=>'<div class="ds-job-worker"><span class="ds-dot" style="background:'+esc(memberColor(w.name))+'"></span><span class="ds-worker-info"><b>'+esc(w.name)+'</b><small>'+esc(w.detail||'')+'</small></span><span class="ds-worker-count">'+w.operations+'</span><span class="ds-worker-status">'+esc(jobStatus(w.status))+'</span></div>').join('')||'';
- return unifiedStatusHtml()+'<section class="ds-agent-command"><div class="ds-kicker">'+studioText('DESIGN AGENTS','DESIGN AGENTS')+'</div><h3>'+studioText('Kerjakan bersama AI','Design with AI')+'</h3><p>'+studioText('Pilih anggota yang terhubung dan beri instruksi. Untuk tim, pilih satu Muse Master Orchestrator. Perubahan akan tersimpan sebagai elemen yang dapat diedit.','Choose connected agents and give a brief. For a team, select one Muse Master Orchestrator. Changes are saved as editable elements.')+'</p><textarea class="ds-in ds-brief" data-design-brief placeholder="'+esc(studioText('Contoh: buat dashboard kasir modern...','Example: design a modern POS dashboard...'))+'" maxlength="6000" '+(running?'disabled':'')+'>'+esc(S.brief)+'</textarea><div class="ds-job-options">'+(names||'<small>'+studioText('Tidak ada anggota terhubung di ruang ini.','No connected members in this room.')+'</small>')+'</div><label class="ds-check"><input type="checkbox" data-edit-selected '+(S.editSelected?'checked ':'')+(running||!S.selArt?'disabled':'')+'>'+studioText('Ubah artboard terpilih (1 agent)','Edit selected artboard (1 agent)')+'</label><div class="ds-btnrow"><button class="ds-btn ds-primary" data-ds-act="start-design" '+(disabled?'disabled':'')+'>'+studioText('Mulai desain','Start design')+'</button>'+(running?'<button class="ds-btn danger" data-ds-act="stop-design">'+studioText('Stop','Stop')+'</button>':'')+'</div></section>'+noteHtml()+(job?'<section class="ds-job-card"><div class="ds-kicker">'+studioText('TUGAS DESAIN','DESIGN TASK')+' · '+esc(jobStatus(job.status))+'</div><p>'+esc(job.task)+'</p>'+rows+jobExtraHtml(job)+(job.error?'<p class="ds-error">'+esc(job.error)+'</p>':'')+'</section>':'');
+ return unifiedStatusHtml()+'<section class="ds-agent-command"><div class="ds-kicker">'+studioText('DESIGN AGENTS','DESIGN AGENTS')+'</div><h3>'+studioText('Kerjakan bersama AI','Design with AI')+'</h3><p>'+studioText('Pilih anggota yang terhubung dan beri instruksi. Untuk tim, pilih satu Muse Master Orchestrator. Perubahan akan tersimpan sebagai elemen yang dapat diedit.','Choose connected agents and give a brief. For a team, select one Muse Master Orchestrator. Changes are saved as editable elements.')+'</p><textarea class="ds-in ds-brief" data-design-brief placeholder="'+esc(studioText('Contoh: buat dashboard kasir modern...','Example: design a modern POS dashboard...'))+'" maxlength="6000" '+(running?'disabled':'')+'>'+esc(S.brief)+'</textarea><div class="ds-job-options">'+(names||'<small>'+studioText('Tidak ada anggota terhubung di ruang ini.','No connected members in this room.')+'</small>')+'</div><label class="ds-check"><input type="checkbox" data-edit-selected '+(S.editSelected?'checked ':'')+(running||!S.selArt?'disabled':'')+'>'+studioText('Ubah artboard terpilih (1 designer + review Master)','Edit selected artboard (1 designer + Master review)')+'</label><div class="ds-btnrow"><button class="ds-btn ds-primary" data-ds-act="start-design" '+(disabled?'disabled':'')+'>'+studioText('Mulai desain','Start design')+'</button>'+(running?'<button class="ds-btn danger" data-ds-act="stop-design">'+studioText('Stop','Stop')+'</button>':'')+'</div></section>'+noteHtml()+(job?'<section class="ds-job-card"><div class="ds-kicker">'+studioText('TUGAS DESAIN','DESIGN TASK')+' · '+esc(jobStatus(job.status))+'</div><p>'+esc(job.task)+'</p>'+rows+jobExtraHtml(job)+(job.error?'<p class="ds-error">'+esc(job.error)+'</p>':'')+'</section>':'');
 }
 async function startDesignJob(){
  var session=S,a=api(),members=teamList().filter(m=>m.connected&&S.jobSelection[m.accountId||m.id]);
  if(!S.brief.trim()||!members.length){notify(studioText('Isi brief dan pilih anggota.','Enter a brief and select agents.'));return;}
  if(S.job?.running||S.starting||S.pending||S.gatewayOk!==true||typeof a.designStart!=='function')return;
- if(S.editSelected&&(!S.selArt||members.length!==1)){notify(studioText('Pilih satu anggota dan satu artboard.','Select one agent and an artboard.'));return;}
+ var isMaster=function(m){return String(m.service||m.provider||'').toLowerCase()==='muse'&&/\bmaster\s+orchestrator\b/i.test(m.role||'');};
+  var named=[...new Set((S.brief.match(/\bab-[a-z0-9]{4,}\b/gi)||[]).map(function(x){return x.toLowerCase();}))];
+  if(named.length&&(!S.editSelected||named.length!==1||named[0]!==String(S.selArt||'').toLowerCase())){notify(studioText('Brief menyebut artboard '+named.join(', ')+'. Aktifkan "Ubah artboard terpilih" dan pilih artboard itu, agar tidak dibuat artboard pengganti.','The brief names artboard '+named.join(', ')+'. Enable "Edit selected artboard" and select that artboard so no replacement is created.'));return;}
+  if(S.editSelected&&(!S.selArt||members.filter(function(m){return !isMaster(m);}).length!==1||members.filter(isMaster).length>1)){notify(studioText('Pilih satu designer (Master boleh ikut untuk review) dan satu artboard.','Select one designer (the Master may join to review) and one artboard.'));return;}
  S.starting=true;renderRight();
  try{var r=await a.designStart({room:session.ctx.room||'global',task:session.brief,members:members.map(m=>({accountId:m.accountId||m.id,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service||m.provider,model:m.model,models:m.models,reasoning:m.reasoning})),artboardId:session.editSelected?session.selArt:null});if(S!==session)return;if(!r?.ok)notify(r?.error||studioText('Tugas ditolak','Task rejected'));else{S.job=r.job;S.unified=r.unified||null;S.rightTab='agents';S.follow=true;}}
  catch(e){if(S===session)notify(String(e.message||e));}finally{if(S===session){S.starting=false;renderAll();}}
@@ -2466,5 +2472,5 @@ function doExport(format) {
   });
 }
 
-window.SYNERA_DS = { page: page, mount: mount, refresh:refresh };
+window.SYNERA_DS = { page: page, mount: mount, refresh:refresh, suspend:suspend };
 })();

@@ -1,4 +1,4 @@
-﻿# SYNERA
+# SYNERA
 
 **One Windows desktop app for a whole team of AI accounts â€” Muse, ChatGPT, Gemini, and Claude â€” working together on your own PC.**
 
@@ -6,11 +6,13 @@ Add as many members as you like, in any mix: all Muse, all Gemini, all ChatGPT, 
 
 [Download the Windows installer](https://github.com/anggaset1705/synera/releases/latest) Â· [Bahasa Indonesia](README.id.md) Â· [Contributing](CONTRIBUTING.en.md) Â· [Development](DEVELOPMENT.md)
 
-> **Release 1.0.1:** the first stable release. The workspace now covers **Overview, Chat, Members, Project, Design Studio, Skills, Activity, and Settings** in light or dark theme, in English or Indonesian. Design Studio is strengthened: members see a real render of their artboard and review what is actually visible, and a Code tab keeps an artboard and a project HTML/CSS page in sync both ways. Provider control is language-independent â€” structural selectors first, multilingual label fallbacks (including German) second â€” so a provider UI in another language no longer breaks sending. The app version always matches the release, the Automation toggles in Settings are active and changeable, and the official installer ships **21 built-in skills** that are active on first open (the skill pack itself is not in this repository). Plus quota-saving auto reasoning, the live one-card member browser, per-member PC permissions, and in-app updates. Honest limits are listed below â€” please read them before installing.
+> **Release 1.0.9:** a stability and reliability release on top of the first stable 1.0.0/1.0.1 line. Since 1.0.1 SYNERA gained performance work against lag, skill modes (Automatic / Manual / Hybrid / Disabled) with custom skills and roles, provider/account switching without deleting the member, compact read **and** write task handling for accounts with small message limits, context reuse, Design Studio turn recovery and binding to an existing artboard, a Master gate receipt fix, and an integrated live run completed end to end on the owner PC. The workspace covers **Overview, Chat, Members, Project, Design Studio, Skills, Activity, and Settings** in light or dark theme, in English or Indonesian. Provider control stays language-independent - structural selectors first, multilingual label fallbacks (including German) second. The app version matches the release, and the official installer ships **21 built-in skills** that are active on first open (the skill pack itself is not in this repository). Honest limits are listed below - please read them before installing. Full notes: [docs/release-notes-v1.0.9.md](docs/release-notes-v1.0.9.md).
 
 SYNERA is an independent community project. It is **not an official product** of Muse, OpenAI, Google, or Anthropic. Follow each provider's account terms and permissions.
 
 ## Screenshots
+
+Screenshots below are the real workspace from the previous public release set; they show the layout, not every 1.0.9 detail.
 
 Overview â€” workspace status and recent activity:
 
@@ -98,7 +100,7 @@ Dark theme, English interface:
 ### Provider control that does not depend on UI language
 
 - Members drive the providers' web chats, and those chats can be in any language. SYNERA finds the send button, stop button, upload control, and composer **structurally first** (stable test ids and scoped controls), with multilingual label fallbacks â€” English, Indonesian, German, French, Spanish, Portuguese, Japanese, Korean, Chinese, Arabic â€” only where structure is not enough.
-- This came from a real report: in v0.14.4 a user with a German Gemini interface could not send at all. Normal sending in the German UI was confirmed working by that reporter after the fix. The same report's local file task still blocked twice with `COMPOSER_CHANGED`; 1.0.1 reduces the internal prompt for simple Gemini read-only file tasks and hardens composer verification, and the reporter has been asked to retest â€” it is **not** claimed fixed until that retest passes. See Honest limits.
+- This came from a real report: in v0.14.4 a user with a German Gemini interface could not send at all. Normal sending in the German UI was confirmed working by that reporter. On 1.0.1 their read-only file task worked, but a small write task still blocked before Send. Since then the compact path covers read **and** write tasks, the composer is refilled in stages and verified before sending, and context is reused instead of resent in full. That work is in 1.0.9 and tested locally, including a Gemini write task with exact-content readback - but it is **not** claimed fixed for the reporter until they retest this release. See Honest limits.
 
 ### Quota-saving auto reasoning
 
@@ -131,9 +133,19 @@ Dark theme, English interface:
 - Overview, Chat, Members, Project, Design Studio, Skills, Activity, and Settings in one window. The machinery works behind the scenes and Activity keeps the evidence.
 - **In-app updates:** a badge on the bell shows when a new version is available; updating installs silently, the app restarts, and your data stays intact. The version shown in the app always matches the release it came from.
 
+## What changed since 1.0.1 (v1.0.2-v1.0.9)
+
+- **Performance:** work against lag / "Not Responding" during long team jobs, with queue and engine health kept visible in Activity.
+- **Skills and roles:** skill modes Automatic / Manual / Hybrid (default) / Disabled, custom skills, and custom roles; matching is recorded so a task shows which skill rules were applied.
+- **Provider switching:** change a member's provider or account without deleting the member, keeping its name, role, and place in the team.
+- **Compact file tasks:** when a provider account accepts only a short message, read and write tasks fall back to a compact prompt; the full task text is verified in the composer before Send is pressed, and a truncated draft is never sent.
+- **Context reuse:** repeated project context is reused instead of being resent in full on every turn.
+- **Design Studio recovery:** an interrupted design turn can recover, and follow-up work binds to the existing artboard instead of starting a duplicate.
+- **Master gate:** the orchestrator's approval receipt handling was fixed so a completed gate decision is recorded and acted on.
+- **Integrated live run:** a full team job was run live to completion on the owner PC with the production 1.0.9 build.
 ## Getting started
 
-1. Download `SYNERA_1.0.1_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset and the SHA-256 digest GitHub shows.
+1. Download `SYNERA_1.0.9_x64-setup.exe` from [Releases](https://github.com/anggaset1705/synera/releases/latest) and install it. Windows may warn because the installer is not code-signed yet; compare the download with the official release asset. Official installer SHA-256: `550c19a27e408912f778951550e38be599cdca0b69d673dc292d3c48a588d5ff` (30,530,009 bytes).
 2. Open SYNERA and add your first member: pick a provider (Muse, ChatGPT, Gemini, or Claude), give them a name and a role, and sign in manually in the window that opens.
 3. Add more members in any mix, then create your own group and choose who is in it.
 4. Select a project folder for the group or a DM, set each member's PC permission (start with one folder), and give the team a task â€” or just chat.
@@ -150,7 +162,8 @@ Dark theme, English interface:
 - **Windows only** for now (Tauri + WebView2). No macOS or Linux installer.
 - **The installer is not code-signed yet.** Windows SmartScreen may warn; verify the download against the official release asset and its SHA-256 digest.
 - **ChatGPT and Claude members are not yet live-proven by the owner**, who currently runs Muse and Gemini accounts day to day. The adapters exist and are covered by automated tests, but treat ChatGPT/Claude behaviour as less proven and report what you see.
-- From issue #1: normal sending in a **German Gemini interface** was confirmed working by the reporter in v0.14.4. Their **local file task** still blocked twice with `COMPOSER_CHANGED` in that version. 1.0.1 includes the compact-prompt and composer-verification work and the reporter has been asked to retest; until that retest passes, this is **not** claimed fixed.
+- From issue #1: normal sending in a **German Gemini interface** was confirmed working by the reporter, and on 1.0.1 reading a local file worked while a small write task still blocked before Send. 1.0.9 carries the compact read/write path, staged composer refill with verification, and context reuse, tested locally - until the reporter retests this release in their German-UI Windows VM, issue #1 is **not** claimed fixed.
+- A 24-hour soak run of the production 1.0.9 build started 2027-01-01 16:57 WIB and was still running when this release was prepared; it completes no earlier than 2027-01-02 16:57 WIB. Results will be reported honestly if anything fails.
 - You sign in to each provider yourself. SYNERA does not bypass logins, quotas, or provider limits â€” if an account runs out of quota, SYNERA reports it and that member's status line disappears instead of hanging.
 - Members drive the providers' web chats, so provider interface changes can break a flow until SYNERA is updated.
 - PC control is powerful. Keep permissions at one folder unless you trust a member with more, and review Activity for what was done.
@@ -160,4 +173,4 @@ Dark theme, English interface:
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for building from source and [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for contributing. SYNERA is MIT licensed; see [LICENSE](LICENSE).
 
-Release notes for this version: [docs/release-notes-v1.0.1.md](docs/release-notes-v1.0.1.md).
+Release notes for this version: [docs/release-notes-v1.0.9.md](docs/release-notes-v1.0.9.md). Previous: [docs/release-notes-v1.0.1.md](docs/release-notes-v1.0.1.md).

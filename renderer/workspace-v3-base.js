@@ -98,7 +98,7 @@ function wsTools(){modal(wt('Alat workspace','Workspace tools'),'<div class="ws-
 async function wsAct(name,el){const w=wsState();switch(name){
  case 'ws-collapse':if(browserFocus()){w.focusExpanded=!w.focusExpanded;wsApplyLayout();return;}wsCollapsed=!wsCollapsed;localStorage.setItem('synera-layout-left-v3',wsCollapsed?'collapsed':'expanded');wsApplyLayout();if(currentPage==='settings')renderPage();return;
  case 'ws-toggle':w.focusExpanded=false;if(currentPage!=='chat'){go('chat');wsState().open=true;wsState().dismissed=false}else{w.open=!w.open;w.dismissed=!w.open}wsMax=false;wsApplyLayout();refreshWorkspace(true);return;
- case 'ws-close':w.focusExpanded=false;w.open=false;w.dismissed=true;wsMax=false;wsApplyLayout();return;
+ case 'ws-close':for(const video of $$('#ws-content video'))video.pause();w.focusExpanded=false;w.open=false;w.dismissed=true;wsMax=false;wsApplyLayout();return;
  case 'ws-max':wsMax=!wsMax;wsApplyLayout();return;
  case 'ws-pin':w.pin=!w.pin;refreshWorkspace(true);return;
  case 'ws-auto':wsAuto=!wsAuto;localStorage.setItem('synera-layout-auto',String(wsAuto));refreshWorkspace(true);return;
@@ -108,9 +108,9 @@ async function wsAct(name,el){const w=wsState();switch(name){
  case 'ws-browser-card':{if(w.control?.takenOver&&w.dock?.cardId!==el.dataset.card)throw Error('Selesaikan kontrol browser aktif terlebih dahulu.');w.dismissed=false;const m=(messages.get(room)||[]).find(m=>m.browser&&wsBrowserData(m).cardId===el.dataset.card);w.selectedBrowser=m||null;wsSelect('browser');return}
  case 'ws-takeover':case 'ws-handback':await browserOwnerAction(name,el);return;
  case 'ws-browser-nav':case 'ws-browser-new':case 'ws-browser-switch':case 'ws-browser-close-tab':await browserNavAction(name,el);return;
- case 'ws-files-root':if(!await wsClearPreview(w))return;if(!projectPath)throw Error('Pilih folder proyek dahulu');await wsLoad(projectPath,true);return;
- case 'ws-browse':if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,true);return;
- case 'ws-read-file':{const origin=room;if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,false);if(!w.err&&w.file&&room===origin)await wsCodeEditor(w.file.content,w.file.path.split(/[\\/]/).pop(),{path:w.file.path});return;}
+ case 'ws-files-root':await window.syneraBoot.loadPreview();if(!await wsClearPreview(w))return;if(!projectPath)throw Error('Pilih folder proyek dahulu');await wsLoad(projectPath,true);return;
+ case 'ws-browse':await window.syneraBoot.loadPreview();if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,true);return;
+ case 'ws-read-file':{const origin=room;await window.syneraBoot.loadPreview();if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,false);if(!w.err&&w.file&&room===origin)await wsCodeEditor(w.file.content,w.file.path.split(/[\\/]/).pop(),{path:w.file.path});return;}
 }}
 document.addEventListener('click',ev=>{const el=ev.target.closest('#app [data-act^="ws-"]');if(!el)return;ev.preventDefault();ev.stopImmediatePropagation();wsAct(el.dataset.act,el).catch(err=>notify(err.message||String(err)))},true);
 let wsDragging=false,wsLeftOverlay=false;
@@ -119,5 +119,5 @@ document.addEventListener('pointermove',ev=>{if(!wsDragging)return;const l=$('.c
 document.addEventListener('pointerup',()=>{if(wsDragging){wsDragging=false;localStorage.setItem('synera-layout-width-v3',String(wsWidth));wsSyncNative()}});
 document.addEventListener('pointercancel',()=>{wsDragging=false});
 document.addEventListener('keydown',ev=>{if(ev.target.id==='ws-grip'&&['ArrowLeft','ArrowRight'].includes(ev.key)){ev.preventDefault();const next=Math.max(30,Math.min(75,(browserFocus()?wsState().browserWidth||68:wsWidth)+(ev.key==='ArrowLeft'?2:-2)));if(browserFocus())wsState().browserWidth=next;else wsWidth=next;localStorage.setItem('synera-layout-width-v3',String(wsWidth));wsApplyLayout()}});
-setInterval(()=>{refreshWorkspace();browserRefreshFrames();},350);
+setInterval(()=>{if(document.hidden||currentPage!=="chat")return;refreshWorkspace();browserRefreshFrames();},600);
 window.addEventListener('resize',()=>{wsApplyLayout();wsSyncNative()});document.addEventListener('visibilitychange',wsSyncNative);

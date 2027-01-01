@@ -1,4 +1,4 @@
-﻿# SYNERA
+# SYNERA
 
 **Satu aplikasi desktop Windows untuk tim akun AI â€” Muse, ChatGPT, Gemini, dan Claude â€” yang bekerja bersama di PC Anda sendiri.**
 
@@ -6,11 +6,13 @@ Tambahkan anggota sebanyak yang Anda mau, campuran apa pun: semua Muse, semua Ge
 
 [English](README.md) Â· [Unduh installer Windows](https://github.com/anggaset1705/synera/releases/latest) Â· [Panduan kontribusi](CONTRIBUTING.md) Â· [Panduan pengembangan](DEVELOPMENT.md)
 
-> **Rilis 1.0.1:** perbaikan stabilitas dan lokalisasi di atas rilis stabil pertama 1.0.0. Ruang kerja kini mencakup **Ringkasan, Percakapan, Anggota, Proyek, Design Studio, Skill, Aktivitas, dan Setelan** dengan tema terang/gelap dan antarmuka Bahasa Indonesia/Inggris. Design Studio diperkuat: anggota melihat render asli artboard-nya dan menilai yang benar-benar terlihat, dan tab Kode menyamakan artboard dengan halaman HTML/CSS proyek dua arah. Kontrol provider bebas bahasa â€” selektor struktural lebih dulu, label multibahasa (termasuk Jerman) sebagai cadangan â€” jadi UI provider berbahasa lain tidak lagi menggagalkan pengiriman. Versi aplikasi selalu sama dengan rilisnya, toggle Automation di Setelan aktif dan bisa diubah, dan installer resmi membawa **21 skill bawaan** yang aktif sejak pertama dibuka (paket skill-nya sendiri tidak ada di repo ini). Ditambah auto reasoning hemat kuota, browser anggota live satu kartu, izin PC per anggota, dan update dalam aplikasi. Batasan jujur ada di bawah â€” baca dulu sebelum memasang.
+> **Rilis 1.0.9:** rilis stabilitas dan keandalan di atas garis stabil pertama 1.0.0/1.0.1. Sejak 1.0.1 SYNERA mendapat perbaikan performa melawan lag, mode skill (Otomatis / Manual / Hybrid / Nonaktif) dengan skill dan peran kustom, ganti provider/akun tanpa menghapus anggota, penanganan tugas baca **dan** tulis ringkas untuk akun dengan batas pesan kecil, pemakaian ulang konteks, pemulihan giliran Design Studio dan pengikatan ke artboard yang sudah ada, perbaikan receipt gerbang Master, dan satu pekerjaan tim live terpadu yang selesai ujung-ke-ujung di PC pemilik. Ruang kerja mencakup **Ringkasan, Percakapan, Anggota, Proyek, Design Studio, Skill, Aktivitas, dan Setelan** dengan tema terang/gelap dan antarmuka Bahasa Indonesia/Inggris. Kontrol provider tetap bebas bahasa - selektor struktural lebih dulu, label multibahasa (termasuk Jerman) sebagai cadangan. Versi aplikasi sama dengan rilisnya, dan installer resmi membawa **21 skill bawaan** yang aktif sejak pertama dibuka (paket skill-nya sendiri tidak ada di repo ini). Batasan jujur ada di bawah - baca dulu sebelum memasang. Catatan lengkap: [docs/release-notes-v1.0.9.md](docs/release-notes-v1.0.9.md).
 
 SYNERA adalah proyek komunitas mandiri. Aplikasi ini **bukan produk resmi** Muse, OpenAI, Google, atau Anthropic. Gunakan akun sesuai ketentuan masing-masing layanan.
 
 ## Tampilan aplikasi
+
+Screenshot di bawah adalah ruang kerja asli dari set rilis publik sebelumnya; itu menunjukkan susunannya, bukan setiap detail 1.0.9.
 
 Ringkasan â€” status ruang kerja dan aktivitas terbaru:
 
@@ -98,7 +100,7 @@ Tema gelap, antarmuka Inggris:
 ### Kontrol provider yang tidak bergantung bahasa UI
 
 - Anggota mengendalikan chat web layanan, dan chat itu bisa berbahasa apa pun. SYNERA menemukan tombol kirim, tombol berhenti, kontrol unggah, dan kolom pesan **secara struktural lebih dulu** (test id stabil dan kontrol dalam lingkupnya), dengan label multibahasa sebagai cadangan â€” Inggris, Indonesia, Jerman, Prancis, Spanyol, Portugis, Jepang, Korea, Tionghoa, Arab â€” hanya bila struktur tidak cukup.
-- Ini berawal dari laporan nyata: di v0.14.4 pengguna dengan antarmuka Gemini berbahasa Jerman tidak bisa mengirim sama sekali. Kirim normal di UI Jerman dikonfirmasi berfungsi oleh pelapor itu sesudah perbaikan. Tugas file lokal dari laporan yang sama masih terhalang dua kali dengan `COMPOSER_CHANGED`; 1.0.1 mengurangi prompt internal untuk tugas baca file Gemini sederhana dan memperkeras verifikasi composer, dan pelapor diminta tes ulang â€” **belum** diklaim beres sampai tes ulang itu lulus. Lihat Batasan jujur.
+- Ini berawal dari laporan nyata: di v0.14.4 pengguna dengan antarmuka Gemini berbahasa Jerman tidak bisa mengirim sama sekali. Kirim normal di UI Jerman dikonfirmasi berfungsi oleh pelapor itu. Di 1.0.1 tugas baca file mereka jalan, tetapi tugas tulis kecil masih terhalang sebelum Send. Sejak itu jalur ringkas mencakup tugas baca **dan** tulis, composer diisi bertahap dan diverifikasi sebelum kirim, dan konteks dipakai ulang alih-alih dikirim ulang penuh. Pekerjaan itu ada di 1.0.9 dan teruji lokal, termasuk tugas tulis Gemini dengan readback isi persis - tetapi **belum** diklaim beres untuk pelapor sampai mereka tes ulang rilis ini. Lihat Batasan jujur.
 
 ### Auto reasoning hemat kuota
 
@@ -131,9 +133,19 @@ Tema gelap, antarmuka Inggris:
 - Ringkasan, Percakapan, Anggota, Proyek, Design Studio, Skill, Aktivitas, dan Setelan dalam satu jendela. Mesinnya bekerja di belakang layar dan Aktivitas menyimpan buktinya.
 - **Update dalam aplikasi:** lencana pada lonceng menunjukkan versi baru tersedia; update terpasang diam-diam, aplikasi mulai ulang, dan data Anda tetap utuh. Versi yang tampil di aplikasi selalu sama dengan rilis asalnya.
 
+## Yang berubah sejak 1.0.1 (v1.0.2-v1.0.9)
+
+- **Performa:** perbaikan melawan lag / "Not Responding" selama pekerjaan tim panjang, dengan kesehatan antrean dan engine tetap terlihat di Aktivitas.
+- **Skill dan peran:** mode skill Otomatis / Manual / Hybrid (default) / Nonaktif, skill kustom, dan peran kustom; pencocokan dicatat sehingga tugas menunjukkan aturan skill mana yang dipakai.
+- **Ganti provider:** ganti provider atau akun anggota tanpa menghapus anggota, nama, peran, dan tempatnya di tim tetap.
+- **Tugas file ringkas:** bila akun provider hanya menerima pesan pendek, tugas baca dan tulis jatuh ke prompt ringkas; teks tugas penuh diverifikasi di composer sebelum Send ditekan, dan draf terpotong tidak pernah dikirim.
+- **Pemakaian ulang konteks:** konteks proyek yang berulang dipakai ulang alih-alih dikirim ulang penuh tiap giliran.
+- **Pemulihan Design Studio:** giliran desain yang terputus bisa pulih, dan pekerjaan lanjutan terikat ke artboard yang sudah ada alih-alih membuat duplikat.
+- **Gerbang Master:** penanganan receipt persetujuan orkestrator diperbaiki sehingga keputusan gerbang yang selesai tercatat dan dijalankan.
+- **Pekerjaan live terpadu:** satu pekerjaan tim penuh dijalankan live sampai selesai di PC pemilik dengan build produksi 1.0.9.
 ## Memulai
 
-1. Unduh `SYNERA_1.0.1_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest) lalu pasang. Windows mungkin memberi peringatan karena installer belum ditandatangani; cocokkan unduhan dengan aset rilis resmi dan digest SHA-256 yang ditampilkan GitHub.
+1. Unduh `SYNERA_1.0.9_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest) lalu pasang. Windows mungkin memberi peringatan karena installer belum ditandatangani; cocokkan unduhan dengan aset rilis resmi. SHA-256 installer resmi: `550c19a27e408912f778951550e38be599cdca0b69d673dc292d3c48a588d5ff` (30.530.009 byte).
 2. Buka SYNERA dan tambahkan anggota pertama: pilih layanan (Muse, ChatGPT, Gemini, atau Claude), beri nama dan peran, lalu login manual di jendela yang terbuka.
 3. Tambahkan anggota lain campuran apa pun, lalu buat grup Anda sendiri dan pilih isinya.
 4. Pilih folder proyek untuk grup atau DM, atur izin PC tiap anggota (mulai dari satu folder), dan beri tim tugas â€” atau sekadar ngobrol.
@@ -150,7 +162,8 @@ Tema gelap, antarmuka Inggris:
 - **Windows saja** untuk saat ini (Tauri + WebView2). Belum ada installer macOS atau Linux.
 - **Installer belum ditandatangani kode.** SmartScreen Windows mungkin memberi peringatan; verifikasi unduhan terhadap aset rilis resmi dan digest SHA-256-nya.
 - **Anggota ChatGPT dan Claude belum terbukti live oleh pemilik**, yang sehari-hari menjalankan akun Muse dan Gemini. Adapter-nya ada dan tercakup tes otomatis, tetapi anggap perilaku ChatGPT/Claude belum sekuat buktinya dan laporkan yang Anda lihat.
-- Dari issue #1: kirim normal di **antarmuka Gemini berbahasa Jerman** dikonfirmasi berfungsi oleh pelapor di v0.14.4. **Tugas file lokal** mereka masih terhalang dua kali dengan `COMPOSER_CHANGED` di versi itu. 1.0.1 memuat pekerjaan prompt ringkas dan verifikasi composer dan pelapor diminta tes ulang; sampai tes ulang itu lulus, ini **tidak** diklaim beres.
+- Dari issue #1: kirim normal di **antarmuka Gemini berbahasa Jerman** dikonfirmasi berfungsi oleh pelapor, dan di 1.0.1 membaca file lokal jalan sementara tugas tulis kecil masih terhalang sebelum Send. 1.0.9 membawa jalur baca/tulis ringkas, pengisian composer bertahap dengan verifikasi, dan pemakaian ulang konteks, teruji lokal - sampai pelapor tes ulang rilis ini di VM Windows UI Jerman mereka, issue #1 **tidak** diklaim beres.
+- Uji soak 24 jam build produksi 1.0.9 dimulai 2027-01-01 16:57 WIB dan masih berjalan saat rilis ini disiapkan; selesai paling cepat 2027-01-02 16:57 WIB. Hasilnya akan dilaporkan jujur bila ada yang gagal.
 - Anda login ke tiap layanan sendiri. SYNERA tidak membobol login, kuota, atau batas layanan â€” akun kehabisan kuota dilaporkan apa adanya dan baris status anggota itu hilang, bukan menggantung.
 - Anggota mengendalikan chat web layanan, jadi perubahan antarmuka layanan bisa mematahkan alur sampai SYNERA diperbarui.
 - Kendali PC itu kuat. Pertahankan izin satu folder kecuali Anda percaya anggota dengan lebih dari itu, dan tinjau Aktivitas untuk melihat yang dikerjakan.
@@ -160,4 +173,4 @@ Tema gelap, antarmuka Inggris:
 
 Lihat [DEVELOPMENT.md](DEVELOPMENT.md) untuk membangun dari source dan [CONTRIBUTING.md](CONTRIBUTING.md) untuk berkontribusi. SYNERA berlisensi MIT; lihat [LICENSE](LICENSE).
 
-Catatan rilis versi ini: [docs/release-notes-v1.0.1.md](docs/release-notes-v1.0.1.md).
+Catatan rilis versi ini: [docs/release-notes-v1.0.9.md](docs/release-notes-v1.0.9.md). Sebelumnya: [docs/release-notes-v1.0.1.md](docs/release-notes-v1.0.1.md).

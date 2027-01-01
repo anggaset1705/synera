@@ -19,13 +19,27 @@ const members = JSON.parse(localStorage.getItem('kantor-members') || '[]');
 // Anggota dan grup hanya ada di penyimpanan WebView. Mesin lokal menyimpan
 // salinannya di data aplikasi; dipakai hanya bila penyimpanan WebView kosong
 // sama sekali (null), bukan ketika pengguna memang menghapus semua anggota.
-let rosterReady=!rosterMissing,rosterTimer=null;
-function rosterBackup(){if(!rosterReady||!window.kantor?.rosterSave)return;clearTimeout(rosterTimer);rosterTimer=setTimeout(()=>{window.kantor.rosterSave({members:JSON.parse(localStorage.getItem('kantor-members')||'[]'),groups:JSON.parse(localStorage.getItem('kantor-groups')||'[]')}).catch(()=>{});},1000);}
-if(rosterMissing&&window.kantor?.rosterLoad)window.kantor.rosterLoad().then(r=>{
+let rosterReady=false,rosterTimer=null,providerSwitchRevision=Number(localStorage.getItem('synera-provider-switch-revision')||0);
+if(!Number.isSafeInteger(providerSwitchRevision)||providerSwitchRevision<0)providerSwitchRevision=0;
+const localRoster=()=>({members:JSON.parse(localStorage.getItem('kantor-members')||'[]'),groups:JSON.parse(localStorage.getItem('kantor-groups')||'[]'),providerSwitchRevision});
+async function flushRoster(){
+ if(!rosterReady||!window.kantor?.rosterSave)throw Error('Roster not ready. Reopen SYNERA.');
+ clearTimeout(rosterTimer);const r=await window.kantor.rosterSave(localRoster());
+ if(!r?.ok)throw Error(r?.error||'Roster save failed. Reopen SYNERA.');return r;
+}
+function rosterBackup(){if(!rosterReady||!window.kantor?.rosterSave)return;clearTimeout(rosterTimer);rosterTimer=setTimeout(()=>flushRoster().catch(()=>{}),1000);}
+if(window.kantor?.rosterLoad)window.kantor.rosterLoad().then(r=>{
  if(!r?.ok)throw Error('roster');
- if(!members.length&&!groups.length&&r.members?.length){localStorage.setItem('kantor-members',JSON.stringify(r.members));localStorage.setItem('kantor-groups',JSON.stringify(r.groups||[]));location.reload();return;}
+ const remote=Number(r.providerSwitchRevision||0);
+ if(remote>providerSwitchRevision||(rosterMissing&&!members.length&&!groups.length&&r.members?.length)){
+  localStorage.setItem('kantor-members',JSON.stringify(r.members||[]));
+  localStorage.setItem('kantor-groups',JSON.stringify(r.groups||[]));
+  localStorage.setItem('synera-provider-switch-revision',String(remote));
+  location.reload();return;
+ }
+ if(remote<providerSwitchRevision)throw Error('Stale roster backup');
  rosterReady=true;rosterBackup();
-}).catch(()=>{if(!members.length&&!groups.length){localStorage.removeItem('kantor-members');localStorage.removeItem('kantor-groups');}});
+}).catch(()=>{if(rosterMissing&&!members.length&&!groups.length){localStorage.removeItem('kantor-members');localStorage.removeItem('kantor-groups');}});
 members.forEach((m,i)=>{
  // Status kerja tidak pernah dipulihkan dari penyimpanan: saat aplikasi
  // baru dibuka belum ada tugas/chat aktif, jadi semua mulai Standby.
@@ -43,7 +57,7 @@ const groupOf=key=>groups.find(g=>g.id===key);
 const membersFor=key=>{const g=groupOf(key);return g?members.filter(m=>g.all||g.memberIds.includes(m.accountId)):members.filter(m=>m.dmRoom===key);};
 const roomKeys=()=>[...groups.map(g=>g.id),...members.map(m=>m.dmRoom)];
 const memberPayload=m=>({accountId:m.accountId,dmRoom:m.dmRoom,name:m.name,role:m.role,service:m.service,
- status:m.status,connected:!!m.connected,model:m.model,models:m.models,reasoning:m.reasoning,
+ skillConfig:m.skillConfig,status:m.status,connected:!!m.connected,model:m.model,models:m.models,reasoning:m.reasoning,
  autoReasoning:m.service==='muse'?false:m.autoReasoning!==false,
  reasoningCap:m.reasoningCap||'Tinggi',
  quotaRemaining:(()=>{const rows=(typeof quotaCache!=='undefined'&&quotaCache[m.accountId]?.rows)||[];const vals=rows.map(r=>Number(r.remaining)).filter(Number.isFinite);return vals.length?Math.min(...vals):null;})()});
@@ -66,7 +80,7 @@ document.querySelectorAll('.rail-btn').forEach((btn) => {
     btn.classList.add('active');
     document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
     $('screen-' + btn.dataset.screen).classList.add('active');
-    if (btn.dataset.screen === 'git') refreshGit();
+    if (btn.dataset.screen === 'git') {refreshGit();loadGitHost().catch(()=>{});}
     if (btn.dataset.screen === 'anggota'&&window.syneraPrefs?.quota!==false) refreshAllQuotas();
   });
 });
@@ -82,13 +96,13 @@ let historyDB,historyWarned=false;
 function historyOpen(){
  if(historyDB)return historyDB;
  historyDB=new Promise((resolve,reject)=>{
-  const req=indexedDB.open('synera-custom-chat-history',1);
-  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('messages')){const store=db.createObjectStore('messages',{autoIncrement:true});store.createIndex('room','room',{unique:false});}};
-  req.onsuccess=()=>resolve(req.result);
+  const req=indexedDB.open('synera-custom-chat-history',2);
+  req.onupgradeneeded=()=>{const db=req.result;let store;if(!db.objectStoreNames.contains('messages')){store=db.createObjectStore('messages',{autoIncrement:true});store.createIndex('room','room',{unique:false});}else store=req.transaction.objectStore('messages');if(!store.indexNames.contains('roomHistoryId'))store.createIndex('roomHistoryId',['room','message.historyId'],{unique:false});};
+  req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();historyDB=null;};resolve(db);};
   req.onerror=()=>reject(req.error||Error('Riwayat tidak dapat dibuka.'));
   req.onblocked=()=>reject(Error('Riwayat sedang digunakan versi lain.'));
  });
- return historyDB;
+ historyDB.catch(()=>{historyDB=null;});return historyDB;
 }
 function historyError(err,key=thread){
  console.warn('SYNERA chat history:',err);
@@ -96,63 +110,75 @@ function historyError(err,key=thread){
  (threads[key]=threads[key]||[]).push({name:'SYNERA',text:'Riwayat lokal tidak dapat disimpan. Percakapan saat ini tetap tampil; periksa ruang penyimpanan sebelum menutup aplikasi.',at:nowTime()});
  if(thread===key)renderMessages();
 }
+// Indexed upsert preserves original primary key and removes only duplicates
+// of the same room/history ID. Old v1 records remain in place.
 function persistMessage(key,msg){
- // Upsert by historyId: kartu Browser diperbarui di tempat (status akhir
- // Selesai/Diambil alih pemilik tetap tersimpan), bukan menumpuk duplikat
- // dan bukan hilang saat aplikasi ditutup-dibuka.
- const snapshot=JSON.parse(JSON.stringify(msg));
- historyOpen().then(db=>new Promise((resolve,reject)=>{
-  const tx=db.transaction('messages','readwrite'),store=tx.objectStore('messages');
-  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Penyimpanan dibatalkan.'));
+ const snapshot=structuredClone(msg);
+ return historyOpen().then(db=>new Promise((resolve,reject)=>{
+  const tx=db.transaction('messages','readwrite',{durability:'strict'}),store=tx.objectStore('messages');
+  tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('History write aborted'));
   if(!snapshot.historyId){store.add({room:key,message:snapshot});return;}
-  let foundDuplicate=false;
-  const req=store.index('room').openCursor(IDBKeyRange.only(key));
-  req.onerror=()=>reject(req.error);
-  req.onsuccess=()=>{
-   const cursor=req.result;
-   if(cursor){
-    if(cursor.value?.message?.historyId===snapshot.historyId){
-     if(foundDuplicate){cursor.delete();}
-     else{foundDuplicate=true;cursor.update({room:key,message:snapshot});}
-     cursor.continue();return;
-    }
-    cursor.continue();return;
-   }
-   if(!foundDuplicate)store.add({room:key,message:snapshot});
+  let first=null,best=snapshot;
+  const req=store.index('roomHistoryId').openCursor(IDBKeyRange.only([key,snapshot.historyId]));
+  req.onsuccess=()=>{const cursor=req.result;if(cursor){
+   const old=cursor.value?.message;if(Number.isFinite(old?.browser?.revision)&&(!Number.isFinite(best.browser?.revision)||old.browser.revision>best.browser.revision))best=old;
+   if(first===null)first=cursor.primaryKey;else cursor.delete();cursor.continue();return;
+  }if(first===null)store.add({room:key,message:best});else store.put({room:key,message:best},first);};
+ })).catch(err=>{historyError(err,key);return false;});
+}
+const HISTORY_PAGE=200,loadedHistory=new Set(),historyLoads=new Map(),historyFailures=new Set(),historyPages=new Map(),olderLoads=new Map(),historyEpoch=new Map();
+const historyState=key=>!key||loadedHistory.has(key)?'ready':historyLoads.has(key)?'loading':historyFailures.has(key)?'error':'loading';
+const historyPageState=key=>({more:!!historyPages.get(key)?.more,loading:olderLoads.has(key),error:!!historyPages.get(key)?.error});
+async function readHistoryPage(key,before=null){
+ const db=await historyOpen();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('messages','readonly'),req=tx.objectStore('messages').index('room').openCursor(IDBKeyRange.only(key),'prev'),rows=[];let more=false;
+  tx.oncomplete=()=>resolve({rows:rows.reverse(),before:rows[0]?.pk??before,more});tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('History read aborted'));
+  req.onsuccess=()=>{const cursor=req.result;if(!cursor)return;
+   if(before!==null&&cursor.primaryKey>=before){if(cursor.primaryKey>before)cursor.continuePrimaryKey(key,before);else cursor.continue();return;}
+   if(rows.length>=HISTORY_PAGE){more=true;return;}
+   rows.push({pk:cursor.primaryKey,message:cursor.value?.message});cursor.continue();
   };
- })).catch(err=>historyError(err,key));
+ });
 }
-async function restoreHistory(){
- try{
-  const db=await historyOpen();
-  const keys=roomKeys();
-  await Promise.all(keys.map(key=>new Promise((resolve,reject)=>{
-   const tx=db.transaction('messages','readonly'),req=tx.objectStore('messages').index('room').getAll(key);
-   req.onsuccess=()=>{
-    if(roomKeys().includes(key)){
-     const rawSaved=req.result.map(r=>r.message).filter(m=>m&&typeof m==='object');
-     // Riwayat lama bisa menyimpan dua catatan kartu yang sama (snapshot
-     // "Menyiapkan browser…" + snapshot berikutnya): tampilkan satu saja,
-     // isi terbaru, di posisi pertama.
-     const byId=new Map(),saved=[];
-     for(const m of rawSaved){
-      if(m.historyId&&byId.has(m.historyId)){Object.assign(byId.get(m.historyId),m);continue;}
-      if(m.historyId)byId.set(m.historyId,m);
-      saved.push(m);
-     }
-     const normUrl=u=>String(u||'').replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'');
-     const deduped=saved.filter((m,i)=>!(m.browser&&/Menyiapkan browser/.test(m.browser.step||'')&&saved.some((n,j)=>j!==i&&n.browser&&n.name===m.name&&normUrl(n.browser.url)===normUrl(m.browser.url)&&!/Menyiapkan browser/.test(n.browser.step||''))));
-     const known=new Set(deduped.map(m=>m.historyId).filter(Boolean));
-     threads[key]=deduped.concat((threads[key]||[]).filter(m=>!m.historyId||!known.has(m.historyId)));
-    }
-    resolve();
-   };
-   req.onerror=()=>reject(req.error);
-  })));
-  renderThreadList();renderMessages();
- }catch(err){historyError(err);}
+function mergeHistory(key,rows){
+ const byId=new Map(),saved=[];
+ for(const m of [...rows.map(r=>r.message),...(threads[key]||[])].filter(m=>m&&typeof m==='object')){
+  const prev=m.historyId&&byId.get(m.historyId);
+  if(prev){if(!(Number.isFinite(prev.browser?.revision)&&Number.isFinite(m.browser?.revision)&&m.browser.revision<prev.browser.revision))Object.assign(prev,m);}
+  else{saved.push(m);if(m.historyId)byId.set(m.historyId,m);}
+ }
+ const normUrl=u=>String(u||'').replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'');
+ const activeCards=new Set(saved.filter(m=>m.browser&&!/Menyiapkan browser/.test(m.browser.step||'')).map(m=>JSON.stringify([m.name,normUrl(m.browser.url)])));
+ threads[key]=saved.filter(m=>!(m.browser&&/Menyiapkan browser/.test(m.browser.step||'')&&activeCards.has(JSON.stringify([m.name,normUrl(m.browser.url)]))));
 }
-
+function refreshHistoryUi(key){if(thread===key){renderThreadList();renderMessages();if(window.syneraUI&&!document.hidden)window.syneraUI.updateView();}}
+function restoreHistory(key=thread){
+ if(!key||!roomKeys().includes(key))return Promise.resolve(true);
+ if(loadedHistory.has(key))return Promise.resolve(true);
+ if(historyLoads.has(key))return historyLoads.get(key);
+ const epoch=historyEpoch.get(key)||0;
+ const promise=(async()=>{try{
+  const page=await readHistoryPage(key);
+  if(!roomKeys().includes(key)||(historyEpoch.get(key)||0)!==epoch)return false;
+  mergeHistory(key,page.rows);historyPages.set(key,{before:page.before,more:page.more});
+  loadedHistory.add(key);historyFailures.delete(key);refreshHistoryUi(key);return true;
+ }catch(err){historyFailures.add(key);historyError(err,key);return false;}
+ finally{historyLoads.delete(key);}})();
+ historyLoads.set(key,promise);return promise;
+}
+function loadOlderHistory(key=thread){
+ if(olderLoads.has(key))return olderLoads.get(key);
+ const state=historyPages.get(key);if(!state?.more||!roomKeys().includes(key))return Promise.resolve(false);
+ const epoch=historyEpoch.get(key)||0;
+ const p=(async()=>{try{
+  const page=await readHistoryPage(key,state.before);
+  if(!roomKeys().includes(key)||(historyEpoch.get(key)||0)!==epoch)return false;
+  mergeHistory(key,page.rows);historyPages.set(key,{before:page.before,more:page.more});return true;
+ }catch(err){state.error=true;historyError(err,key);return false;}
+ finally{olderLoads.delete(key);refreshHistoryUi(key);}})();
+ olderLoads.set(key,p);return p;
+}
 
 function avatarHtml(member, size) {
   const initial = esc(member.name.charAt(0).toUpperCase());
@@ -185,6 +211,7 @@ function openThread(key) {
  $('chat-subtitle').textContent=g?membersFor(key).length+' anggota · percakapan grup':m?m.role+' · '+m.service+' · chat pribadi':'Buat grup atau tambah anggota.';
  for(const id of ['composer-input','send-btn','attach-btn','room-reset-btn'])$(id).disabled=!key;
  renderThreadList();renderMessages();renderAttachmentDraft();
+ void restoreHistory(key);
  switchWorkspace(key);
 }
 
@@ -221,8 +248,8 @@ function mediaHtml(files){
   const w=Number(f.width),h=Number(f.height),valid=w>0&&h>0&&Number.isFinite(w)&&Number.isFinite(h);
   const width=valid?Math.min(640,440*w/h):f.kind==='video'?480:320;
   const cls='attachment-card '+(isMedia?'attachment-visual':'attachment-document'),sizing=isMedia?' style="--media-width:'+Math.round(width)+'px"':'';
-  const image=f.kind==='image'&&preview?'<button type="button" class="media-open" data-act="media-preview" data-id="'+id+'" title="'+view+'" aria-label="'+view+'"><img class="chat-img" src="'+preview+'" alt="'+esc(f.name)+'" loading="lazy"></button>':'';
-  const video=f.kind==='video'&&preview?'<video class="chat-video" src="'+preview+'" controls preload="metadata" playsinline></video>':'';
+  const image=f.kind==='image'&&preview?'<button type="button" class="media-open" data-act="media-preview" data-id="'+id+'" title="'+view+'" aria-label="'+view+'"><img class="chat-img" src="'+preview+'" alt="'+esc(f.name)+'" loading="lazy" decoding="async"'+(valid?' width="'+w+'" height="'+h+'"':'')+'></button>':'';
+  const video=f.kind==='video'&&preview?'<video class="chat-video" src="'+preview+'" controls preload="none" playsinline'+(valid?' width="'+w+'" height="'+h+'"':'')+'></video>':'';
   const dimensions=valid?' · '+w+' × '+h+' px':'';
   const quality=f.quality==='original'?(en?' · Original':' · Unduhan asli'):f.quality==='display'?(en?' · Provider display':' · Versi tampilan layanan'):f.quality==='display-reencoded'?(en?' · Gemini preview':' · Pratinjau Gemini'):f.quality==='claude-export'?' · Claude PNG':f.quality==='claude-preview'?' · Artifact preview':'';
   const stored=f.kind!=='artifact';
@@ -307,6 +334,8 @@ function bubbleHtml(msg) {
 const typingState = Object.create(null); // key -> [member]
 function renderMessages() {
   const box = $('msgs');
+ // Modern UI consumes the model directly; do not build an invisible duplicate chat.
+ if(getComputedStyle($('legacy-engine')).display==='none')return;
 box.innerHTML = (threads[thread] || []).map(bubbleHtml).join('')
     + (typingState[thread] || []).filter((m,i,list)=>list.findIndex(x=>x.name===m.name&&x.statusText)>=0?i===list.findIndex(x=>x.name===m.name&&x.statusText):list.findIndex(x=>x.name===m.name&&x.stage!=='queued')>=0?i===list.findIndex(x=>x.name===m.name&&x.stage!=='queued'):i===list.findIndex(x=>x.name===m.name)).map((m) =>
       `<div class="msg typing">${avatarHtml(m, 34)}<div class="bub"><span class="dots"><i></i><i></i><i></i></span> ${esc(m.name)} ${esc(m.statusText||({queued:'menunggu giliran…',ready:'sedang mengetik…',generating:'sedang mengetik…',media:'sedang membuat media…',verifying:'sedang mengetik…',downloading:'sedang membuat media…'})[m.stage]||'sedang mengetik…')}</div></div>`).join('');
@@ -333,14 +362,31 @@ box.innerHTML = (threads[thread] || []).map(bubbleHtml).join('')
   });
 }
 
-function pushMessage(key, msg) {
+let uiEventFrame=0;
+function scheduleRoomUi(key){if(key!==thread||document.hidden||uiEventFrame)return;uiEventFrame=requestAnimationFrame(()=>{uiEventFrame=0;if(window.syneraUI&&!document.hidden)window.syneraUI.updateView();});}
+const messageIndexes=new WeakMap();
+function messageIndex(list){let m=messageIndexes.get(list);if(!m||m.length!==list.length){m={length:list.length,ids:new Map(list.map((x,i)=>[x.historyId,i]).filter(([id])=>id))};messageIndexes.set(list,m);}return m;}
+function pushMessage(key, msg, alreadyPersisted=false) {
   if(!roomKeys().includes(key))return;
   msg={...msg,ts:msg.ts||Date.now(),historyId:msg.historyId||crypto.randomUUID()};
-  (threads[key] = threads[key] || []).push(msg);
-  persistMessage(key,msg);
-  if (thread === key) renderMessages();
+  const list=threads[key]=threads[key]||[],index=messageIndex(list),existing=index.ids.get(msg.historyId);if(existing!==undefined){threads[key]=list.map((x,i)=>i===existing?{...x,...msg}:x);}else{index.ids.set(msg.historyId,list.length);list.push(msg);index.length=list.length;}
+  const durable=alreadyPersisted?Promise.resolve(true):persistMessage(key,msg);
+  if (thread === key) renderMessages();scheduleRoomUi(key);return durable;
 }
 
+// Owner messages must have a durable local row before any provider dispatch.
+const outgoingWrites=new Set();
+async function persistOutgoing(key,msg){
+ if(outgoingWrites.has(key))throw Error('Pesan sebelumnya sedang disimpan.');
+ outgoingWrites.add(key);
+ try{
+  const record={...msg,ts:Date.now(),historyId:crypto.randomUUID()};
+  if(!await persistMessage(key,record))throw Error('Pesan belum tersimpan. Tidak dikirim ke provider; draf dipertahankan.');
+  if(!roomKeys().includes(key))throw Error('Ruang berubah sebelum pengiriman.');
+  pushMessage(key,record,true);return record;
+ }finally{outgoingWrites.delete(key);}
+}
+function clearSentFiles(key,files){const ids=new Set(files.map(f=>f.id));draftFiles.set(key,draftFor(key).filter(f=>!ids.has(f.id)));if(thread===key)renderAttachmentDraft();}
 // Sapaan terarah di awal pesan ("Aldo —", "@Aldo", "untuk Aldo:")
 // hanya diteruskan ke anggota itu, walau isi pesan menyebut nama lain.
 function directedTarget(text) {
@@ -373,7 +419,7 @@ function displayReply(key, reply) {
     threads[key]=list.filter(m=>m===existing||!(m.browser&&(m.historyId===reply.id||(m.name===reply.name&&normUrl(m.browser.url)===normUrl(reply.browser.url)&&/Menyiapkan browser/.test(m.browser.step||'')&&!/Menyiapkan browser/.test(reply.browser.step||'')))));
     // Manual frames are live-only. Avoid rewriting IndexedDB every frame.
     if(!reply.browser.transient&&(changed||Date.now()-(browserPersistAt.get(reply.id)||0)>4000)){browserPersistAt.set(reply.id,Date.now());persistMessage(key,existing);}
-    if(thread===key&&changed)renderMessages();
+    if(thread===key&&changed){renderMessages();scheduleRoomUi(key);}
     return;
   }
   if (reply.id && seenReplies.has(reply.id)) return;
@@ -394,7 +440,7 @@ function displayReply(key, reply) {
   if(reply.ok && (reply.displayText || reply.text || (reply.images||[]).length || (reply.files||[]).length || (reply.warnings||[]).length)) {
     pushMessage(key,{historyId:reply.id||undefined,name:reply.name,text:reply.displayText||reply.text||'',at:nowTime(),image:reply.images?.[0],files:reply.files||[],warnings:reply.warnings||[],replyId:reply.id||'',jobId:reply.jobId||'',workJobId:reply.workJobId||'',kind:reply.kind||'',workStatus:reply.workStatus||'',...(reply.designShot?{designShot:reply.designShot}:{}),...(reply.designVision?{designVision:reply.designVision}:{}),...(reply.level?{level:reply.level}:{}),...(reply.member?{member:reply.member}:{}),...(reply.code?{code:reply.code}:{})});
   } else {
-    pushMessage(key,{name:'SYNERA',text:(reply.code==='STOPPED'?'':'⚠️ ')+(reply.name?reply.name+': ':'')+(reply.error||'Balasan belum terverifikasi.'),at:nowTime(),replyId:reply.id||'',jobId:reply.jobId||'',kind:'error',member:reply.name||'',code:reply.code||''});
+    pushMessage(key,{historyId:reply.id||undefined,name:'SYNERA',text:(reply.code==='STOPPED'?'':'⚠️ ')+(reply.name?reply.name+': ':'')+(reply.error||'Balasan belum terverifikasi.'),at:nowTime(),replyId:reply.id||'',jobId:reply.jobId||'',kind:'error',member:reply.name||'',code:reply.code||''});
   }
   renderMembers();renderThreadList();
   if(thread===key) renderMessages();
@@ -416,13 +462,14 @@ if(window.kantor?.onChatTyping) {
  // stale entries (finished/blocked/error without a done event) disappear.
  setInterval(()=>{let changed=false;for(const t of Object.keys(typingState)){const before=typingState[t].length;typingState[t]=typingState[t].filter(x=>Date.now()-(x.at||0)<120000);if(typingState[t].length!==before)changed=true;}for(const m of members){const want=stillTyping(m.name)?'Bekerja':'Standby';if(m.status!==want){m.status=want;changed=true;}}if(changed){renderMembers();renderThreadList();renderMessages();}},5000);
  if(window.kantor?.onChatReply) {
-  window.kantor.onChatReply(({thread:t,reply})=>displayReply(t,reply));
+  window.kantor.onChatReply(({thread:t,reply})=>{if(loadedHistory.has(t))displayReply(t,reply);else void restoreHistory(t).then(()=>displayReply(t,reply));});
 }
 // Last visible talk of a room, used only as background when a design task starts.
 function recentChat(key){
   return (threads[key]||[]).slice(0,-1).filter(m=>m.text&&!m.browser&&!window.SYNERA_NOTICE?.isSystem(m)).slice(-10).map(m=>({from:m.me?'Pemilik':m.name||'',text:String(m.text).slice(0,400)}));
 }
 async function sendReal(text,key,files=[],taskMode=null) {
+  if(!await restoreHistory(key)){displayReply(key,{ok:false,error:'Riwayat ruang belum siap. Pesan belum dikirim ke provider.'});return;}
   if(!window.kantor?.chatSend) {
     displayReply(key,{ok:false,error:'Gateway Electron belum tersedia.'});return;
   }
@@ -444,16 +491,19 @@ async function sendReal(text,key,files=[],taskMode=null) {
   }
 }
 
-$('composer').addEventListener('submit',e=>{
+$('composer').addEventListener('submit',async e=>{
   e.preventDefault();
   const input=$('composer-input'),text=input.value.trim();
   const key=thread,files=draftFor(key);
   if(!key||(!text&&!files.length))return;
   if(/^\/kerja(?:\s|$)/i.test(text)){if(files.length){syneraTell('Lampiran tugas proyek belum didukung langsung. Masukkan file ke folder proyek terlebih dahulu.');return;}input.value='';openWorkFromChat(text.replace(/^\/kerja\s*/i,''));return;}
-  input.value='';
-  draftFiles.delete(key);renderAttachmentDraft();
-  $('route-hint').hidden=true;
-  pushMessage(key,{me:true,text,files,at:nowTime()});
+  if(!await restoreHistory(key))return;
+  if(thread!==key||input.value.trim()!==text||outgoingWrites.has(key))return;
+  try{await persistOutgoing(key,{me:true,text,files,at:nowTime()});}
+  catch(err){attachmentNotice(String(err.message||err));return;}
+  if(thread===key&&input.value.trim()===text)input.value='';
+  if(textDrafts.get(key)?.trim()===text)textDrafts.delete(key);
+  clearSentFiles(key,files);$('route-hint').hidden=true;
   sendReal(text,key,files);
 });
 
@@ -521,7 +571,7 @@ async function refreshMemberQuota(m,force=false){
 }
 async function refreshAllQuotas(){
  if(quotaBatch)return;quotaBatch=true;
- try{const roster=members.filter(m=>m.connected);for(let i=0;i<roster.length;i+=2){if(!$('screen-anggota').classList.contains('active'))break;await Promise.all(roster.slice(i,i+2).map(m=>refreshMemberQuota(m)));}}
+ try{for(const m of members.filter(m=>m.connected)){if(document.hidden||!$('screen-anggota').classList.contains('active'))break;await refreshMemberQuota(m);}}
  finally{quotaBatch=false;}
 }
 $('member-grid').addEventListener('click',e=>{const btn=e.target.closest('[data-quota-refresh]');if(btn)refreshMemberQuota(members.find(m=>m.accountId===btn.dataset.quotaRefresh),true);});
@@ -592,9 +642,9 @@ function renderMembers() {
   });
   $('member-grid').querySelectorAll('[data-settings]').forEach(btn=>btn.onclick=()=>openMemberModal(members.find(x=>x.accountId===btn.dataset.settings)));
 }
-const modal=$('member-modal');let editingMember=null,pendingProfilePhoto;
+const modal=$('member-modal');let editingMember=null,pendingProfilePhoto,pendingSkillConfig;
 function openMemberModal(m=null){
- editingMember=m||null;pendingProfilePhoto=undefined;modal.hidden=false;
+ editingMember=m||null;pendingProfilePhoto=undefined;pendingSkillConfig=undefined;modal.hidden=false;
  $('member-modal-title').textContent=m?'Pengaturan Anggota':'Tambah Anggota';
  $('member-save').textContent=m?'Simpan':'Buat Anggota';
  $('member-delete').hidden=!m;
@@ -608,7 +658,7 @@ function openMemberModal(m=null){
 $('add-member-btn').onclick=()=>openMemberModal();
 $('member-cancel').onclick=()=>{modal.hidden=true;};
 $('new-role').onchange=e=>{$('new-role-custom').hidden=e.target.value!=='lainnya';};
-function forgetRoom(room){textDrafts.delete(room);delete threads[room];delete typingState[room];draftFiles.delete(room);workDrafts.delete(room);roomJobs.delete(room);roomRoots.delete(room);}
+function forgetRoom(room){historyEpoch.set(room,(historyEpoch.get(room)||0)+1);historyPages.delete(room);loadedHistory.delete(room);historyFailures.delete(room);textDrafts.delete(room);delete threads[room];delete typingState[room];draftFiles.delete(room);workDrafts.delete(room);roomJobs.delete(room);roomRoots.delete(room);}
 function officeRefresh(){
  saveMembers();saveGroups();renderMembers();
  openThread(roomKeys().includes(thread)?thread:roomKeys()[0]||null);
@@ -620,9 +670,9 @@ $('member-save').onclick=async()=>{
  if(members.some(x=>x!==m&&x.name.toLowerCase()===name.toLowerCase())){err.textContent='Nama sudah digunakan.';return;}
  const btn=$('member-save');btn.disabled=true;
  try{
-  if(m){const res=await window.kantor.officeMemberChange({member:memberPayload(m)});if(!res.ok)throw Error(res.error);m.name=name;m.role=role;if(pendingProfilePhoto!==undefined)m.photo=pendingProfilePhoto;}
+  if(m){const res=await window.kantor.officeMemberChange({member:memberPayload(m)});if(!res.ok)throw Error(res.error);m.name=name;m.role=role;if(pendingProfilePhoto!==undefined)m.photo=pendingProfilePhoto;if(pendingSkillConfig!==undefined)m.skillConfig=pendingSkillConfig;}
   else{const id=crypto.randomUUID();const n={accountId:'a-'+id,dmRoom:'dm-'+id,name,role,service,connected:false,status:'Standby',task:'Menunggu login',progress:0,active:'Baru dibuat',color:AVATAR_COLORS[members.length%AVATAR_COLORS.length]};
-   if(service!=='Muse'){n.model=(MODELS[service]||[])[0];n.reasoning='Sedang';n.autoReasoning=true;n.reasoningCap='Tinggi';}if(pendingProfilePhoto!==undefined)n.photo=pendingProfilePhoto;members.push(n);threads[n.dmRoom]=[];}
+   if(service!=='Muse'){n.model=(MODELS[service]||[])[0];n.reasoning='Sedang';n.autoReasoning=true;n.reasoningCap='Tinggi';}if(pendingProfilePhoto!==undefined)n.photo=pendingProfilePhoto;if(pendingSkillConfig!==undefined)n.skillConfig=pendingSkillConfig;members.push(n);threads[n.dmRoom]=[];}
   modal.hidden=true;officeRefresh();
  }catch(e){err.textContent=String(e.message||e);}finally{btn.disabled=false;}
 };
@@ -823,7 +873,7 @@ $('work-start').onclick=async()=>{
 $('work-pause').onclick=()=>workCall('workPause');
 $('work-resume').onclick=()=>workCall('workResume');
 $('work-cancel').onclick=async()=>{if(await syneraAsk('Batalkan tugas ruang ini? Perubahan file tetap ada.'))workCall('workCancel');};
-if(window.kantor?.onWorkStatus)window.kantor.onWorkStatus(({room,job})=>{roomJobs.set(room,job);renderThreadList();if(room===workspaceRoom)renderWork(job);});
+if(window.kantor?.onWorkStatus)window.kantor.onWorkStatus(({room,job})=>{roomJobs.set(room,job);renderThreadList();if(room===workspaceRoom)renderWork(job);scheduleRoomUi(room);});
 // ---------- git & repo ----------
 async function refreshGit() {
   if (!window.kantor||!workspaceRoom) return;
@@ -1005,29 +1055,19 @@ $('merge-pr-btn').addEventListener('click', async () => {
 $('chat-search').addEventListener('input',renderThreadList);
 openThread(thread);
 renderMembers();
-loadGitHost();
+window.syneraBoot.idle(loadGitHost);
 
 
-// ---- Cek update otomatis saat aplikasi dibuka (diam-diam bila gagal) ----
-(async () => {
-  try {
-    if (!window.kantor || !window.kantor.checkUpdate) return;
-    const r = await window.kantor.checkUpdate();
-    if (!r || !r.updateAvailable) return;
-    const banner = document.getElementById('update-banner');
-    document.getElementById('update-text').textContent =
-      'SYNERA ' + r.latestVersion + ' sudah rilis (versi Anda ' + r.currentVersion + '). Unduh installer-nya lalu pasang seperti biasa; data anggota dan proyek Anda tidak hilang.';
-    banner.hidden = false;
-    document.getElementById('update-download').onclick = () => window.kantor.openExternal(r.url);
-    document.getElementById('update-later').onclick = () => { banner.hidden = true; };
-  } catch (e) { /* offline / belum ada rilis: abaikan */ }
-})();
+
+// Update checks are owned by workspace-v3.js after the first paint.
 
 // State and real operations of existing engine exposed to the new presentation.
 const getMember=id=>members.find(m=>m.accountId===id||m.dmRoom===id);
 const historyReady=restoreHistory();
+let summaryRun=null;
+function refreshRoomSummaries(){if(summaryRun)return summaryRun;summaryRun=(async()=>{const keys=roomKeys(),ordered=[thread,...keys.filter(k=>k!==thread)].filter(Boolean);for(const r of ordered){try{const s=await window.kantor.workStatus(r);if(s.ok&&roomKeys().includes(r)){roomRoots.set(r,s.root);roomJobs.set(r,s.job);}}catch{}await new Promise(resolve=>setTimeout(resolve,25));}})().finally(()=>{summaryRun=null});return summaryRun;}
 window.syneraEngine={
- historyReady,
+ historyReady, ensureHistory:restoreHistory, historyState, historyPageState, loadOlderHistory, historyStatus:()=>({loaded:[...loadedHistory],loading:[...historyLoads.keys()]}),
  // Opens the member's own provider chat for this room (or its file task).
  async openMemberChat(id,room,task=false){const m=getMember(id);if(!m)throw Error('Anggota tidak ditemukan');const r=await window.kantor.roomHp({room,member:memberPayload(m),task});if(!r?.ok)throw Error(r?.error||'Chat anggota belum bisa dibuka.');},
  syncDmContext:(id,room,claimToken,poll)=>window.kantor.dmContext({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,claimToken,poll}),
@@ -1035,17 +1075,40 @@ window.syneraEngine={
  originalDm:(id,room,rect)=>id?window.kantor.originalView({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,rect}):window.kantor.originalView(null),
  nativeDm:(id,room,rect,projectMode)=>id?window.kantor.dmView({member:{...memberPayload(getMember(id)),connected:!!getMember(id)?.connected},room,rect,projectMode}):window.kantor.dmView(null), snapshot:()=>({members,groups,thread,threads,typingState,quotaCache,quotaPending:[...quotaPending],quotaAttempts:[...quotaAttempts],roomJobs:[...roomJobs.entries()],roomRoots:[...roomRoots.entries()],workspaceRoom,terminal:$('terminal-out').textContent,gitBranch:$('git-branch').textContent,gitRemote:$('git-remote').textContent,gitHostStatus,gitHostMeta,draftFiles:[...draftFiles.entries()],workDraft:draftSnapshot()}),
  getMember,richText,mediaHtml,fileSize,chatIcon,highlightCode,
- async openRoom(key){if(roomKeys().includes(key)){openThread(key);await switchWorkspace(key);}},
+ async openRoom(key){if(roomKeys().includes(key)){openThread(key);await Promise.all([restoreHistory(key),switchWorkspace(key)]);}},
  page(name){const map={dashboard:'chat',chat:'chat',team:'anggota',project:'proyek',terminal:'terminal',git:'git',settings:'chat'},screen=map[name]||'chat';document.querySelector('#legacy-engine [data-screen="'+screen+'"]')?.click();},
- async send(text,key,{taskMode=null}={}){if(thread!==key)openThread(key);let files=draftFor(key);if(!text.trim()&&!files.length)return;draftFiles.delete(key);renderAttachmentDraft();pushMessage(key,{me:true,text,files,at:nowTime(),...(taskMode?{taskMode}:{})});const target=membersFor(key);const local='dispatch-'+Date.now()+'-'+Math.random();if(target.length===1){const t=target[0];typingState[key]=[...(typingState[key]||[]),{...t,stage:'ready',jobId:local,statusText:null,at:Date.now()}];renderMessages();}try{await sendReal(text,key,files,taskMode);}finally{typingState[key]=(typingState[key]||[]).filter(x=>x.jobId!==local);renderMessages();}},
+ async send(text,key,{taskMode=null,onAccepted=null}={}){if(thread!==key)openThread(key);if(!await restoreHistory(key))throw Error('Riwayat ruang belum siap. Pesan belum dikirim.');let files=draftFor(key).slice();if(!text.trim()&&!files.length)return;await persistOutgoing(key,{me:true,text,files,at:nowTime(),...(taskMode?{taskMode}:{})});clearSentFiles(key,files);if(typeof onAccepted==='function')onAccepted();const target=membersFor(key);const local='dispatch-'+Date.now()+'-'+Math.random();if(target.length===1){const t=target[0];typingState[key]=[...(typingState[key]||[]),{...t,stage:'ready',jobId:local,statusText:null,at:Date.now()}];renderMessages();}try{await sendReal(text,key,files,taskMode);}finally{typingState[key]=(typingState[key]||[]).filter(x=>x.jobId!==local);renderMessages();}},
  addDraftFiles, attach:chooseFiles,removeFile(key,id){draftFiles.set(key,draftFor(key).filter(x=>x.id!==id));renderAttachmentDraft();},
  forwardFile:(key,file)=>addDraftFiles(key,[file]),
- async saveAgent(id,values){const m=getMember(id);openMemberModal(m||null);$('new-name').value=values.name;$('new-role').value='lainnya';$('new-role-custom').value=values.role;$('new-service').value=values.provider;pendingProfilePhoto=typeof values.photo==='string'&&values.photo.length<=120000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(values.photo)?values.photo:'';await $('member-save').onclick();return {ok:$('member-modal').hidden,error:$('member-error').textContent};},
+ async saveAgent(id,values){const m=getMember(id);if(m&&m.service!==values.provider)return {ok:false,error:"Use Login & Save for a provider change."};openMemberModal(m||null);$('new-name').value=values.name;$('new-role').value='lainnya';$('new-role-custom').value=values.role;$('new-service').value=values.provider;pendingSkillConfig=values.skillConfig;pendingProfilePhoto=typeof values.photo==='string'&&values.photo.length<=120000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(values.photo)?values.photo:'';await $('member-save').onclick();return {ok:$('member-modal').hidden,error:$('member-error').textContent};},
+ async skillMemberOptions(member){return window.kantor.skillMemberOptions({member});},
+ async beginProviderSwitch(id,values,allowSame=false){
+  const m=getMember(id);if(!m)throw Error('Member not found.');
+  if(textDrafts.get(m.dmRoom)||draftFor(m.dmRoom).length||(thread===m.dmRoom&&$("composer-input").value.trim()))throw Error('Save or clear the local DM draft before changing provider.');
+  await flushRoster();
+  return window.kantor.providerSwitch({action:'start',id,values,allowSame});
+ },
+ applyProviderRoster(next){
+  const rev=Number(next?.providerSwitchRevision||0);
+  if(!Array.isArray(next?.members)||!Array.isArray(next?.groups)||rev<=providerSwitchRevision)return;
+  clearTimeout(rosterTimer);
+  try{
+   // Revision is written last. A crash between keys triggers authoritative
+   // roster recovery on next startup, not a stale save over the commit.
+   localStorage.setItem('kantor-members',JSON.stringify(next.members));
+   localStorage.setItem('kantor-groups',JSON.stringify(next.groups));
+   localStorage.setItem('synera-provider-switch-revision',String(rev));
+  }catch(err){rosterReady=false;location.reload();throw err;}
+  providerSwitchRevision=rev;members.splice(0,members.length,...next.members);groups.splice(0,groups.length,...next.groups);
+  officeRefresh();
+ },
+ async pollProviderSwitch(id,token){const r=await window.kantor.providerSwitch({action:'poll',id,token});if(r?.committed)this.applyProviderRoster(r.roster);return r;},
+ async cancelProviderSwitch(id,token){const r=await window.kantor.providerSwitch({action:'cancel',id,token});if(r?.committed)this.applyProviderRoster(r.roster);return r;},
  async deleteAgent(id){openMemberModal(getMember(id));await $('member-delete').onclick();const error=$('member-error').textContent;const ok=$('member-modal').hidden;if(!ok&&!error)$('member-modal').hidden=true;return {ok,error,cancelled:!ok&&!error};},
  async saveGroup(id,values){const g=groupOf(id);openGroupModal(g||null);$('group-name').value=values.name;for(const cb of $('group-member-list').querySelectorAll('input'))cb.checked=values.memberIds.includes(cb.value);await $('group-save').onclick();return {ok:$('group-modal').hidden,error:$('group-error').textContent,room:thread};},
  async deleteGroup(id){openGroupModal(groupOf(id));await $('group-delete').onclick();const ok=$('group-modal').hidden,error=$('group-error').textContent;$('group-modal').hidden=true;return {ok,cancelled:!ok&&!error,error,room:thread};},
  async account(id){const m=getMember(id);if(!m)throw Error('Anggota tidak ditemukan');const res=await window.kantor.openHp({...memberPayload(m),action:m.connected?'open':'login'});if(!res.ok)throw Error(res.error);if(res.loggedIn)markConnected(m,res.model,res.models);else if(!(m.service==='Muse'&&res.loginUnknown)){m.connected=false;saveMembers();renderMembers();renderThreadList();}},
- async quota(id){return refreshMemberQuota(getMember(id),true);}, async allQuotas(){await Promise.all(members.filter(m=>m.connected).map(m=>refreshMemberQuota(m,true)));},
+ async quota(id){return refreshMemberQuota(getMember(id),true);}, async allQuotas(){if(quotaBatch)return;quotaBatch=true;try{for(const m of members.filter(m=>m.connected)){if(document.hidden||!$('screen-anggota').classList.contains('active'))break;await refreshMemberQuota(m,true);}}finally{quotaBatch=false;}},
  model(id,key,value){const m=getMember(id);if(m){m[key]=value;saveMembers()}},
  project:async()=>{await $('pick-folder-btn').onclick();}, async recoverRoom(key){const roster=membersFor(key).filter(m=>m.connected);if(!roster.length)return {ok:false,error:'Tidak ada anggota terhubung.'};const results=await Promise.all(roster.map(async member=>{try{return {name:member.name,...await window.kantor.roomHp({room:key,member:memberPayload(member),task:false,reset:true})}}catch(e){return {name:member.name,ok:false,error:String(e.message||e)}}}));return {ok:results.every(r=>r.ok),results,error:results.filter(r=>!r.ok).map(r=>r.name+': '+r.error).join(' · ')};}, resetRoom:()=>roomHp(thread,false,true), openRoomBrowser:()=>roomHp(thread,false,false),
  workDraftSet(d){applyDraft(d);if(workspaceRoom)workDrafts.set(workspaceRoom,d);},
@@ -1053,7 +1116,7 @@ window.syneraEngine={
  workAction(method,p){return workCall(method,p);},
  clearTerminal(){ $('terminal-out').textContent=''; },
  stopTerminal:()=>window.kantor.stopTerminal(workspaceRoom),
- async refreshRooms(){await Promise.all(roomKeys().map(async r=>{try{const s=await window.kantor.workStatus(r);if(s.ok){roomRoots.set(r,s.root);roomJobs.set(r,s.job);}}catch{}}));},
+ async refreshRooms(){return refreshRoomSummaries();},
  setDraft(key,d){textDrafts.set(key,d)},
 };
 

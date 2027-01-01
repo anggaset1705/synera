@@ -60,9 +60,9 @@ async function inspectImage(filePath){
   }finally{if(handle)await handle.close();}
 }
 class AttachmentStore {
-  constructor(root) { this.root=root; this.items=new Map(); this.index=path.join(root,'attachment-index.json');
+  constructor(root) { this.root=root; this.items=new Map(); this.index=path.join(root,'attachment-index.json');this.commitTail=Promise.resolve();this.indexLost=false;
     try {
-      const list=require('./safe-json').loadJson(this.index,{check:Array.isArray}).value;
+      const loaded=require('./safe-json').loadJson(this.index,{check:Array.isArray});this.indexLost=loaded.state==='lost';const list=loaded.value;
       for(const x of Array.isArray(list)?list:[]){try{
         if(!/^[0-9a-f-]{36}$/i.test(x?.id||'')||typeof x.name!=='string'||safeName(x.name)!==x.name)continue;
         const artifact=x.artifact&&isArtifactURL(x.artifact.url)&&/^[a-z0-9-]{1,100}$/.test(x.artifact.memberId||'')?x.artifact:null;
@@ -76,10 +76,29 @@ class AttachmentStore {
       }
     }catch(_){}
   }
-  persist(){
-    fs.mkdirSync(this.root,{recursive:true});
+  // Serialize complete index revisions. New originals are fsynced before
+  // publication; rollback only our own new records on failed index commits.
+  async persist(){
+    if(this.indexLost)throw err('ATTACHMENT_INDEX_LOST','Indeks lampiran rusak; pulihkan salinan sebelum menambah file.');
     const rows=[...this.items.values()].map(({id,name,size,kind,width,height,quality,artifact})=>({id,name,size,kind,width,height,quality,artifact}));
-    require('./safe-json').saveJson(this.index,rows);
+    await require('./safe-json').saveJsonAsync(this.index,rows);
+  }
+  mutate(fn){
+    const next=this.commitTail.catch(()=>{}).then(fn);this.commitTail=next;return next;
+  }
+  async commitBatch(items){
+    if(!items.length)return [];
+    return this.mutate(async()=>{if(new Set(items.map(i=>i.id)).size!==items.length||items.some(i=>this.items.has(i.id)))throw err('FILE_ID','Duplicate attachment ID');for(const item of items)this.items.set(item.id,item);
+      try{await this.persist();}catch(e){for(const item of items)this.items.delete(item.id);throw e;}return items.map(i=>this.public(i));});
+  }
+  async commit(item){return (await this.commitBatch([item]))[0];}
+  async discard(items){
+    const ids=new Set(items.map(x=>x.id));
+    await this.mutate(async()=>{const removed=[];for(const id of ids){if(this.items.has(id)){removed.push(this.items.get(id));this.items.delete(id);}}
+      if(removed.length)try{await this.persist();}catch(e){for(const x of removed)this.items.set(x.id,x);throw e;}
+    });
+    // Only private, newly reserved directories owned by this import are removed.
+    for(const i of items)if(i.dir&&path.resolve(i.dir)===path.resolve(this.root,i.id))await fs.promises.rm(i.dir,{recursive:true,force:true}).catch(()=>{});
   }
   public(item) { return {id:item.id,name:item.name,size:item.size,kind:item.kind,preview:['image','video'].includes(item.kind)?pathToFileURL(item.path).href:null,width:item.width||null,height:item.height||null,quality:item.quality||null,artifact:!!item.artifact}; }
   artifact(id){const item=this.items.get(id);if(!item?.artifact)throw err('ARTIFACT_UNKNOWN','Artifact tidak ditemukan.');return item.artifact;}
@@ -88,7 +107,7 @@ class AttachmentStore {
     await fs.promises.mkdir(dir,{recursive:true});
     return {id,name:safeName(name),dir,path:path.join(dir,safeName(name))};
   }
-  async finish(item,received=null) {
+  async finish(item,received=null,{deferCommit=false}={}) {
     const s=await fs.promises.stat(item.path);
     if(!s.isFile()||s.size<=0||s.size>MAX_FILE) throw err('FILE_SIZE','Lampiran kosong atau lebih dari 50 MB.');
     item.size=s.size;
@@ -109,8 +128,8 @@ class AttachmentStore {
     }
     item.kind=info?'image':previewType(item.name);
     if(info){item.width=info.width||null;item.height=info.height||null;}
-    this.items.set(item.id,item);this.persist();
-    return this.public(item);
+    const handle=await fs.promises.open(item.path,'r+');try{await handle.sync();}finally{await handle.close();}
+    return deferCommit?item:this.commit(item);
   }
   async import(paths) {
     if(!Array.isArray(paths)||!paths.length||paths.length>MAX_FILES) throw err('FILE_COUNT','Pilih 1–5 lampiran.');
@@ -122,14 +141,15 @@ class AttachmentStore {
         if(!s.isFile()||!s.size||s.size>MAX_FILE||(total+=s.size)>MAX_TOTAL) throw err('FILE_SIZE','File kosong, lebih dari 50 MB, atau total lebih dari 150 MB.');
         const item=await this.reserve(path.basename(p));records.push(item);
         await fs.promises.copyFile(p,item.path,fs.constants.COPYFILE_EXCL);
-        await this.finish(item);
+        await this.finish(item,null,{deferCommit:true});
       }
-      return records.map(i=>this.public(i));
-    } catch(e) { for(const i of records){this.items.delete(i.id);await fs.promises.rm(i.dir,{recursive:true,force:true}).catch(()=>{});} this.persist(); throw e; }
+      return await this.commitBatch(records);
+    } catch(e) { await this.discard(records);throw e; }
   }
   resolve(ids) {
     if(!Array.isArray(ids)||ids.length>MAX_FILES||new Set(ids).size!==ids.length) throw err('FILE_COUNT','Maksimal 5 lampiran berbeda.');
     const items=ids.map(id=>this.items.get(id));
+    for(const i of items){if(!i?.path)continue;try{const real=fs.realpathSync(i.path),st=fs.statSync(real);if(path.relative(path.resolve(i.path),real)!==''||!st.isFile()||st.size!==i.size)throw Error('changed');}catch{throw err('FILE_UNKNOWN','Lampiran berubah atau tidak ditemukan. Pilih kembali file.');}}
     if(items.some(i=>!i||!i.path)) throw err('FILE_UNKNOWN','Lampiran tidak ditemukan. Pilih kembali file.');
     if(items.reduce((n,i)=>n+i.size,0)>MAX_TOTAL) throw err('FILE_SIZE','Total lampiran lebih dari 150 MB.');
     return items;
@@ -147,9 +167,9 @@ class AttachmentStore {
         const f=await this.finish(item,{kind:m.kind,...(original||{})}); total+=f.size; files.push(f);
         if(session.service==='gemini'&&f.kind==='image'&&f.quality!=='original')warnings.push('Gambar Gemini tersedia sebagai pratinjau. File asli belum berhasil diunduh; buka HP anggota untuk mencoba unduhan asli.');
       } catch(e) {
-        if(item){this.items.delete(item.id);await fs.promises.rm(item.dir,{recursive:true,force:true}).catch(()=>{});}
+        if(item)await this.discard([item]);
         if(global.__kantorLog)global.__kantorLog('media capture failed kind='+String(m?.kind||'unknown')+' code='+String(e.code||'ERROR'));
-        if(item?.artifact){const link={id:item.id,name:safeName(m.artifactTitle||'Claude Artifact'),size:0,kind:'artifact',artifact:item.artifact};this.items.set(link.id,link);this.persist();files.push(this.public(link));warnings.push('Preview Artifact belum dapat diambil. Klik Buka untuk melihat desain di akun asli.');}
+        if(item?.artifact){const link={id:item.id,name:safeName(m.artifactTitle||'Claude Artifact'),size:0,kind:'artifact',artifact:item.artifact};files.push(await this.commit(link));warnings.push('Preview Artifact belum dapat diambil. Klik Buka untuk melihat desain di akun asli.');}
         else warnings.push('Lampiran '+safeName(m?.name||m?.kind)+' belum dapat diambil. Buka HP anggota untuk melihat hasil asli.');
       }
     }

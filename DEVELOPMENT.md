@@ -1,6 +1,6 @@
 # Development (Windows)
 
-This repository contains the SYNERA 1.0.0 Tauri source: the Windows desktop
+This repository contains the SYNERA 1.0.9 Tauri source: the Windows desktop
 app where a team of Muse, ChatGPT, Gemini, and Claude accounts works together
 on the owner's PC.
 
@@ -43,7 +43,7 @@ version shown in the app always matches the release. It then copies the
 locally installed Node executable, builds the Rust agent engine, installs
 Tauri CLI 2.13.1, and runs the branded NSIS bundle. The Windows installer is
 emitted under `src-tauri/target/release/bundle/nsis/` as
-`SYNERA_1.0.0_x64-setup.exe`. The bundle includes `src-tauri/runtime/` as a
+`SYNERA_1.0.9_x64-setup.exe`. The bundle includes `src-tauri/runtime/` as a
 resource. The installed product, shortcut, and window title are SYNERA. The
 release host and Node child process use Windows no-console mode.
 

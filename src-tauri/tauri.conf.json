@@ -1,6 +1,6 @@
 {
     "productName":  "SYNERA",
-    "version":  "1.0.1",
+    "version":  "1.0.9",
     "identifier":  "id.synera.desktop",
     "build":  {
                   "frontendDist":  "../renderer"

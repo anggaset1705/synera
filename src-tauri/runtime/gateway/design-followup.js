@@ -44,4 +44,21 @@ function recentContext(list){
  if(!Array.isArray(list))return '';
  return list.filter(m=>m&&typeof m.text==='string'&&m.text.trim()).slice(-10).map(m=>String(m.from||'').replace(/\s+/g,' ').slice(0,60)+': '+m.text.replace(/\s+/g,' ').trim().slice(0,400)).join('\n').slice(0,4000);
 }
-module.exports={classifyFollowUp,assignBoards,noteTargets,recentContext};
+// An explicit instruction to keep working on one saved artboard, e.g.
+// "use the existing artboard ab-2d463a98; do not create a replacement" or
+// "perbaiki artboard ab-2d463a98 yang ada, jangan buat artboard baru".
+// Returns {id} only when exactly one existing artboard id is named together
+// with keep-existing language, {error} when that language names a missing or
+// ambiguous artboard (fail closed, never silently start a fresh board), and
+// null when the text does not bind an existing artboard.
+const BIND=/\b(?:existing|saved|selected|same|current)\s+(?:design\s+studio\s+)?(?:artboard|board|design)\b|\b(?:artboard|board|desain)(?:nya)?\s+(?:yang\s+)?(?:ada|terpilih|sama|tersimpan|ini|itu)\b|\b(?:do not|don't|dont|never|no)\s+(?:create|make|start|discard|replace)[^.!?\n]{0,40}\b(?:replacement|new|another|artboard|board|design)\b|\bjangan\s+(?:buat|membuat|bikin|ganti|buang|hapus)[^.!?\n]{0,40}\b(?:baru|pengganti|artboard|board|desain)\b|\b(?:correct|fix|revise|edit|update|perbaiki|revisi|ubah)[^.!?\n]{0,60}\bon\s+(?:that|the|this)\s+(?:existing\s+)?(?:artboard|board)\b/i;
+function explicitArtboard(text,state){
+ const raw=String(text||'');
+ const ids=[...new Set([...raw.matchAll(/\bab-[a-z0-9]{4,}\b/gi)].map(m=>m[0].toLowerCase()))];
+ if(!ids.length||!BIND.test(raw))return null;
+ if(ids.length>1)return {error:'Task names more than one existing artboard ('+ids.join(', ')+'); name exactly one artboard to correct.'};
+ const board=(state?.artboards||[]).find(a=>String(a.id).toLowerCase()===ids[0]);
+ if(!board)return {error:'Existing artboard '+ids[0]+' was not found in this room; task not started and no replacement artboard was created.'};
+ return {id:board.id};
+}
+module.exports={classifyFollowUp,assignBoards,noteTargets,recentContext,explicitArtboard};

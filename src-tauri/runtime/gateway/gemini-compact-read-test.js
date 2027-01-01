@@ -38,10 +38,16 @@ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'synera-gemini-101-'));
  console.log('PASS exact @mention single Gemini group, real Rust read_file, clean Git before/after, verified report');
  console.log('COMPACT_PAYLOAD_LENGTHS '+payloads.map(p=>p.length).join(','));
  const fake=[{role:'system',content:'ORIGINAL SYSTEM POLICY'},{role:'user',content:task},{role:'user',content:'LOCAL EXECUTOR: verified file receipt'}];
- for(const [t,mode,provider] of [[task,'files','gemini'],['Read docs/plan.md and inspect the canvas','read-only','gemini'],[task,'read-only','muse'],['Read docs/plan.md '+('x'.repeat(1200)),'read-only','gemini']]){
+ for(const [t,mode,provider] of [[task,'files','gemini'],['Read docs/plan.md and inspect the canvas','read-only','gemini'],[task,'read-only','unknown'],['Read docs/plan.md '+('x'.repeat(1200)),'read-only','gemini']]){
   const who={...member,service:provider};assert(!compactReadOnly(t,mode,who));const full=flatten(fake,who,'',{task:t,mode});assert(full.includes('ORIGINAL SYSTEM POLICY'));assert(full.includes('DESIGN STUDIO SYNERA TOOLS'));
  }
- console.log('PASS compact path restricted to short Gemini local read-only file tasks');
+ for(const service of ['gemini','muse','chatgpt','claude']){
+  const who={...member,service},receipt='LOCAL EXECUTOR: '+('read evidence  \n'.repeat(9000))+'EXACT END';
+  const input=[...fake,{role:'user',content:receipt}],ctx='context '.repeat(2000)+'CONTEXT END';
+  assert(compactReadOnly(task,'read-only',who));const result=flatten(input,who,ctx,{task,mode:'read-only'});
+  assert(result.includes(task)&&result.includes(receipt)&&result.includes(ctx));assert(!result.includes('DESIGN STUDIO SYNERA TOOLS'));
+ }
+ console.log('PASS four provider compact read-only profiles; complete supplied receipts/context preserved; complex fallback unchanged');
  const denied=await runAgent({root,task,mode:'read-only',member,timeoutMs:30000,send:async prompt=>prompt.includes('LOCAL EXECUTOR')&&prompt.includes('rejected')?{ok:true,text:JSON.stringify({status:'done',summary:'No changes made.',actions:[]})}:makeTool('write_file',{path:'denied.txt',content:'no'})}).catch(e=>({ok:false,summary:e.message}));
  assert(!fs.existsSync(path.join(root,'denied.txt')));assert.equal(git(root,'status','--porcelain'),'');assert(!denied.ok||!denied.changed?.length);
  console.log('PASS compact prompt does not weaken real Rust read-only guard');

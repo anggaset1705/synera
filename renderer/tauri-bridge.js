@@ -15,9 +15,25 @@ function transform(value){
  else next[k]=transform(v);
  }return next;}return value;
 }
-const chatChannels=new Set(['chat:typing','chat:reply','chat:partial']),chatListeners=new Map();let chatCursor=0,chatPolling=false;
-async function pollChat(){if(chatPolling||!chatListeners.size)return;chatPolling=true;try{const batch=await api.core.invoke('engine',{channel:'chat:events',args:[{since:chatCursor}]});for(const evt of batch?.events||[]){if(evt.seq<=chatCursor)continue;const data=transform(evt.data);for(const cb of chatListeners.get(evt.event)||[]){try{cb(null,data)}catch(err){report({type:'error',message:'Chat event consumer: '+String(err.message||err)})}}chatCursor=evt.seq;}if(Number.isSafeInteger(batch?.cursor))chatCursor=Math.max(chatCursor,batch.cursor);}catch(err){/* transient failure: keep cursor for retry */}finally{chatPolling=false}}
-setInterval(pollChat,400);
+const chatChannels=new Set(['chat:typing','chat:reply','chat:partial']),chatListeners=new Map();
+let chatCursor=0,chatEpoch=null,chatPolling=false,chatWake=false,chatScheduled=false,chatActiveUntil=0,chatFastTimer=false,reportedGap=0;
+const scheduleChat=()=>{if(chatScheduled)return;chatScheduled=true;setTimeout(()=>{chatScheduled=false;void pollChat();},0);};
+async function pollChat(){
+ if(chatPolling||!chatListeners.size)return;chatPolling=true;chatWake=false;
+ try{
+  const batch=await api.core.invoke('engine',{channel:'chat:events',args:[{since:chatCursor,epoch:chatEpoch}]});
+  if(batch?.epoch&&batch.epoch!==chatEpoch){chatEpoch=batch.epoch;chatCursor=0;reportedGap=0;}
+  if(batch?.gap&&batch.lostThrough>reportedGap){reportedGap=batch.lostThrough;report({type:'chat-journal-gap',message:'Some retained chat events expired before delivery; inspect original provider, no replay requested.'});}
+  let delivered=0;
+  for(const evt of batch?.events||[]){if(evt.seq<=chatCursor)continue;const data=transform(evt.data);for(const cb of chatListeners.get(evt.event)||[]){try{cb(null,data)}catch(err){report({type:'error',message:'Chat event consumer: '+String(err.message||err)})}}chatCursor=evt.seq;delivered++;if(delivered%8===0)await new Promise(r=>setTimeout(r,0));}
+  if(Number.isSafeInteger(batch?.cursor))chatCursor=Math.max(chatCursor,batch.cursor);
+  if(delivered)chatActiveUntil=Date.now()+3000;if(batch?.more)chatWake=true;
+ }catch(err){/* transient failure: keep cursor for retry */}finally{chatPolling=false;if(chatWake)scheduleChat();if(!chatFastTimer&&Date.now()<chatActiveUntil){chatFastTimer=true;setTimeout(()=>{chatFastTimer=false;void pollChat();},400);}}
+}
+api.event.listen('chat:available',e=>{const hint=e.payload;if(hint?.epoch!==chatEpoch||hint?.cursor>chatCursor){chatWake=true;scheduleChat();}}).catch(()=>{});
+api.event.listen('engine:state',()=>{chatWake=true;scheduleChat();}).catch(()=>{});
+// Native notification is only a wake-up hint; ordered replay is authoritative.
+setInterval(pollChat,1600);
 const ipcRenderer={
  invoke:(channel,...args)=>api.core.invoke('engine',{channel,args}).then(transform),
  on:(event,cb)=>{if(chatChannels.has(event)){const list=chatListeners.get(event)||[];list.push(cb);chatListeners.set(event,list);return;}api.event.listen(event,e=>cb(null,transform(e.payload))).catch(console.error);}
@@ -27,7 +43,7 @@ const webUtils={getPathForFile:()=>null};
 
 contextBridge.exposeInMainWorld('kantor', {
   automationGet:()=>ipcRenderer.invoke('automation:get'),automationSet:p=>ipcRenderer.invoke('automation:set',p),officeGroupChange:p=>ipcRenderer.invoke('office:group-change',p),
-  officeMemberChange:p=>ipcRenderer.invoke('office:member-change',p),
+  officeMemberChange:p=>ipcRenderer.invoke('office:member-change',p), providerSwitch:p=>ipcRenderer.invoke('member:provider-switch',p), skillMemberOptions:p=>ipcRenderer.invoke('skill:member-options',p),
   workStatus:(room,members)=>ipcRenderer.invoke('work:status',{room,...(Array.isArray(members)?{recoverBoundary:true,members}:{})}),
   workStart:payload=>ipcRenderer.invoke('work:start',payload),
   workPause:room=>ipcRenderer.invoke('work:pause',{room}),
@@ -59,6 +75,7 @@ contextBridge.exposeInMainWorld('kantor', {
   openHp: (member) => ipcRenderer.invoke('member:open-hp', member),
   sleepMember: (member) => ipcRenderer.invoke('member:sleep', member),
   memberStatus: () => ipcRenderer.invoke('member:status'),
+  healthSample: data=>ipcRenderer.invoke('health:sample',data),
   memberUsage: member=>ipcRenderer.invoke('member:usage',member),
   pickProfilePhoto:()=>ipcRenderer.invoke('profile:pick'),
   pickAttachments: () => ipcRenderer.invoke('attachment:pick'),

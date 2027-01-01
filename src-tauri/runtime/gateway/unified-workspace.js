@@ -4,7 +4,7 @@
 // advances or silently restarts. Checkpoint data is not provider history.
 const fs=require('fs'),path=require('path'),{randomUUID,createHash}=require('crypto');
 const {roomName,roomKey,isGroupRoom}=require('./rooms');
-const {compactState}=require('./design-job');const {classifyFailure}=require('./task-recovery');
+const {compactState,designDigest}=require('./design-job');const {explicitPreview}=require('./approved-preview');const {classifyFailure}=require('./task-recovery');const {explicitArtboard}=require('./design-followup');
 const copy=v=>JSON.parse(JSON.stringify(v));
 const active=new Set(['design','handoff','development']);
 const errText=e=>String(e?.message||e).slice(0,600);
@@ -17,11 +17,11 @@ function classifyUnified(text){
  if(cmd)return {kind:/unified|terpadu/i.test(cmd[0])?'integrated':'design',task:raw.slice(cmd[0].length).trim(),explicit:true};
  if(/^(?:apa(?:kah)?|bagaimana|gimana|kenapa|how|what|can|could)\b/i.test(raw)||/\b(?:jangan|tanpa|without|do not|don't|no)\s+(?:desain|design|ui|ux)\b/i.test(raw))return null;
  // "Tanpa kode" asks for the design alone; it is not a reason to skip it.
- const CODE='(?:front[- ]?end|back[- ]?end|coding|kode|source code|code)',NO_CODE=new RegExp("\\b(?:jangan|tanpa|without|do not|don't|no)\\s+"+CODE+"(?:\\s*(?:,|/|dan|atau|and|or)\\s*"+CODE+")*\\b",'gi');
+ const CODE='(?:(?:implement(?:ieren|iere|ing)?|write|create|buat(?:kan)?|tulis)\\s+(?:matching\\s+)?(?:html|css|javascript|typescript|js|jsx|tsx|index\\.html|styles\\.css|app\\.js)|front[- ]?end|back[- ]?end|coding|kode|source code|code|html|css|javascript|typescript|js|jsx|tsx)',NO_CODE=new RegExp("\\b(?:jangan|tanpa|without|do not|don't|no)\\s+"+CODE+"(?:\\s*(?:,|/|dan|atau|and|or)\\s*"+CODE+")*\\b",'gi');
  const wanted=raw.replace(NO_CODE,' '),noCode=wanted!==raw||/\b(?:(?:desain|design)\s+(?:saja|aja|only)|(?:hanya|only)\s+(?:desain|design))\b/i.test(raw);
  if(!/^(?:@\S+[\s,:]+)*(?:(?:tolong|coba|please)\s+)?desain(?:kan)?\b/i.test(raw)&&!/\b(?:buat(?:kan)?|bikin(?:kan)?|kerjakan|garap|rancang|revisi|perbaiki|create|build|design|implement)\b/i.test(raw))return null;
  const design=/\b(?:ui\s*\/\s*ux|ui|ux|design studio|desain (?:website|web|app|aplikasi|ui|tampilan)|wireframe|artboard|prototype|prototipe)\b/i.test(raw);
- const code=/\b(?:front[- ]?end|back[- ]?end|source code|coding|implementasi|implementation|implementasikan)\b/i.test(wanted);
+ const code=/\b(?:front[- ]?end|back[- ]?end|source code|coding|implementasi|implementation|implementasikan)\b/i.test(wanted)||/\b(?:implement|implements|implementing|implementieren|implementiere|umsetzen|erstelle|write|create|buat(?:kan)?|tulis)\b[^.!?\r\n]{0,100}\b(?:html|css|javascript|typescript|js|jsx|tsx|index\.html|styles\.css|app\.js|source code|kode)\b/i.test(wanted);
  if(noCode)return !code&&(design||/\b(?:desain(?:kan)?|design)\b/i.test(raw))?{kind:'design',task:raw,explicit:false}:null;
  if(design&&code)return {kind:'integrated',task:raw,explicit:false};
  // Natural design-only routing requires explicit canvas or artboard language.
@@ -82,6 +82,12 @@ class UnifiedWorkspace{
   const job=j.designJob,master=j.designMembers.filter(roleMaster),workers=j.designMembers.filter(m=>!roleMaster(m));
   if(master.length!==1||workers.length!==1||job.master!==master[0].name)return null;
   const w=job.workers.find(x=>x.name===workers[0].name),m=job.workers.find(x=>x.name===master[0].name);
+  const cp=job.turnCheckpoint;
+  if(cp&&!job.turnResumeUsed&&!j.stopRequested&&!j.interruptedPhase&&w?.status==='blocked'&&w.detail==='Design turn limit reached; saved operations remain editable'&&!w.providerCode&&m?.status==='planned'){
+   const s=this.canvasFor(j.room).state(),a=s.artboards[0];
+   if(cp.schema===1&&cp.jobId===job.id&&cp.room===j.room&&cp.worker===w.name&&cp.revisions===job.revisions&&[1,2].includes(cp.revisions)&&cp.revision===j.designRevision&&cp.revision===s.revision&&cp.revision===w.operations&&cp.artboardId===a?.id&&s.artboards.length===1&&a.owner===w.name&&s.elements.length&&s.elements.every(e=>e.owner===w.name&&e.artboardId===a.id)&&!j.designMembers.some(x=>s.paused?.[x.name])&&typeof cp.brief==='string'&&cp.brief.length<=3000&&typeof cp.revisionBrief==='string'&&cp.revisionBrief.length<=12000&&cp.digest===designDigest(s))return {artboardId:a.id,brief:cp.brief,revisionBrief:cp.revisionBrief,turnLimit:true,job:copy(job),reviewOnly:false};
+   return null;
+  }
   const reviewOnly=w?.status==='done'&&m?.status==='blocked'&&(/Master review response invalid/.test(m.detail||'')||/^Provider returned invalid design JSON:/.test(m.detail||''));
   if(!reviewOnly&&(w?.status!=='blocked'||!/^Provider returned invalid design JSON:/.test(w.detail||'')||m?.status!=='planned'||!m.detail?.startsWith(w.name+': ')||m.detail.length>=1000))return null;
   const s=this.canvasFor(j.room).state(),a=s.artboards[0];
@@ -93,7 +99,7 @@ class UnifiedWorkspace{
   const w=source.find(w=>w.status==='blocked'&&w.providerCode)||source.find(w=>w.status==='blocked'&&w.recoveryCode);
   return classifyFailure({code:w?.providerCode||w?.recoveryCode,message:j.reason});
  }
- view(room){const j=this.load(room);if(!j)return null;const code=['blocked','development'].includes(j.phase)&&j.codeJobId?this.codeStatus(room):null;if(j.phase==='blocked'&&code?.id===j.codeJobId&&(code.running||code.status==='completed'||code.masterProjection))this.codeChanged(room,code);const takeover=code?.id===j.codeJobId?code?.takeoverView:null;const interrupted=!!code?.workers?.some(w=>w.interruptedExecution),w=this.recoveryWorker(j,code),idle=j.phase==='blocked'&&code?.id===j.codeJobId&&!!j.codeJobId&&!code.running&&['paused','blocked'].includes(code.status)&&!this.inflight.has(room);return {id:j.id,kind:j.kind,source:j.source,phase:j.phase,reason:j.reason,recoveryReason:j.phase==='blocked'?this.recoveryReason(j,code):null,autoRecovery:j.autoRecovery||null,standby:(j.standby||[]).filter(m=>!(j.failoverState?.history||[]).some(h=>h.to.accountId===m.accountId||h.to.name===m.name)).map(m=>({name:m.name,service:m.service})),failover:j.failoverState||null,masterProjection:j.masterProjection||null,takeover:takeover||j.takeoverView||null,task:j.task,designRevision:j.designRevision,codeJobId:j.codeJobId,designJob:j.designJob,persistentRecovery:code?.recoveryState?{interrupted:code.recoveryState.interrupted,attempts:code.recoveryState.attempts,boundary:!!code.recoveryState.boundary,workers:(code.workers||[]).filter(w=>w.interruptedExecution).map(w=>({name:w.name,stage:w.checkpoint?.stage,writes:w.checkpoint?.writes||[]}))}:j.persistentRecovery||null,canResume:!!idle&&!w&&!interrupted&&!code?.takeover&&!code?.takeoverRequested&&!(code?.masterState?.enabled&&(code.masterState.attempted||code.masterState.gate==='blocked'))||!this.inflight.has(room)&&!!this.designRecovery(j),resumeDesign:!!this.designRecovery(j),resumeReview:!!this.designRecovery(j)?.reviewOnly,canRecover:!!idle&&!!w&&typeof this.codeRecover==='function',recoverMember:w?.name||null,recovering:this.inflight.has(room)&&j.phase==='blocked'};}
+ view(room){const j=this.load(room);if(!j)return null;const code=['blocked','development'].includes(j.phase)&&j.codeJobId?this.codeStatus(room):null;if(j.phase==='blocked'&&code?.id===j.codeJobId&&(code.running||code.status==='completed'||code.masterProjection))this.codeChanged(room,code);const takeover=code?.id===j.codeJobId?code?.takeoverView:null;const interrupted=!!code?.workers?.some(w=>w.interruptedExecution),w=this.recoveryWorker(j,code),idle=j.phase==='blocked'&&code?.id===j.codeJobId&&!!j.codeJobId&&!code.running&&['paused','blocked'].includes(code.status)&&!this.inflight.has(room);return {id:j.id,kind:j.kind,source:j.source,phase:j.phase,reason:j.reason,recoveryReason:j.phase==='blocked'?this.recoveryReason(j,code):null,autoRecovery:j.autoRecovery||null,standby:(j.standby||[]).filter(m=>!(j.failoverState?.history||[]).some(h=>h.to.accountId===m.accountId||h.to.name===m.name)).map(m=>({name:m.name,service:m.service})),failover:j.failoverState||null,masterProjection:j.masterProjection||null,takeover:takeover||j.takeoverView||null,task:j.task,designRevision:j.designRevision,codeJobId:j.codeJobId,designJob:j.designJob,persistentRecovery:code?.recoveryState?{interrupted:code.recoveryState.interrupted,attempts:code.recoveryState.attempts,boundary:!!code.recoveryState.boundary,workers:(code.workers||[]).filter(w=>w.interruptedExecution).map(w=>({name:w.name,stage:w.checkpoint?.stage,writes:w.checkpoint?.writes||[]}))}:j.persistentRecovery||null,canResume:!!idle&&!w&&!interrupted&&!code?.takeover&&!code?.takeoverRequested&&!(code?.masterState?.enabled&&(code.masterState.attempted||(code.masterState.gate==='blocked'&&!code.masterState.recoverable)))||!this.inflight.has(room)&&!!this.designRecovery(j),resumeMaster:!!idle&&!!code?.masterState?.recoverable&&!code?.masterState?.decision,resumeDesign:!!this.designRecovery(j),resumeReview:!!this.designRecovery(j)?.reviewOnly,canRecover:!!idle&&!!w&&typeof this.codeRecover==='function',recoverMember:w?.name||null,recovering:this.inflight.has(room)&&j.phase==='blocked'};}
  async recover(room){
   const j=this.load(room),code=this.codeStatus(room),w=this.recoveryWorker(j,code);
   if(!j||j.phase!=='blocked'||this.inflight.has(room)||!w||typeof this.codeRecover!=='function')throw Error('No eligible settled task session to recover.');
@@ -121,6 +127,15 @@ class UnifiedWorkspace{
  start({room,task,kind,designMembers,developmentMembers=[],standby=[],artboardId=null,source='chat',root=null,boards=null,context=''}){
   room=roomName(room);if(!['design','integrated'].includes(kind)||typeof task!=='string'||task.trim().length<5||task.length>6000)throw Error('Enter a design brief of 5–6000 characters');
   if(this.pending(room))throw Error('Finish, recover or cancel the existing unified task first');
+  // Explicit existing-artboard instruction binds before anything starts:
+  // a named saved artboard is corrected in place, never replaced silently.
+  const explicit=explicitArtboard(task,this.canvasFor(room).state());
+  if(explicit?.error)throw Error(explicit.error);
+  if(explicit?.id){
+   if(boards)throw Error('Task already names existing artboard '+explicit.id+'; start it without a separate artboard assignment.');
+   if(artboardId&&artboardId!==explicit.id)throw Error('Selected artboard '+artboardId+' does not match the artboard named in the task ('+explicit.id+'); task not started.');
+   artboardId=explicit.id;
+  }
   if(kind==='integrated'&&isGroupRoom(room)&&this.masterEnabled()===true){
    const masters=developmentMembers.filter(roleMaster);
    const reviews=developmentMembers.filter(m=>!roleMaster(m)&&/devops|qa|review|tester|quality/i.test(m.role||''));
@@ -128,7 +143,7 @@ class UnifiedWorkspace{
   }
   this.preflight({room,kind,designMembers,developmentMembers,root});
   const old=this.load(room);if(old)fs.copyFileSync(this.file(room),this.file(room)+'.history-'+old.id);
-  const j={schema:1,id:randomUUID(),room,kind,task:task.trim(),source,root,phase:'design',reason:'',autoRecovery:{allowed:this.autoRecoveryEnabled()===true,attempts:0},designMembers:copy(designMembers),developmentMembers:copy(developmentMembers),masterIntelligence:kind==='integrated'&&isGroupRoom(room)&&this.masterEnabled()===true,masterProjection:null,standby:kind==='integrated'&&isGroupRoom(room)?copy(standby):[],failoverState:null,artboardId,designJob:null,codeJobId:null,baseRevision:this.canvasFor(room).state().revision,designRevision:this.canvasFor(room).state().revision,created:new Date().toISOString(),events:[]};
+  const j={schema:1,id:randomUUID(),room,kind,task:task.trim(),source,root,previewApproval:kind==='integrated'?explicitPreview(task):null,phase:'design',reason:'',autoRecovery:{allowed:this.autoRecoveryEnabled()===true,attempts:0},designMembers:copy(designMembers),developmentMembers:copy(developmentMembers),masterIntelligence:kind==='integrated'&&isGroupRoom(room)&&this.masterEnabled()===true,masterProjection:null,standby:kind==='integrated'&&isGroupRoom(room)?copy(standby):[],failoverState:null,artboardId,designJob:null,codeJobId:null,baseRevision:this.canvasFor(room).state().revision,designRevision:this.canvasFor(room).state().revision,created:new Date().toISOString(),events:[]};
   this.runs.set(room,j);this.save(j);
   this.announce(j,'SYNERA Sistem','Design Studio: task started. '+(kind==='integrated'?'Development will start only after the saved design handoff.':'Open the same room in Design Studio to follow the work.'),'start');
   try{const job=this.designStart({room,task:j.task,members:designMembers,artboardId,...(boards?{boards:copy(boards)}:{}),...(context?{context}:{})});j.designJob=job;this.save(j);return {run:this.status(room),job};}
@@ -154,7 +169,11 @@ class UnifiedWorkspace{
   this.inflight.add(j.room);
   try{
    this.preflight({room:j.room,kind:j.kind,designMembers:[],developmentMembers:j.developmentMembers,root:j.root,handoff:true});
-   const state=require('./persistent-task').handoffState(this.canvasFor(j.room));if(state.revision!==j.designRevision||!state.artboards.length||!state.elements.length)throw Error('Design revision changed or handoff is empty. Review the design before starting development.');
+   let state=require('./persistent-task').handoffState(this.canvasFor(j.room));
+   // A bound existing-artboard task hands off that artboard only, so an
+   // unrelated/extra board in the room cannot leak into development.
+   if(j.artboardId){state={...state,artboards:state.artboards.filter(a=>a.id===j.artboardId),elements:state.elements.filter(e=>e.artboardId===j.artboardId)};if(state.artboards.length!==1)throw Error('Bound artboard '+j.artboardId+' is missing at handoff; development not started.');}
+   if(state.revision!==j.designRevision||!state.artboards.length||!state.elements.length)throw Error('Design revision changed or handoff is empty. Review the design before starting development.');
    const snapshot=JSON.stringify(state);const hash=createHash('sha256').update(snapshot).digest('hex');
    const base=j.task+'\n\nSYNERA verified design handoff. Revision '+state.revision+', digest '+hash+'. Implement the shared canvas in the project. First call design_get_canvas_state {summary:false}; inspect individual elements as needed using design_inspect_element. Read the actual artboards, text, dimensions and style, not just names. Do not recreate or mutate the canvas. Record successful canvas read, file writes and validation. Review actual code/preview as supported.',note=this.codeNote(j.room,state),extra=note?'\n\n'+note:'',task=base.length+extra.length<=8000?base+extra:base;
    if(task.length>8000)throw Error('Design handoff exceeds this version context budget; split the design into a smaller task.');
@@ -162,7 +181,7 @@ class UnifiedWorkspace{
    this.announce(j,'SYNERA Sistem','Design revision '+state.revision+' saved; handing off '+state.artboards.length+' artboard(s) to development.','handoff');
    if(j.phase!=='handoff')return;
    this.checkpoint(j,'development');
-   const code=await this.codeStart({room:j.room,root:j.root,task,members:j.developmentMembers,standby:j.standby||[],failoverRevision:j.handoff.revision,persistentRecovery:j.autoRecovery?.allowed===true,masterIntelligence:j.masterIntelligence===true});
+   const code=await this.codeStart({room:j.room,root:j.root,task,members:j.developmentMembers,previewApproval:j.previewApproval||null,standby:j.standby||[],failoverRevision:j.handoff.revision,persistentRecovery:j.autoRecovery?.allowed===true,masterIntelligence:j.masterIntelligence===true});
    if(!code?.id)throw Error('No verified development job ID');
    j.codeJobId=code.id;this.save(j);if(j.stopRequested)this.codePause(j.room);this.codeChanged(j.room,this.codeStatus(j.room)||code);
   }catch(e){this.checkpoint(j,'blocked',errText(e));this.announce(j,'SYNERA Sistem','Handoff blocked. Design retained. '+j.reason,'handoff-blocked');}
@@ -229,7 +248,7 @@ class UnifiedWorkspace{
  async resume(room){
   const j=this.load(room);if(!j||j.phase!=='blocked'||this.inflight.has(room))throw Error('No settled blocked unified task.');
   const code=this.codeStatus(room);
-  if(j.codeJobId&&code?.id===j.codeJobId&&['paused','blocked'].includes(code.status)&&!code.running){if(code.takeover||code.takeoverRequested)throw Error('Use the exact owner handback or cancel; ordinary resume is disabled.');if(code.masterState?.enabled&&(code.masterState.attempted||code.masterState.gate==='blocked'))throw Error('Master decision checkpoint requires inspection; no automatic replay.');if(code.workers?.some(w=>w.interruptedExecution))throw Error('Interrupted local execution needs inspection; no blind replay. Cancel before a new explicit assignment.');if(this.recoveryWorker(j,code))throw Error('Inspect and restore the blocked task session before resuming; uncertain sends must not be replayed.');
+  if(j.codeJobId&&code?.id===j.codeJobId&&['paused','blocked'].includes(code.status)&&!code.running){if(code.takeover||code.takeoverRequested)throw Error('Use the exact owner handback or cancel; ordinary resume is disabled.');if(code.masterState?.enabled&&(code.masterState.attempted||(code.masterState.gate==='blocked'&&!code.masterState.recoverable)))throw Error('Master decision checkpoint requires inspection; no automatic replay.');if(code.workers?.some(w=>w.interruptedExecution))throw Error('Interrupted local execution needs inspection; no blind replay. Cancel before a new explicit assignment.');if(this.recoveryWorker(j,code))throw Error('Inspect and restore the blocked task session before resuming; uncertain sends must not be replayed.');
    if(this.canvasFor(room).state().revision!==j.handoff?.revision)throw Error('The design changed after handoff. Cancel the old run and review before a new implementation.');
    this.inflight.add(room);this.resumeTransitions.add(room);
    try{j.stopRequested=false;j.recovered=[];this.checkpoint(j,'development');const result=await this.codeResume(j);this.resumeTransitions.delete(room);if(j.stopRequested)this.codePause(room);this.codeChanged(room,this.codeStatus(room)||result);return this.status(room);}

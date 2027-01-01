@@ -13,6 +13,21 @@ function pass(s){tests++;console.log('PASS '+s)}
  const dir=await fsp.mkdtemp(path.join(os.tmpdir(),'synera-unified-'));
  try{
  assert.equal(classifyUnified('Buat UI/UX dan frontend website').kind,'integrated');
+ for(const prompt of [
+  '@Dimas Build a website in Design Studio, then implement matching HTML/CSS/JS.',
+  'Create a real artboard in Design Studio, then create index.html and styles.css.',
+  'Create a Design Studio artboard, then implement matching CSS.',
+  'Buat artboard di Design Studio, lalu tulis HTML dan CSS.',
+  'Design Studio: create an artboard and implementiere HTML und CSS.'
+ ])assert.equal(classifyUnified(prompt)?.kind,'integrated',prompt);
+ for(const prompt of [
+  'Create an artboard in Design Studio only.',
+  'Create an artboard in Design Studio; implement changes on the canvas.',
+  'Create an artboard in Design Studio, no code.',
+  'Create an artboard in Design Studio, do not implement HTML/CSS/JS.',
+  'Create an artboard in Design Studio, without HTML or CSS.',
+  'How do I build a website in Design Studio then implement HTML?'
+ ])assert.equal(classifyUnified(prompt)?.kind,prompt.startsWith('How')?undefined:'design',prompt);
  assert.equal(classifyUnified('/desain Buat dashboard').kind,'design');
  assert.equal(classifyUnified('Bagaimana cara buat UI/UX dan frontend?'),null);
  assert.equal(classifyUnified('Buat frontend tanpa desain UI/UX'),null);
@@ -35,8 +50,9 @@ function pass(s){tests++;console.log('PASS '+s)}
   const root=path.join(dir,name);await fsp.mkdir(root);
   const canvases=new Map(),events=[],rounds={},project=path.join(root,'project');await fsp.mkdir(project);
   const canvasFor=r=>{if(!canvases.has(r)){const c=new DesignCanvas(path.join(root,r.replace(/[^a-z0-9]/gi,'-')+'.json'));c.agentWriteGuard=()=>u.view(r)?.phase!=='development';canvases.set(r,c)}return canvases.get(r)};
+  if(opts.previewApproval){const port=Number(new URL(opts.previewApproval.url).port);await fsp.writeFile(path.join(project,'package.json'),JSON.stringify({private:true,scripts:{start:'node server.js',check:'node --check server.js'}}));await fsp.writeFile(path.join(project,'server.js'),"require('node:http').createServer((q,r)=>r.end(require('node:fs').readFileSync('index.html'))).listen("+port+",'127.0.0.1');");}
   let u,d,w,codeStarts=0,codePauses=0,recovered=false,recoverAttempts=0;
-  const engineOpts={file:path.join(root,'work.json'),run:async()=>({ok:false,stderr:'not git'}),toolsFactory:r=>new WorkspaceTools(r,{designCanvas:canvasFor(group)}),update:j=>u?.codeChanged(group,j),send:async(m,p)=>{
+  const engineOpts={file:path.join(root,'work.json'),run:async()=>({ok:false,stderr:'not git'}),toolsFactory:r=>new WorkspaceTools(r,{designCanvas:canvasFor(group),...(opts.previewApproval?{screenshot:async(url,width)=>{assert.equal(url,opts.previewApproval.url);assert.match(await (await fetch(url)).text(),/QA TITLE/);return [{id:'fixture-image-'+width,name:'fixture.png',type:'image/png'}]}}:{})}),update:j=>u?.codeChanged(group,j),send:async(m,p)=>{
    const nonce=p.match(/"nonce":"([^"]+)"/)[1];let reply;
    if(m.name==='QA')reply={status:'pass',report:'Checked actual source',actions:[]};
    else{
@@ -63,9 +79,9 @@ function pass(s){tests++;console.log('PASS '+s)}
     const value=n===1?{tool_calls:[call('create_artboard',{id:'qa-board',name:'QA',kind:'desktop'})]}:n===2?{tool_calls:[call('create_elements',{elements:[{id:'qa-title',type:'text',artboardId:'qa-board',x:20,y:20,w:400,h:50,text:'QA TITLE',style:{fontSize:32}}]})]}:{done:true,report:'Saved title'};
     return {ok:true,text:JSON.stringify(value)};
   }});
-  const config={autoRecoveryEnabled:()=>opts.auto===true,dir:path.join(root,'runs'),canvasFor,designStart:p=>d.start(p),designResume:(j,r)=>d.start({room:j.room,task:j.task,members:j.designMembers,artboardId:r.artboardId,resume:r}),designStop:r=>d.stop(r),codeStart:async({task,members})=>{codeStarts++;assert.match(task,/design_get_canvas_state/);if(opts.failHandoff)throw Error('folder revoked');return w.start({root:project,task,members,mode:'development',solo:members.length===1})},codeStatus:()=>w.status(),codePause:()=>{codePauses++;return w.pause()},codeResume:()=>{w.save();return w.resume(project)},codeRecover:async(j,worker)=>{recoverAttempts++;assert.equal(j.codeJobId,w.job.id);assert.equal(worker.name,'Dev');assert.equal(await fsp.readFile(path.join(project,'index.html'),'utf8'),'<!doctype html><h1>QA TITLE</h1>');if(recoverAttempts===1)throw Error('Provider is still active');recovered=true;},preflight:()=>{},notify:(room,event)=>events.push({room,...event})};
+  const config={autoRecoveryEnabled:()=>opts.auto===true,dir:path.join(root,'runs'),canvasFor,designStart:p=>d.start(p),designResume:(j,r)=>d.start({room:j.room,task:j.task,members:j.designMembers,artboardId:r.artboardId,resume:r}),designStop:r=>d.stop(r),codeStart:async({task,members,previewApproval})=>{codeStarts++;assert.deepEqual(previewApproval,opts.previewApproval||null);assert.match(task,/design_get_canvas_state/);if(opts.failHandoff)throw Error('folder revoked');return w.start({root:project,task,members,mode:previewApproval?'visual':'development',url:previewApproval?.url,preview:previewApproval?.script,solo:members.length===1})},codeStatus:()=>w.status(),codePause:()=>{codePauses++;return w.pause()},codeResume:()=>{w.save();return w.resume(project)},codeRecover:async(j,worker)=>{recoverAttempts++;assert.equal(j.codeJobId,w.job.id);assert.equal(worker.name,'Dev');assert.equal(await fsp.readFile(path.join(project,'index.html'),'utf8'),'<!doctype html><h1>QA TITLE</h1>');if(recoverAttempts===1)throw Error('Provider is still active');recovered=true;},preflight:()=>{},notify:(room,event)=>events.push({room,...event})};
   u=new UnifiedWorkspace(config);
-  const start=(room=group,kind='integrated',source='chat')=>u.start({room,kind,task:'Create a dashboard UI/UX and frontend with QA TITLE',designMembers:room===group?[roster[0],roster[1]]:[roster[1]],developmentMembers:[roster[2],roster[3]],root:project,source});
+  const start=(room=group,kind='integrated',source='chat')=>u.start({room,kind,task:'Create a dashboard UI/UX and frontend with QA TITLE'+(opts.previewApproval?'\nPreview: npm run '+opts.previewApproval.script+' at '+opts.previewApproval.url:''),designMembers:room===group?[roster[0],roster[1]]:[roster[1]],developmentMembers:[roster[2],roster[3]],root:project,source});
   return {u,d,w,canvasFor,events,root,project,start,config,get codeStarts(){return codeStarts},get codePauses(){return codePauses},get recoverAttempts(){return recoverAttempts}};
  }
  let f=await fixture('full');const first=f.start();
@@ -119,6 +135,8 @@ function pass(s){tests++;console.log('PASS '+s)}
  f=await fixture('auto-quota',{auto:true,quota:true});f.start();await wait(()=>f.u.view(group)?.phase==='blocked');await sleep(30);assert.equal(f.u.status(group).autoRecovery.attempts,0);assert.equal(f.u.view(group).recoveryReason,'quota');assert.equal(f.codeStarts,0);pass('quota does not trigger autonomous design retry');
  f=await fixture('auto-negative',{auto:true,reviewDefects:true});f.start();await wait(()=>f.u.view(group)?.phase==='blocked');await sleep(30);assert.equal(f.u.status(group).autoRecovery.attempts,0);assert.equal(f.codeStarts,0);pass('legitimate negative review remains blocked even with recovery enabled');
  f=await fixture('auto-fake-format',{auto:true,fakeFormat:true});f.start();await wait(()=>f.u.view(group)?.phase==='blocked');await sleep(30);assert.equal(f.u.status(group).autoRecovery.attempts,0);assert.equal(f.codeStarts,0);pass('transport error imitating JSON validation is not proof for autonomous dispatch');
+ const net=require('node:net'),probe=net.createServer();await new Promise((ok,no)=>{probe.once('error',no);probe.listen(0,'127.0.0.1',ok)});const previewUrl='http://127.0.0.1:'+probe.address().port+'/';await new Promise(ok=>probe.close(ok));
+ f=await fixture('preview-handoff',{previewApproval:{script:'start',url:previewUrl}});f.start();await wait(()=>['completed','blocked'].includes(f.u.view(group)?.phase)&&!f.w.running);assert.equal(f.u.view(group).phase,'completed',JSON.stringify({run:f.u.status(group),work:f.w.status()}));assert.deepEqual(f.u.status(group).previewApproval,{script:'start',url:previewUrl});assert.equal(f.codeStarts,1);assert.equal(f.w.job.mode,'visual');assert(f.w.job.checks.some(c=>c.script==='check'&&c.ok));assert(f.w.job.checks.every(c=>c.ok));pass('original owner preview approval persists through design and exact code handoff');
  console.log('ALL_UNIFIED_TESTS_PASSED '+tests);
  }finally{await fsp.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200})}
 })().catch(e=>{console.error(e.stack);process.exitCode=1});

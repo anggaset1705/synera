@@ -2,7 +2,7 @@
 const fs=require('fs'),path=require('path'),os=require('os'),assert=require('node:assert/strict'),{createRequire}=require('module');
 const {DesignCanvas}=require('./design-canvas'),{SendJournal}=require('./send-journal'),{ConversationRegistry}=require('./conversations'),{isGroupRoom,roomKey,taskScope}=require('./rooms'),T=require('./human-takeover');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'synera-takeover-runtime-'));
-const source=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8'),begin=source.indexOf('  authorizeTakeover:({job,worker,member,stage,review=false})=>'),end=source.indexOf('  authorizeMaster:',begin);
+const source=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8'),begin=source.indexOf('  authorizeTakeover:({'),end=source.indexOf('  authorizeMaster:',begin);
 assert(begin>=0&&end>begin);
 const master={accountId:'master',name:'Master',service:'muse',role:'Master Orchestrator',connected:true},dev={accountId:'dev',name:'Dev',service:'gemini',role:'Frontend Developer',connected:true},qa={accountId:'qa',name:'QA',service:'claude',role:'QA',connected:true};
 function setup(label,opt={}){
@@ -15,7 +15,7 @@ function setup(label,opt={}){
  const busy=new Set(),queued=new Map(),sendQueue={has:id=>queued.has(id),size:id=>queued.get(id)||0},recoveryLocks=new Set(),manualOps=new Set(),terminals=new Map(),starting=new Map(),works=new Map([[key,engine]]),syneraBrowsers=new Map(),activeProviderScopes=new Map();
  const lane=(id,r)=>id+'|'+r,returnScope=taskScope(room,j.id+'-owner-return'),receiptKey=dev.accountId+'|'+taskScope(room,j.id),returnKey=dev.accountId+'|'+returnScope;
  if(stage==='queued')queued.set(dev.accountId,1);
- if(stage==='sending'){busy.add(dev.accountId);queued.set(dev.accountId,1);activeProviderScopes.set(lane(dev.accountId,room),returnScope);}
+ if(stage==='sending'||stage==='click'){busy.add(dev.accountId);queued.set(dev.accountId,1);activeProviderScopes.set(lane(dev.accountId,room),returnScope);}
  if(opt.pending)journal.begin(receiptKey,'old-turn');if(opt.returnPending)journal.begin(returnKey,'return-turn');
  if(opt.pendingMapping)registry.set(receiptKey,dev.service,'https://gemini.google.com/app/owned','saved-mark',{jobId:'old-turn'});
  if(opt.busy)busy.add(master.accountId);if(opt.terminal)terminals.set(key,{});if(opt.manual)manualOps.add(key);
@@ -27,8 +27,8 @@ function setup(label,opt={}){
  if(opt.stopped)u.stopRequested=true;if(opt.staleCode)u.codeJobId='different-code';if(opt.badDigest)u.ownerHandoff.digest='different';
  const dependencies={require:createRequire(path.join(__dirname,'../main.js')),path,isGroupRoom,getAutomationPrefs:()=>({enabled:()=>!opt.disabled}),getUnified:()=>({status:()=>u}),room,key,engine,manualOps,terminals,starting,designJobs:{status:()=>null,jobs:new Map()},mustRoot:()=>root,getDesign:()=>canvas,lastRosters:new Map([[room,opt.roster||members]]),memberIdOf:m=>m.accountId,serviceIdOf:m=>m.service,assertMemberPermissions:()=>{if(opt.denied)throw Error('permission denied')},busy,sendQueue,recoveryLocks,getBrowserManager:()=>manager,taskScope,getSendJournal:()=>journal,works,syneraBrowsers,lane,activeProviderScopes};
  const guard=new Function(...Object.keys(dependencies),'return ({'+source.slice(begin,end)+'}).authorizeTakeover;')(...Object.values(dependencies));
- const isWorker=['continue','admit','queued','sending'].includes(stage),member=isWorker?(opt.fakeMember?{...dev,accountId:'foreign'}:dev):stage==='review'?qa:undefined;
- return guard({job:j,worker:isWorker?(opt.fakeTask?{...worker}:worker):undefined,member,stage,review:stage==='review'});
+ const isWorker=['continue','admit','queued','sending','click'].includes(stage),member=isWorker?(opt.fakeMember?{...dev,accountId:'foreign'}:dev):stage==='review'?qa:undefined;
+ return guard({job:j,worker:isWorker?(opt.fakeTask?{...worker}:worker):undefined,member,stage,review:stage==='review',receiptJobId:opt.receiptJobId});
 }
 try{
  for(const stage of ['request','begin','edit','preview','return','launch','continue','admit','queued','sending','review','finish']){assert.equal(setup('ok-'+stage,{stage,returnDraft:stage==='sending'}),true,stage);console.log('PASS '+stage+' authorization');}
@@ -42,5 +42,8 @@ try{
  c.apply('Dev','inspect_element',{elementId:'t'});assert.equal(T.canvasProof(c.state()).sha256,digest);
  const drift=JSON.parse(JSON.stringify(c.state()));drift.elements[0].text='Changed';assert.notEqual(T.canvasProof(drift).sha256,digest);
  console.log('PASS content digest ignores presence reads but detects same-revision text drift');
+ assert.equal(setup('click-own-receipt',{stage:'click',returnPending:true,returnDraft:true,receiptJobId:'return-turn'}),true,'click own receipt');console.log('PASS click authorization accepts only its own return receipt');
+ assert.equal(setup('click-wrong-receipt',{stage:'click',returnPending:true,receiptJobId:'other'}),false,'click wrong receipt');console.log('PASS click wrong receipt job denies owner handback');
+ assert.equal(setup('click-missing-receipt',{stage:'click',receiptJobId:'return-turn'}),false,'click missing receipt');console.log('PASS click missing receipt denies owner handback');
  console.log('ALL_TAKEOVER_RUNTIME_TESTS_PASSED');
 }finally{fs.rmSync(temp,{recursive:true,force:true});}

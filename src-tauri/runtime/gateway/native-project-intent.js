@@ -1,7 +1,7 @@
 'use strict';
 // Native DM routing: only confirmed, freshly captured user submissions.
 // No assistant replies/history, ordinary conversation or synthetic context send can start work.
-const {detect,readOnlyAsked,withoutNegation,writes,reads}=require('./task-language');
+const {detect,readOnlyAsked,withoutNegation,writes,reads}=require('./task-language');const {explicitPreview}=require('./approved-preview');
 const norm=s=>String(s||'').replace(/\s+/g,' ').trim();
 // Leading @mentions only choose the member; /task and /tugas force a file task
 // in any language, exactly like @project and @proyek.
@@ -28,9 +28,11 @@ function classify(text,{root=null}={}){
  const writeOutsideNegation=/\b(?:buat(?:kan)?|bikin(?:kan)?|tambah(?:kan)?|edit|perbaiki|ganti|tulis(?:kan)?|implement(?:asikan)?|create|modify|write|fix|update|build|kerjakan|bangun|refactor|hapus)\b/i.test(task.replace(/\b(?:jangan|tanpa)\s+(?:mengubah|menulis|mengedit|ubah|modifikasi)\b[^,.]*/gi,''));
  if(/\bread[- ]?only\b/i.test(task)||(!writeOutsideNegation&&/\b(?:tanpa\s+(?:mengubah|menulis|mengedit|modifikasi)|jangan\s+(?:mengubah|menulis|mengedit|ubah))\b/i.test(task))||read&&!write)return {kind:'work',task,mode:'read-only'};
  const unfile=task.replace(/\b[\w.-]+\.(?:txt|md|json|js|ts|jsx|tsx|html|css|py|rs|toml|yaml|yml|sql)\b/gi,'');const script=/\b(?:react|vite|npm|build|test|lint|uji|localhost|server|jalankan|run|compile|backend|frontend|aplikasi|app|apk|database|api|halaman|tampilan|ui|ux|layout|komponen|login)\b/i.test(unfile);
+ const approval=explicitPreview(task);if(approval)return {kind:'work',task,mode:'visual',url:approval.url,preview:approval.script};
  const localUrl=task.match(/https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d{2,5}(?:\/[\w./?=&%#-]*)?/i)?.[0];
  if(localUrl&&/\b(?:jalankan|run|preview|review|screenshot|tinjau|uji|cek|periksa)\b/i.test(task)){
-  const run=task.match(/\bnpm\s+run\s+(dev|start|preview)\b/i)?.[1]?.toLowerCase();return {kind:'work',task,mode:'visual',url:localUrl,preview:run||''};
+  // Do not turn a quoted, negated or incidental npm mention into permission.
+  const run=task.split(/\r?\n/).filter(l=>/^(?:\s*@\S+\s+)*(?:please\s+|tolong\s+)?(?:run|jalankan|start|mulai)\s+npm\s+run\s+(dev|start|preview)\b/i.test(l)&&!/[\x60"']|\b(?:do not|don't|never|jangan|tanpa|without|not)\b/i.test(l));const scriptName=run.length===1?run[0].match(/\bnpm\s+run\s+(dev|start|preview)\b/i)?.[1]?.toLowerCase():'';return {kind:'work',task,mode:'visual',url:localUrl,preview:scriptName||''};
  }
  return {kind:'work',task,mode:script?'development':'files'};
 }

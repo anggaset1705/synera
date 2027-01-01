@@ -301,6 +301,7 @@ async fn preview(app:AppHandle,b:Arc<Bridge>,p:Value)->Reply{
 async fn native(app:AppHandle,b:Arc<Bridge>,method:&str,p:Value)->Reply{
  if method.starts_with("dm-"){return dm::native_dm(app,b,method,p).await;} match method{
  "preview"=>preview(app,b,p).await,
+ "resource-counts"=>{let views=app.webviews();let native_dm=views.keys().filter(|k|k.starts_with("native-dm-")&&!k.starts_with("native-dm-popup-")).count();let popups=views.keys().filter(|k|k.starts_with("native-dm-popup-")).count();Ok(json!({"webviews":views.len(),"windows":app.windows().len(),"nativeDm":native_dm,"dmPopups":popups,"armedDownloads":b.downloads.lock().unwrap().len()}))},
  "create"=>{
   let id=text(&p,"id")?.to_owned();let profile=text(&p,"profile")?;
   if !valid_label(&id)||!valid_profile(profile){return Err("Invalid profile".into())}
@@ -525,10 +526,12 @@ async fn engine(window:tauri::Webview,app:AppHandle,channel:String,args:Vec<Valu
  let url=window.url().map_err(|e|e.to_string())?;
  if !(url.scheme()=="tauri"|| (url.scheme()=="http"&&url.host_str()==Some("tauri.localhost"))){return Err("Untrusted frontend".into());}
  let b=app.state::<Arc<Bridge>>().inner().clone();
+ let timeout=if channel=="health:sample"{5}else{1800};
  let id=b.seq.fetch_add(1,std::sync::atomic::Ordering::Relaxed).to_string();
  let(tx,rx)=oneshot::channel();b.pending.lock().unwrap().insert(id.clone(),tx);
  if let Err(e)=b.send(json!({"type":"invoke","id":id,"channel":channel,"args":args})){b.pending.lock().unwrap().remove(&id);return Err(e);}
- let r=tokio::time::timeout(Duration::from_secs(1800),rx).await;
+ // Only the read-only heartbeat gets a short timeout. Never shorten task IPC.
+ let r=tokio::time::timeout(Duration::from_secs(timeout),rx).await;
  b.pending.lock().unwrap().remove(&id);
  r.map_err(|_|"Engine timeout".to_string())?.map_err(|_|"Engine disconnected".to_string())?
 }

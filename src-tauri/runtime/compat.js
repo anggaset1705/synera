@@ -91,6 +91,7 @@ class BrowserWindow extends EventEmitter{
  async focus(){if(this.main)return native('focus-main',{}).catch(()=>{});if(this.created&&this.visible){await this.ready;if(this.visible&&!this.destroyed)await native('show',{id:this.id});}}
  async show(){this.visible=true;if(!this.main&&this.created){await this.ready;if(this.visible&&!this.destroyed)await native('show',{id:this.id});}}
  async hide(){this.visible=false;if(!this.main&&this.created){await this.ready;if(!this.visible&&!this.destroyed)await native('hide',{id:this.id});}} async setTitle(title){this.opts.title=title;if(!this.main&&this.created){await this.ready;if(!this.destroyed)await native('title',{id:this.id,title});}}
+ async destroyAndWait(){if(this.destroyed)return true;await this.ready;if(!this.main&&this.created)await native('destroy',{id:this.id});this.destroyed=true;windows.delete(this);this.emit('closed');return true;}
  destroy(){if(this.destroyed)return;this.destroyed=true;windows.delete(this);if(!this.main&&this.created)this.ready.catch(()=>{}).then(()=>native('destroy',{id:this.id})).catch(()=>{});this.emit('closed');}
  static getAllWindows(){return [...windows]}
 }

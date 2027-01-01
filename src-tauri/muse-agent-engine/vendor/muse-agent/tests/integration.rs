@@ -226,13 +226,28 @@ async fn executor_rejects_symlink_escape() {
     let outside = temp_workspace("outside");
     std::fs::write(outside.join("secret.txt"), "secret").unwrap();
     #[cfg(unix)]
-    std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("link.txt")).unwrap();
+    let target = {
+        std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("link.txt")).unwrap();
+        "link.txt"
+    };
+    #[cfg(windows)]
+    let target = {
+        // Both paths are disposable test workspaces.
+        let link = root.join("link-dir");
+        let status = std::process::Command::new("cmd.exe")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(&link).arg(&outside).status().unwrap();
+        assert!(status.success(), "Windows junction fixture creation failed");
+        "link-dir/secret.txt"
+    };
     let ex = ToolExecutor::new(&root, "auto").unwrap();
     let cancel = CancellationToken::new();
     let result = ex
-        .execute(&call("read_file", json!({"path": "link.txt"})), &cancel, None)
+        .execute(&call("read_file", json!({"path": target})), &cancel, None)
         .await
         .unwrap();
+    #[cfg(windows)]
+    std::fs::remove_dir(root.join("link-dir")).unwrap();
     assert!(result.starts_with("error: symbolic links"), "{result}");
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&outside);
@@ -447,7 +462,7 @@ async fn process_background_input() {
     let cancel = CancellationToken::new();
     let started = ex
         .execute(
-            &call("run_command", json!({"command": "cat", "background": true})),
+            &call("run_command", json!({"command": if cfg!(windows) { "[Console]::WriteLine([Console]::ReadLine())" } else { "cat" }, "background": true})),
             &cancel,
             None,
         )
