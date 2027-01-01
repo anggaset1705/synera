@@ -263,12 +263,21 @@ class MuseAdapter extends BaseAdapter {
     const picker='[data-testid="hatch-chat-switcher-trigger"]',compose='[data-testid="hatch-chat-compose"]';
     // First detect whether the switcher is already open.
     const exists=await session.evaluate(`(()=>{const e=document.querySelector(${q(compose)});if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0})()`).catch(()=>false);
-    if(!exists&&!await click(picker)){
+    let opened=exists||await click(picker);
+    if(!opened&&session.page?.navigate){
       // A side-chat page may omit the top-level switcher. Return to the
       // known Chat dock page, then select New side chat; never send there.
-      if(session.page?.navigate){await session.page.navigate(this.service.url);for(let i=0;i<16;i++){if(await click(picker))break;await sleep(500);}}
+      await session.page.navigate(this.service.url);
     }
-    for(let i=0;i<16;i++){if(await click(compose)){await sleep(1200);return true;}await sleep(250);}
+    // The first Muse page after SYNERA starts can need far longer than a warm
+    // one. Nothing is sent here, so wait up to 45 seconds. A menu that stays
+    // empty for 5 seconds is opened again.
+    let pressed=opened?0:-1;
+    for(let i=0;i<180;i++){
+      if(await click(compose)){await sleep(1200);return true;}
+      if((pressed<0?i%2===0:i-pressed>=20)&&await click(picker))pressed=i;
+      await sleep(250);
+    }
     throw Object.assign(Error('Tombol New side chat Muse belum tersedia. Tidak ada pesan yang dikirim.'),{code:'CONTEXT_MISMATCH'});
   }
 }

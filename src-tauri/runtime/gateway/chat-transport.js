@@ -1,6 +1,7 @@
 'use strict';
 // Browser DOM transport. No provider APIs, credentials, or network interception.
 const {flat:localeLabels,structural}=require('./provider-locales');
+const {randomUUID}=require('node:crypto');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const err = (code, message) => Object.assign(new Error(message), { code });
 const norm = value => String(value || '').replace(/\s+/g, ' ').trim();
@@ -79,8 +80,36 @@ function browserProbe(cfg, action, prompt) {
   const composer = firstGroup(cfg.composer, el => visible(el) && !el.disabled && !el.readOnly &&
     !el.closest('[role="dialog"],[role="search"],user-query,model-response,[data-message-author-role],[data-message-role]')&&!matchesLabel(el,'search')&&!((cfg.labels||{}).search||[]).some(t=>normalized(t)===normalized(el.getAttribute('placeholder'))) && !/search|cari/i.test(el.getAttribute('placeholder')||'') &&
     (el.tagName === 'TEXTAREA' || el.isContentEditable)).nodes[0];
-  const value = el => el ? (typeof el.value === 'string' ? el.value : (el.innerText || el.textContent || '')) : '';
-  const clean = t => String(t || '').replace(/\s+/g,' ').trim();
+  const value=el=>{
+    if(!el)return '';
+    if(typeof el.value==='string')return el.value;
+    const visibleText=typeof el.innerText==='string'?el.innerText:String(el.textContent||'');
+    // Quill/ProseMirror can represent an empty editor as one placeholder BR.
+    // Do not trim whitespace from a real draft.
+    if(el.isContentEditable&&(visibleText===''||visibleText==='\n')&&!el.textContent&&/^(?:<br\s*\/?>|<(?:p|div)><br\s*\/?><\/(?:p|div)>)$/i.test(String(el.innerHTML||'')))return '';
+    return visibleText;
+  };
+  // Rich editors may add invisible markers around the same text; they are not edits.
+  const clean = t => String(t || '').replace(/[\u200b\u2060\ufeff]/g,'').replace(/\s+/g,' ').trim();
+  // Composer comparison is deliberately different from reply matching.
+  // Normalize only platform line endings and known outer editor markers.
+  // Never flatten indentation, spaces, tabs, internal zero-width characters,
+  // Unicode normalization, or blank lines.
+  const canonical=t=>String(t??'').replace(/\r\n?/g,'\n');
+  const observed=(el,want)=>{
+    const raw=canonical(value(el)),expected=canonical(want);
+    if(!el?.isContentEditable||raw===expected)return raw;
+    let t=raw;
+    if(!/^[\u200b\u2060\ufeff]/.test(expected))t=t.replace(/^[\u200b\u2060\ufeff]+/,'');
+    if(!/[\u200b\u2060\ufeff]$/.test(expected))t=t.replace(/[\u200b\u2060\ufeff]+$/,'');
+    return t;
+  };
+  const exact=(el,want)=>!!el&&observed(el,want)===canonical(want);
+  const markOwned=(el,text)=>{
+    const marker={el,value:canonical(text),phase:'filled',pageKey};
+    window.__kantorDraft=marker;
+    el.addEventListener('input',()=>{if(window.__kantorDraft===marker)window.__kantorDraft=null;},{once:true,capture:true});
+  };
   // Gemini renders the full user payload as a sequence of query-text-line
   // paragraphs. Outer query-text includes extra UI/accessibility labels.
   // Scope to one actual latest user-query; never match a substring or a line alone.
@@ -155,7 +184,7 @@ function browserProbe(cfg, action, prompt) {
    // Gemini guest chat has a functioning composer but cannot generate images.
    // Require a visible sign-in control plus the provider's media-specific banner.
    const mediaAuthRequired=cfg.id==='gemini'&&all('button,a,[role="button"]').some(e=>visible(e)&&/^(?:sign in|masuk)$/i.test((e.getAttribute('aria-label')||e.innerText||'').trim()))&&/(?:sign in to create images|masuk untuk membuat gambar|login untuk membuat gambar)/i.test(document.body?.innerText||'');
-  const ownedDraft=()=>!!window.__kantorDraft&&!!composer&&window.__kantorDraft.el===composer && window.__kantorDraft.phase==='filled' && window.__kantorDraft.pageKey===pageKey && clean(value(composer))===window.__kantorDraft.value;
+  const ownedDraft=()=>!!window.__kantorDraft&&!!composer&&window.__kantorDraft.el===composer && window.__kantorDraft.phase==='filled' && window.__kantorDraft.pageKey===pageKey && exact(composer,window.__kantorDraft.value);
   let replies = firstGroup(cfg.reply, visible);
   const users = firstGroup(cfg.user, visible);
   const lastUser=users.nodes.at(-1);
@@ -169,9 +198,9 @@ function browserProbe(cfg, action, prompt) {
       const b=chain.find(x=>x?.nodeType===1&&(x.tagName==='BUTTON'||x.getAttribute('role')==='button'));
       submit=!!b&&!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&(inComposer(b)||sendGroup.nodes.includes(b))&&(sendGroup.nodes.length===1&&sendGroup.nodes[0]===b)&&!/feedback|share|email|invite|report/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''));
     }
-    const text=value(composer).trim();
+    const text=value(composer);
     const attachment=attachmentStatus();
-    if(!submit||!text||attachment.loading)return;
+    if(!submit||!text.trim()||attachment.loading)return;
     // Preserve the original draft. An actual user send becomes a request
     // for the local gateway to enhance and verify exactly once.
     e.preventDefault();e.stopImmediatePropagation();
@@ -441,63 +470,124 @@ function browserProbe(cfg, action, prompt) {
     }
     return !clean(value(composer));
   }
-  if (action === 'fill') {if(authRequired)return {ok:false,code:'LOGIN_REQUIRED'};if(providerActionRequired)return {ok:false,code:'PROVIDER_ACTION_REQUIRED'};
+  // A staged fill is a page-local lease over one composer and one user-turn
+  // baseline. Each append is a separate DOM operation after two observations.
+  // On ambiguity preserve the visible text; never erase/retry a partial draft.
+  const insertText=(el,text,append=false)=>{
+    el.focus();
+    if(typeof el.value==='string'){
+      const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto,'value').set.call(el,text);
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));
+    }else{
+      const range=document.createRange();range.selectNodeContents(el);if(append)range.collapse(false);
+      const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+      // Chromium insertText with embedded blank lines can generate extra
+      // block separators. Use actual plain-text editing commands, never HTML.
+      // Stop if the editor or selection changes during any native command.
+      const pieces=canonical(text).split('\n');
+      for(let i=0;i<pieces.length;i++){
+        const valid=()=>el.isConnected&&(!selection.anchorNode||el.contains(selection.anchorNode));
+        if(i&&(!valid()||!document.execCommand('insertLineBreak',false,null)))break;
+        if(pieces[i]&&(!valid()||!document.execCommand('insertText',false,pieces[i])))break;
+      }
+    }
+  };
+  const clearStage=lease=>{
+    if(!lease)return;
+    for(const type of ['beforeinput','input','paste','cut','drop','keydown'])lease.el.removeEventListener?.(type,lease.owner,true);
+    if(window.__syneraFillLease===lease)window.__syneraFillLease=null;
+  };
+  const nextOffset=(text,offset)=>{
+    let end=Math.min(text.length,offset+4000);
+    // Bound native editing calls per turn as well as UTF-16 size. This is
+    // a transport chunk size, never a limit on a skill or complete message.
+    let lines=0;for(let i=offset;i<end;i++)if(text[i]==='\n'&&++lines===64){end=i+1;break;}
+    // Do not split surrogate pairs, CRLF, or end a chunk on a newline
+    // unless that is the actual end. Editors may represent a trailing line
+    // as a placeholder; retain it for the next chunk where feasible.
+    if(end<text.length&&/[\ud800-\udbff]/.test(text[end-1]))end--;
+    if(end<text.length&&text[end-1]==='\r'&&text[end]==='\n')end--;
+    if(end<text.length){let j=end;while(j>offset+1&&/[\r\n]/.test(text[j-1]))j--;if(j>offset+1)end=j;}
+    return end;
+  };
+  const writePart=lease=>{
+    const end=nextOffset(lease.text,lease.offset),part=lease.text.slice(lease.offset,end);
+    lease.mutating=true;
+    try{insertText(lease.el,part,lease.offset>0);lease.offset=end;lease.stable=0;}
+    finally{lease.mutating=false;}
+  };
+  if(action==='fill-stage'){
+    const l=window.__syneraFillLease;
+    if(!l||l.id!==prompt?.id)return {ok:false,code:'COMPOSER_CHANGED'};
+    const fail=code=>{clearStage(l);return {ok:false,code};};
+    if(prompt.step==='abandon')return fail('STOPPED');
+    if(authRequired)return fail('LOGIN_REQUIRED');
+    if(providerActionRequired)return fail('PROVIDER_ACTION_REQUIRED');
+    if(!composer||composer!==l.el||!composer.isConnected||l.invalid||pageKey!==l.pageKey||users.nodes.length!==l.userCount||stopGroup.nodes.length||attachmentStatus().pending!==l.attached)return fail('COMPOSER_CHANGED');
+    const expected=l.text.slice(0,l.offset),got=observed(composer,expected);
+    if(got!==canonical(expected)){
+      l.stable=0;
+      if(canonical(expected).startsWith(got))return {ok:false,staged:true,pending:true,offset:l.offset};
+      return fail('COMPOSER_CHANGED');
+    }
+    if(prompt.step==='observe'){l.stable++;return {ok:false,staged:true,stable:l.stable,offset:l.offset};}
+    if(prompt.step!=='advance'||l.stable<2)return fail('COMPOSER_CHANGED');
+    if(l.offset===l.text.length){
+      const text=l.text;clearStage(l);markOwned(composer,text);
+      return {ok:true,owned:true};
+    }
+    writePart(l);return {ok:false,staged:true,offset:l.offset};
+  }
+  if (action === 'fill') {
+    if(authRequired)return {ok:false,code:'LOGIN_REQUIRED'};
+    if(providerActionRequired)return {ok:false,code:'PROVIDER_ACTION_REQUIRED'};
     if (!composer) return { ok: false, code: 'COMPOSER_NOT_FOUND' };
     if (stopGroup.nodes.length) return { ok: false, code: 'GENERATING' };
-    const existing = clean(value(composer));
     const request=typeof prompt==='object'&&prompt!==null?prompt:null;
-    if(request?.groupGuard===true&&request.pageKey!==pageKey)return {ok:false,code:'CONTEXT_MISMATCH'};
+    if(request?.groupGuard===true&&(request.pageKey!==pageKey||(Number.isInteger(request.userCount)&&request.userCount!==users.nodes.length)))return {ok:false,code:'CONTEXT_MISMATCH'};
+    const existing=value(composer);
+    if(request&&typeof request.expected==='string'&&!exact(composer,request.expected))return {ok:false,code:'COMPOSER_CHANGED'};
     const queued=request?.id&&window.__syneraNativeQueue?.pending;
-    const trusted=!!(queued&&queued.id===request.id&&queued.token===request.token&&queued.pageKey===pageKey&&clean(queued.text)===existing&&clean(request.original)===existing&&!attachmentStatus().loading&&queued.attachment===attachmentStatus().pending);
+    const trusted=!!(queued&&queued.id===request.id&&queued.token===request.token&&queued.pageKey===pageKey&&exact(composer,queued.text)&&exact(composer,request.original)&&!attachmentStatus().loading&&queued.attachment===attachmentStatus().pending);
     if(request?.id&&!trusted)return {ok:false,code:'COMPOSER_CHANGED'};
-    if(request)prompt=request.text;
-    const owned=ownedDraft() && !attachmentStatus().pending;
-    // A leftover draft that is recognizably SYNERA's own automation prompt
-    // (bridge header) may be overwritten by the next automation send; a
-    // manual owner draft never matches and is never cleared here.
-    const automationDraft=!!(request?.automation&&existing&&(/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER|\[Grup SYNERA:|\[Hasil proyek SYNERA)/.test(existing)||(existing.includes('LOCAL EXECUTOR')&&existing.includes('tool_calls'))));
-    if (existing && existing !== clean(prompt) && !owned && !trusted && !automationDraft) return { ok: false, code: 'UNSENT_DRAFT' };
-    if(existing && window.__kantorDraft?.el===composer && window.__kantorDraft.phase==='clicked' && window.__kantorDraft.value===existing && !automationDraft) return {ok:false,code:'SEND_UNCONFIRMED'};
-    const canOwn=!existing||owned||trusted||automationDraft;
-    composer.focus();
-    if (typeof composer.value === 'string') {
-      const proto = composer.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto,'value').set;
-      setter.call(composer,prompt);
-      composer.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:prompt}));
-    } else if (existing !== clean(prompt)) {
-      const selectAll=()=>{const range=document.createRange();range.selectNodeContents(composer);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);};
-      composer.focus();selectAll();
-      document.execCommand('insertText', false, prompt);
-      if(clean(value(composer))!==clean(prompt)){
-        // ProseMirror-style editors (Claude) can reject a long insertText
-        // when focus/selection was lost. Clear, refocus, insert in chunks.
-        composer.focus();selectAll();document.execCommand('delete',false);
-        composer.focus();
-        const chunks=String(prompt).match(/[\s\S]{1,4000}/g)||[];
-        for(const chunk of chunks)document.execCommand('insertText',false,chunk);
+    const text=String(request?request.text:prompt);
+    const owned=ownedDraft()&&!attachmentStatus().pending;
+    // A recognizable header is not proof of ownership. An owner can type
+    // the same header; only an actual current marker or trusted request counts.
+    if(existing&&window.__kantorDraft?.el===composer&&window.__kantorDraft.phase==='clicked'&&exact(composer,window.__kantorDraft.value))return {ok:false,code:'SEND_UNCONFIRMED'};
+    if(existing&&!owned&&!trusted)return {ok:false,code:'UNSENT_DRAFT'};
+    clearStage(window.__syneraFillLease);
+    if(request?.stageId&&!existing&&!trusted){
+      const lease={id:request.stageId,el:composer,pageKey,userCount:users.nodes.length,attached:attachmentStatus().pending,text,offset:0,stable:0,mutating:false,invalid:false};
+      lease.owner=e=>{if(!lease.mutating&&e.isTrusted)lease.invalid=true;};
+      for(const type of ['beforeinput','input','paste','cut','drop','keydown'])composer.addEventListener(type,lease.owner,true);
+      window.__syneraFillLease=lease;
+      if(composer.isContentEditable&&(text.length>8000||(text.match(/\n/g)||[]).length>64))writePart(lease);
+      else{
+        lease.mutating=true;try{insertText(composer,text);lease.offset=text.length;}finally{lease.mutating=false;}
+        if(exact(composer,text)){clearStage(lease);markOwned(composer,text);return {ok:true,owned:true};}
       }
-      if(clean(value(composer))!==clean(prompt)){
-        composer.focus();selectAll();
-        document.execCommand('insertText', false, prompt);
-      }
+      return {ok:false,staged:true,offset:lease.offset};
     }
-    const ok=clean(value(composer))===clean(prompt);
-    if(ok&&canOwn){
-      const marker={el:composer,value:clean(prompt),phase:'filled',pageKey};
-      window.__kantorDraft=marker;
-      // Any later input event invalidates the ownership claim. Do not erase manual edits.
-      composer.addEventListener('input',()=>{if(window.__kantorDraft===marker)window.__kantorDraft=null;},{once:true,capture:true});
-    }
-    return { ok, owned:ok&&canOwn, code: 'COMPOSER_REJECTED' };
+    if(!exact(composer,text))insertText(composer,text);
+    if(exact(composer,text)){markOwned(composer,text);return {ok:true,owned:true};}
+    // A single insertion may settle asynchronously. Never clear or replace
+    // it blindly. The host may observe but must not retry a partial insert.
+    return {ok:false,code:'COMPOSER_CHANGED',change:{state:!value(composer)?'empty':canonical(text).startsWith(observed(composer,text))?'truncated':'edited',expected:canonical(text).length,actual:observed(composer,text).length,userCount:users.nodes.length}};
   }
   if (action === 'send') {if(authRequired)return {ok:false,code:'LOGIN_REQUIRED'};if(providerActionRequired)return {ok:false,code:'PROVIDER_ACTION_REQUIRED'};
-    if(prompt?.groupGuard===true){if(prompt.pageKey!==pageKey)return {ok:false,code:'CONTEXT_MISMATCH'};prompt=prompt.text;}
-    if (!composer || clean(value(composer)) !== clean(prompt)) return { ok:false, code:'COMPOSER_CHANGED' };
+    if(prompt?.groupGuard===true){if(prompt.pageKey!==pageKey||(Number.isInteger(prompt.userCount)&&prompt.userCount!==users.nodes.length))return {ok:false,code:'CONTEXT_MISMATCH'};if(typeof prompt.expectedAttachment==='boolean'){const a=attachmentStatus();if(a.pending!==prompt.expectedAttachment||a.loading)return {ok:false,code:'UNSENT_ATTACHMENT'};}prompt=prompt.text;}
+    if (!composer || !exact(composer,prompt)){
+      // Nothing was clicked. Sizes only, never text: they tell a cleared field
+      // from a provider length limit, a file conversion or an owner edit.
+      const now=composer?observed(composer,prompt):'',want=canonical(prompt),attached=attachmentStatus();
+      return { ok:false, code:'COMPOSER_CHANGED', change:{state:!composer?'missing':!now?(attached.pending?'attachment':'empty'):want.startsWith(now)?'truncated':'edited',expected:want.length,actual:now.length,userCount:users.nodes.length}};
+    }
     if (stopGroup.nodes.length) return { ok:false, code:'GENERATING' };
     const button = sendGroup.nodes.length===1?sendGroup.nodes[0]:null;
     if (!button) return { ok:false, code:'SEND_BUTTON_NOT_FOUND' };
-    if(window.__kantorDraft?.el===composer&&window.__kantorDraft.value===clean(prompt))window.__kantorDraft.phase='clicked';
+    if(window.__kantorDraft?.el===composer&&window.__kantorDraft.value===canonical(prompt))window.__kantorDraft.phase='clicked';
     const q=window.__syneraNativeQueue;if(q)q.bypass=true;
     try{button.click();}finally{if(q)q.bypass=false;}
     return { ok:true };
@@ -624,7 +714,7 @@ function browserProbe(cfg, action, prompt) {
     if(el.tagName==='VIDEO')return !el.closest('[data-testid="hatch-chat-attachment-presentation-video"] [aria-label^="Open animated video" i]')&&el.getBoundingClientRect().width>128&&!el.currentSrc&&!el.src;
     return true;
   })||uniqueRoots.some(root=>root.matches('[data-testid="generated-image-gallery"]')&&!root.querySelector('img')&&!root.querySelector('video'));
-  const mediaTurn=uniqueRoots.at(-1);
+  const mediaTurn=uniqueRoots.at(-1);let museActivityStructure;
   const providerActivity=(()=>{
     if(cfg.id!=='muse')return null;
     const status=all('span.text-body-status').filter(el=>visible(el)&&el.parentElement?.classList.contains('max-w-full')&&el.parentElement?.parentElement?.classList.contains('items-center')&&!el.closest('[data-message-role],[data-message-author-role],[data-message-author]'));
@@ -636,6 +726,7 @@ function browserProbe(cfg, action, prompt) {
     const localizedActivity=x=>/^(?:arbeitet|denkt nach|erstellt|verarbeitet|sucht|liest|schreibt|generiert|réfléchit|travaille|génère|analyse|procesando|pensando|generando|creando|trabalhando|gerando|考え中|生成中|作成中|処理中|검색 중|생성 중|처리 중|正在思考|正在生成|正在处理|正在處理|جارٍ التفكير|جارٍ الإنشاء|قيد المعالجة)/iu.test(x);
     const localizedWait=x=>/^(?:wartet|pausiert|en attente|esperando|aguardando|待機中|대기 중|等待中|正在等待|قيد الانتظار)/iu.test(x);
     const activeLabels=labels.filter(x=>localizedActivity(x)||localizedWait(x)||/^(?:checking|searching|reading|opening|running|browsing|working|thinking|analyzing|writing|editing|building|testing|executing|processing|creating|generating|using|looking|fetching|reviewing|inspecting|updating|preparing|loading|downloading|uploading|memeriksa|mencari|membaca|membuka|menjalankan|bekerja|berpikir|menganalisis|menulis|mengedit|menguji|memproses|membuat|menggunakan|meninjau|menyiapkan|mengunduh|waiting|menunggu|paused|dijeda)\b/i.test(x));
+    museActivityStructure={profileMatches:status.length,pillMatches:pill.length,labelCount:labels.length,activeLabelCount:activeLabels.length,hasConnectedLabel:labels.some(x=>/^(?:connected|terhubung|idle|standby|ready|siap|verbunden|bereit|connecté|prêt|conectado|listo|pronto|接続済み|準備完了|연결됨|준비 완료|已连接|已連線|准备就绪|متصل|جاهز)$/i.test(x)),visibleStatusSpans:all('span.text-body-status').filter(el=>visible(el)).length};
     if(activeLabels.length===1) return {state:(localizedWait(activeLabels[0])||/^(?:waiting|menunggu|paused|dijeda)\b/i.test(activeLabels[0]))?'waiting':'active',source:'muse-profile',label:activeLabels[0].slice(0,160)};
     if(status.length!==1)return {state:'unknown',source:'muse-profile'};
     const label=String(status[0].innerText||'').trim().slice(0,160);
@@ -647,7 +738,7 @@ function browserProbe(cfg, action, prompt) {
     return {state:'unknown',source:'muse-profile'};
   })();
   // Log only structural data, never page bodies or prompt/reply content.
-  const diagnostic = {
+  const diagnostic = {museActivity:museActivityStructure,
     composer: !!composer, send: sendGroup.selector || 'none', reply: replies.selector || 'none',
     replyCount: replies.nodes.length, currentReplyCount:currentReplies.length, textPresent:!!replyText, userCount: users.nodes.length, mediaRoots:uniqueRoots.length, mediaCount:media.length, mediaPending, fullSizeControls:scoped('button,[role=button],a').filter(b=>/download|unduh/i.test((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||''))).map(b=>(b.getAttribute('aria-label')||b.getAttribute('title')||'').slice(0,70)).slice(0,8),
     stop: stopGroup.selector || 'none',
@@ -767,7 +858,7 @@ function providerBusy(cur){return ['active','waiting'].includes(cur?.providerAct
 function mediaRequested(text){
   const p=String(text||'');
   return /\b(?:buat(?:kan)?|buarkan|buatkn|bikinkan|bikin|hasilkan|generate|create|draw|render|ciptakan|gambarkan)\b[\s\S]{0,80}\b(?:gambar|foto|ilustrasi|poster|video|image|picture|photo|illustration|animation)\b/i.test(p) ||
-    /\b(?:image|video|gambar|foto)\s+(?:generation|generator|creation)\b/i.test(p);
+    /\b(?:image|video|gambar|foto)\s+(?:generation|generator|creation)\b/i.test(p)||require('./task-language').mediaAsked(p);
 }
 function userTurnConfirmed(cur,before,prompt){
   if(!cur||!before)return false;
@@ -800,8 +891,7 @@ async function sendMessage(adapter, session, text, opts = {}) {
    try{return await sendMessageOnce(adapter,session,text,opts,shared);}
    catch(e){
     lastErr=e;
-    const transient=['COMPOSER_NOT_FOUND','COMPOSER_REJECTED','GENERATING','SEND_BUTTON_NOT_FOUND'].includes(e.code)
-      ||(e.code==='UNSENT_DRAFT'&&(/^(?:SYNERA LOCAL AGENT|KANTOR AI TOOL BRIDGE|SYNERA TEAM COMMANDER)/.test(String(e.draftText||'').trim())||(String(e.draftText||'').includes('LOCAL EXECUTOR')&&String(e.draftText||'').includes('tool_calls'))));
+    const transient=['COMPOSER_NOT_FOUND','COMPOSER_REJECTED','GENERATING','SEND_BUTTON_NOT_FOUND'].includes(e.code);
     if(!transient||attempt===attempts)throw e;
     if(global.__kantorLog)global.__kantorLog('send retry '+adapter.service.id+' attempt='+attempt+' code='+e.code);
     await (opts.delay||delay)(2000*attempt);
@@ -809,9 +899,29 @@ async function sendMessage(adapter, session, text, opts = {}) {
   }
   throw lastErr;
 }
+// The provider emptied the field after a verified fill and before any click
+// (late draft restore or editor re-mount). Refill only while the page proves,
+// over several reads, that nothing was sent and the owner typed nothing.
+async function emptiedBeforeClick(adapter,session,before,{wait,cancel,attached=false,verify,reads=4,pollMs=600}){
+  let cur=null;
+  for(let i=0;i<reads;i++){
+    await wait(pollMs);
+    if(cancel?.requested)return null;
+    try{cur=await readReply(adapter,session);}catch(_){return null;}
+    if(!cur.composer||norm(cur.composerText)||cur.authRequired||cur.providerActionRequired||cur.quotaLimited||cur.generating||cur.mediaPending||providerBusy(cur)
+      ||cur.providerActivity?.state==='dormant'||cur.pageKey!==before.pageKey||cur.userCount!==before.userCount||!!cur.pendingAttachment!==attached||isNewReply(cur,before,''))return null;
+  }
+  if(verify)await verify(cur);
+  return cur;
+}
+const changedMessage=change=>({
+  truncated:'Pesan belum terkirim: kolom chat hanya menampilkan sebagian teks tugas. Batas panjang akun belum terverifikasi. Periksa chat anggota; tidak ada pesan yang dikirim oleh SYNERA.',
+  attachment:'Pesan belum terkirim: layanan mengubah teks tugas menjadi lampiran. Buka chat anggota untuk memeriksa.',
+  edited:'Pesan belum terkirim: isi kolom chat anggota berubah sebelum dikirim. Teks di kolom itu tidak dihapus.',
+}[change?.state]||'Pesan belum terkirim: layanan mengosongkan kolom chat sebelum pesan dikirim. Tidak ada yang terkirim, jadi aman dicoba lagi.');
 async function sendMessageOnce(adapter, session, text, opts = {}, shared={}) {
-  const wait=opts.delay||delay,prompt=String(text||'').trim();
-  if(!prompt)throw err('EMPTY_MESSAGE','Pesan kosong.');
+  const wait=opts.delay||delay,prompt=String(text??'');
+  if(!prompt.trim())throw err('EMPTY_MESSAGE','Pesan kosong.');
   const before=opts.readyTimeoutMs!=null
     ?await waitForReady(adapter,session,{delay:wait,timeoutMs:opts.readyTimeoutMs})
     :await readReply(adapter,session);
@@ -842,26 +952,76 @@ async function sendMessageOnce(adapter, session, text, opts = {}, shared={}) {
     const groups=adapter.service.id==='gemini'?[attachments.filter(f=>['image','video'].includes(f.kind)),attachments.filter(f=>!['image','video'].includes(f.kind))].filter(x=>x.length):[attachments];
     await session.uploadAttachments(attachments,expression,
       names=>evaluate(adapter,session,'attachment-status',names||[]),
-      ()=>evaluate(adapter,session,'open-attachment-menu'),groups);
+      ()=>evaluate(adapter,session,'open-attachment-menu'),groups).catch(e=>{if(typeof e?.code!=='string')throw err('UPLOAD_FAILED','Lampiran belum bisa dimasukkan ke kolom chat: '+String(e?.message||e).slice(0,160));throw e;});
     shared.uploaded=true;
   }
   if(opts.cancel?.requested)throw err('STOPPED','Pengiriman dibatalkan sebelum dikirim. Lampiran/draf layanan dipertahankan.');
-  const filled=await evaluate(adapter,session,'fill',opts.nativeRequest?{text:prompt,original:opts.nativeRequest.text,id:opts.nativeRequest.id,token:opts.nativeRequest.token}:{text:prompt,automation:!!opts.automation,...(opts.verifyBeforeFill?{groupGuard:true,pageKey:before.pageKey}:{})});
-  if(filled.code==='PROVIDER_ACTION_REQUIRED')throw providerActionError();if(!filled.ok)throw Object.assign(err(filled.code,filled.code==='UNSENT_DRAFT'?'Ada draf lama di HP yang bukan milik pengiriman ini. Kosongkan hanya jika tidak diperlukan.':filled.code==='SEND_UNCONFIRMED'?'Draf ini berkaitan dengan pengiriman yang belum terverifikasi. Periksa HP dahulu.':'Kolom chat tidak menerima pesan. Buka HP untuk memeriksa.'),{draftText:before.composerText});
+  const fillText={text:prompt,automation:!!opts.automation,groupGuard:true,pageKey:before.pageKey,userCount:before.userCount,expected:before.composerText||'',...(opts.automation&&!opts.nativeRequest&&!attachments.length&&opts.stagedFill!==false?{stageId:randomUUID()}: {})};
+  let filled=await evaluate(adapter,session,'fill',opts.nativeRequest?{text:prompt,original:opts.nativeRequest.text,id:opts.nativeRequest.id,token:opts.nativeRequest.token,groupGuard:true,pageKey:before.pageKey,userCount:before.userCount}:fillText);
+  if(filled?.staged){
+    const id=fillText.stageId,poll=opts.fillPollMs||120,timeout=opts.fillTimeoutMs??Math.max(30000,(Math.ceil(prompt.length/4000)+Math.ceil((prompt.match(/\n/g)||[]).length/64))*poll*8);
+    const start=Date.now();let elapsed=0;
+    try{
+      while(filled.staged&&elapsed<timeout&&Date.now()-start<timeout){
+        if(opts.cancel?.requested)throw err('STOPPED','Pengisian dibatalkan. Draf dipertahankan.');
+        await wait(poll);elapsed+=poll;
+        if(opts.cancel?.requested)throw err('STOPPED','Pengisian dibatalkan. Draf dipertahankan.');
+        filled=await evaluate(adapter,session,'fill-stage',{id,step:'observe'});
+        if(filled.staged&&filled.stable>=2){
+          if(opts.cancel?.requested)throw err('STOPPED','Pengisian dibatalkan. Draf dipertahankan.');
+          filled=await evaluate(adapter,session,'fill-stage',{id,step:'advance'});
+        }
+      }
+      if(!filled.ok)throw err(filled.staged?'COMPOSER_CHANGED':filled.code||'COMPOSER_CHANGED','Teks belum lengkap atau editor berubah. Draf dipertahankan; tidak ada klik kirim.');
+    }finally{if(!filled?.ok)try{await evaluate(adapter,session,'fill-stage',{id,step:'abandon'});}catch{}}
+  }
+  if(filled.code==='PROVIDER_ACTION_REQUIRED')throw providerActionError();if(!filled.ok)throw Object.assign(err(filled.code,filled.code==='UNSENT_DRAFT'?'Ada draf lama di HP yang bukan milik pengiriman ini. Kosongkan hanya jika tidak diperlukan.':filled.code==='SEND_UNCONFIRMED'?'Draf ini berkaitan dengan pengiriman yang belum terverifikasi. Periksa HP dahulu.':'Kolom chat tidak menerima pesan. Buka HP untuk memeriksa.'),{draftText:before.composerText,change:filled.change});
   if(state&&filled.owned)state.draftPending=true;
-  let clicked=false,possiblyClicked=false;
-  if(opts.beforeClick)await opts.beforeClick();
+  let clicked=false,possiblyClicked=false,refills=0,prefixReads=0;
+  if(opts.beforeClick)await opts.beforeClick({before,prompt});
   const sendPoll=opts.sendPollMs||500,sendTimeout=opts.sendButtonTimeoutMs??(opts.readyTimeoutMs!=null?30000:4500);
   for(let elapsed=0;elapsed<=sendTimeout;elapsed+=sendPoll){
     await wait(sendPoll);
     if(opts.cancel?.requested){if(opts.afterNoClick)await opts.afterNoClick();throw err('STOPPED','Pengiriman dibatalkan sebelum klik kirim. Draf layanan dipertahankan.');}
     // If the script itself crashes during the operation, a click may already
     // have happened. In that case proceed only to observation, never click again.
+    if(opts.beforeSendAttempt){try{await opts.beforeSendAttempt();}catch(e){if(opts.afterNoClick)await opts.afterNoClick();throw e;}}
     let result;
-    try{result=await evaluate(adapter,session,'send',opts.verifyBeforeFill?{groupGuard:true,pageKey:before.pageKey,text:prompt}:prompt);}
+    try{result=await evaluate(adapter,session,'send',{groupGuard:true,pageKey:before.pageKey,text:prompt,userCount:before.userCount,expectedAttachment:!!before.pendingAttachment||!!shared.uploaded});}
     catch(_){possiblyClicked=true;break;}
     if(result.ok){clicked=true;break;}if(result.code==='PROVIDER_ACTION_REQUIRED'){if(opts.afterNoClick)await opts.afterNoClick();throw providerActionError();}
-    if(result.code!=='SEND_BUTTON_NOT_FOUND'){if(['COMPOSER_CHANGED','CONTEXT_MISMATCH','GENERATING'].includes(result.code)&&opts.afterNoClick)await opts.afterNoClick();throw err(result.code,'Pesan belum terkirim: '+result.code);}
+    if(result.code==='COMPOSER_CHANGED'){
+      if(global.__kantorLog)global.__kantorLog('composer changed before click '+adapter.service.id+' refill='+refills+' '+JSON.stringify(result.change||{}));
+      // The editor is being re-mounted: keep observing, never fail or refill yet.
+      if(result.change?.state==='missing')continue;
+      // A temporarily shortened rich-editor view is not evidence of an
+      // account length limit. Observe in-place only; no re-fill or deletion.
+      // For any provider, if the original full text returns, the existing send guard
+      // still checks it at the actual click. Abort on any other turn/route.
+      if(result.change?.state==='truncated'&&opts.automation&&!opts.nativeRequest){
+        prefixReads++;
+        let cur=null;try{cur=await readReply(adapter,session);}catch{}
+        const same=cur&&cur.composer&&!cur.authRequired&&!cur.providerActionRequired&&!cur.quotaLimited&&!cur.generating&&!cur.mediaPending&&!providerBusy(cur)&&cur.pageKey===before.pageKey&&cur.userCount===before.userCount&&!!cur.pendingAttachment===(!!before.pendingAttachment||!!shared.uploaded)&&!isNewReply(cur,before,'');
+        const cleanPrefix=x=>String(x??'').replace(/\r\n?/g,'\n');
+        const got=cleanPrefix(cur?.composerText),wanted=cleanPrefix(prompt);
+        if(same&&got&&wanted.startsWith(got)&&elapsed+sendPoll<=sendTimeout){
+          // No ownership claim is synthesized for a partial draft.
+          // Do not reset the original send timeout or overwrite a partial draft.
+          continue;
+        }
+      }
+      if(result.change?.state==='attachment'&&(before.pendingAttachment||shared.uploaded))result.change.state='empty';
+      if(result.change?.state==='empty'&&!opts.nativeRequest&&refills<(opts.maxRefills??3)){
+        refills++;let again=null;
+        try{again=await emptiedBeforeClick(adapter,session,before,{wait,cancel:opts.cancel,attached:!!before.pendingAttachment||!!shared.uploaded,verify:opts.verifyBeforeFill,pollMs:opts.refillPollMs||400+200*refills});if(again)again=await evaluate(adapter,session,'fill',{...fillText,stageId:null,expected:''});}
+        catch(e){if(opts.afterNoClick)await opts.afterNoClick();throw e;}
+        if(again?.ok){if(state&&again.owned)state.draftPending=true;elapsed=-sendPoll;continue;}
+      }
+      if(state&&result.change?.state==='empty')state.draftPending=false;
+      if(opts.afterNoClick)await opts.afterNoClick();
+      throw Object.assign(err('COMPOSER_CHANGED',changedMessage(result.change)),{change:result.change});
+    }
+    if(result.code!=='SEND_BUTTON_NOT_FOUND'){if(['COMPOSER_CHANGED','CONTEXT_MISMATCH','GENERATING','UNSENT_ATTACHMENT','LOGIN_REQUIRED'].includes(result.code)&&opts.afterNoClick)await opts.afterNoClick();throw err(result.code,'Pesan belum terkirim: '+result.code);}
   }
   if(!clicked&&!possiblyClicked){if(opts.afterNoClick)await opts.afterNoClick();throw err('SEND_BUTTON_NOT_FOUND','Tombol kirim belum aktif. Draf aplikasi dipertahankan untuk pemulihan aman.');}
   if(state){state.draftPending=false;state.uncertain={before,prompt};}

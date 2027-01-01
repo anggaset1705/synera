@@ -9,6 +9,7 @@ const check=(name,v)=>{assert(v,name);report.checks.push(name);save()};
 save();
 try{
  await native('create',{id,profile,url:'about:blank',title:'Original view QA',width:800,height:600,dockable:true,visible:false});
+ await wait(500);
  await evalJs('window.__qaMarker="same-controller";document.body.innerHTML="<h1>Original DM fixture</h1><input id=field value=draft><button id=btn>Test</button>";document.getElementById("btn").onclick=()=>window.__qaClicked=true;true');
  check('Original account WebView created and queryable',await evalJs('window.__qaMarker')==='same-controller');
  const url=await native('url',{id});
@@ -27,6 +28,22 @@ try{
  await native('provider-dock',{id,rect:{x:130,y:100,width:360,height:260}});await wait(350);
  check('Reopen same WebView preserves prior interaction',await evalJs('window.__qaClicked===true&&window.__qaMarker==="same-controller"'));
  await native('provider-dock',{id,rect:null});
+ // Real native controller create/destroy cycles on disposable local pages.
+ await native('destroy',{id});await wait(400);
+ const base=await native('resource-counts',{}),cycles=[];
+ for(let i=0;i<6;i++){
+  const cid='agent-provider-qa-'+suffix+'-'+i,profileId='qa-original-'+suffix+'-cycle';
+  try{
+   await native('create',{id:cid,profile:profileId,url:'about:blank',title:'Lifecycle QA',width:800,height:600,dockable:true,visible:false});
+   const at=await native('resource-counts',{});assert.equal(at.webviews,base.webviews+1);assert.equal(at.windows,base.windows+1);
+   await wait(350);
+   const v=await native('cdp',{id:cid,method:'Runtime.evaluate',params:{expression:'document.body.innerHTML="<p>QA lifecycle</p>";document.body.textContent',returnByValue:true}});assert.equal(v.result?.value,'QA lifecycle');
+   await native('destroy',{id:cid});await wait(200);
+   const after=await native('resource-counts',{});assert.equal(after.webviews,base.webviews);assert.equal(after.windows,base.windows);
+   await assert.rejects(native('url',{id:cid}));cycles.push({cycle:i+1,created:at,after});report.lifecycle={base,cycles};save();
+  }finally{await native('destroy',{id:cid}).catch(()=>{});}
+ }
+ check('Six real native WebView cycles restore controller/window counts',cycles.length===6);
  report.ok=true;
 }catch(e){report.error=String(e.message||e)}
 finally{await native('provider-dock',{id,rect:null}).catch(()=>{});await native('destroy',{id}).catch(()=>{});report.finished=new Date().toISOString();save();}

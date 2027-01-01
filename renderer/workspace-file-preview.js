@@ -1,6 +1,6 @@
 'use strict';
-function wsClearPreview(w){
- if(w.editor?.dirty&&!confirm(wt('Buang perubahan yang belum disimpan?','Discard unsaved edits?')))return false;
+async function wsClearPreview(w){
+ if(w.editor?.dirty&&!await syneraAsk(wt('Buang perubahan yang belum disimpan?','Discard unsaved edits?'),{danger:true,ok:wt('Buang','Discard')}))return false;
  w.editor=null;w.mediaId=null;w.attachmentPreview=null;return true;
 }
 function wsEditorHtml(ed){
@@ -14,13 +14,13 @@ function wsCodeSync(){
  gutter.textContent=input.value.split('\n').map((_,i)=>i+1).join('\n');
  pre.scrollTop=input.scrollTop;pre.scrollLeft=input.scrollLeft;gutter.scrollTop=input.scrollTop;
 }
-function wsCodeEditor(content,name,extra={}){
- const w=wsState();if(!wsClearPreview(w))return false;
+async function wsCodeEditor(content,name,extra={}){
+ const w=wsState();if(!await wsClearPreview(w))return false;
  w.editor={sessionId:crypto.randomUUID(),content:String(content||''),initial:String(content||''),name,lang:window.SyneraSyntax.fromName(name,content),dirty:false,...extra};
  wsSelect('files');return true;
 }
 async function wsOpenAttachment(f){
- const key=room,w=wsState(key);if(!wsClearPreview(w))return;
+ const key=room,w=wsState(key);if(!await wsClearPreview(w))return;
  w.mediaId=f.id;w.attachmentPreview=null;
  wsSelect('files');
  if(['image','video'].includes(f.kind)||f.kind==='artifact')return;

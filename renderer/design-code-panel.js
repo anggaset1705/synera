@@ -1,0 +1,84 @@
+/* SYNERA Design Studio, "Code" tab: one artboard and its page, kept the same.
+ * Only builds HTML from what the engine reported; design-studio.js handles clicks. */
+(function(root){
+'use strict';
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const PROPS={text:['teks','text'],fill:['warna isi','fill'],color:['warna teks','text colour'],fontSize:['ukuran huruf','font size'],fontWeight:['tebal huruf','font weight'],fontFamily:['jenis huruf','font'],lineHeight:['jarak baris','line height'],textAlign:['perataan teks','text alignment'],radius:['lengkung sudut','corner radius'],border:['garis tepi','border'],shadow:['bayangan','shadow'],opacity:['transparansi','opacity'],x:['posisi kiri','left position'],y:['posisi atas','top position'],w:['lebar','width'],h:['tinggi','height'],rotation:['putaran','rotation'],src:['gambar','image'],bg:['latar layar','screen background'],link:['tujuan tombol','link target']};
+const GROUPS=[
+ ['conflict',['Berubah di dua tempat, pilih salah satu','Changed on both sides, choose one']],
+ ['toCode',['Berubah di desain','Changed in the design']],
+ ['toDesign',['Berubah di kode','Changed in the code']],
+ ['newDesign',['Baru di desain','New in the design']],
+ ['newCode',['Baru di kode','New in the code']],
+ ['goneDesign',['Dihapus di desain, masih ada di kode','Deleted in the design, still in the code']],
+ ['goneCode',['Hilang dari kode, masih ada di desain','Missing in the code, still in the design']],
+ ['known',['Sudah berbeda sejak dihubungkan','Different since they were linked']],
+ ['twice',['Penandanya dipakai dua kali di halaman','The same marker is used twice in the page']]
+];
+const rgba=v=>{const m=/^(\d+),(\d+),(\d+),([\d.]+)$/.exec(String(v));return m?m[4]==='0'?'':m[4]==='1'?'#'+m.slice(1,4).map(x=>(+x).toString(16).padStart(2,'0')).join(''):'rgba('+m.slice(1,5).join(', ')+')':null;};
+function html(o){
+ const en=o.lang==='en',t=(id,e)=>esc(en?e:id),art=o.art,v=o.sync,busy=o.busy||v&&v.busy,L=en?1:0;
+ const link=art&&v&&v.links.find(l=>l.artboardId===art.id);
+ let h='<div class="ds-panel-heading"><b>'+t('Kode halaman','Page code')+'</b><small>'+esc(art?art.name:'')+'</small></div>';
+ if(!v)return h+'<div class="ds-empty-note">'+t('Memuat…','Loading…')+'</div>';
+ if(v.root===false)return h+'<div class="ds-empty-note">'+t('Pilih folder proyek untuk ruang ini dahulu. Halaman kodenya disimpan di folder itu.','Choose a project folder for this room first. The page code is saved in that folder.')+'</div>';
+ const btn=(act,label,more='',cls='',off=false)=>'<button type="button" class="ds-btn'+(cls?' '+cls:'')+'" data-ds-act="'+act+'"'+more+(off||busy||o.blocked?' disabled':'')+'>'+label+'</button>';
+ const error=o.error||v.error||link&&link.report&&link.report.error;
+ if(error)h+='<p class="ds-error" role="alert">'+esc(error)+'</p>';
+ if(o.done)h+='<div class="ds-empty-note" role="status">'+esc(o.done)+'</div>';
+ if(busy)h+='<div class="ds-empty-note" role="status">'+t('Sedang membandingkan desain dan kodenya…','Comparing the design and its code…')+'</div>';
+ else if(o.blocked)h+='<div class="ds-empty-note">'+t('Tunggu tugas di ruang ini selesai dulu.','Wait until the task in this room is finished.')+'</div>';
+ const pick=(name,label)=>{const free=(o.pages||[]).filter(p=>!v.links.some(l=>l.page===p));return '<select class="ds-in" data-code-page="'+name+'" aria-label="'+label+'"'+(busy||!free.length?' disabled':'')+'>'+(free.length?free.map(p=>'<option'+(o.picked&&o.picked[name]===p?' selected':'')+'>'+esc(p)+'</option>').join(''):'<option value="">'+t('Belum ada halaman .html','No .html page yet')+'</option>')+'</select>';},none=!(o.pages||[]).some(p=>!v.links.some(l=>l.page===p));
+ if(!art)h+='<div class="ds-empty-note">'+t('Pilih satu artboard untuk melihat kodenya.','Select an artboard to see its code.')+'</div>';
+ else if(!link){
+  h+='<div class="ds-code-step"><b>'+t('Buat halaman dari desain ini','Create a page from this design')+'</b><p>'+t('SYNERA menulis file HTML dan CSS yang tampil sama dengan artboard ini. Ukurannya tetap, belum menyesuaikan layar lain.','SYNERA writes HTML and CSS that look the same as this artboard. The size is fixed; it does not adapt to other screens yet.')+'</p>'+btn('code-generate',t('Buat halaman','Create page'),'','ds-primary')+'</div>';
+  h+='<div class="ds-code-step"><b>'+t('Hubungkan halaman yang sudah ada','Link an existing page')+'</b><p>'+t('Bagian yang teksnya sama akan dikenali dan diberi penanda di file itu.','Parts with the same text are recognised and marked in that file.')+'</p><div class="ds-look-ask">'+pick('connect',t('Halaman yang dihubungkan','Page to link'))+btn('code-connect',t('Hubungkan','Link'),'','',none)+'</div></div>';
+ }else{
+  const r=link.report||{items:[],count:0,equal:0},n=r.count,by=k=>r.items.filter(i=>i.kind===k),easy=r.items.some(i=>['toCode','toDesign','newCode'].includes(i.kind)||i.kind==='newDesign'&&!i.agent);
+  h+='<div class="ds-code-files"><code>'+esc(link.page)+'</code>'+(link.css?'<code>'+esc(link.css)+'</code>':'')+'</div>';
+  if(!r.error)h+='<p class="ds-check-sum">'+(link.stale&&!busy?t('Ada perubahan baru sejak diperiksa.','Something changed since the last check.'):n?'<b class="bad">'+n+'</b> '+t('perbedaan','differences'):'<b>✓</b> '+t('Desain dan kodenya sama','The design and the code are the same'))+' <small>'+(r.total?esc(r.matched+'/'+r.total)+' '+t('elemen terhubung','elements linked'):'')+'</small></p>';
+  h+='<div class="ds-btnrow">'+btn('code-sync',t('Sinkronkan','Sync'),' data-direction="both"','ds-primary',!easy&&!link.stale)+btn('code-check',t('Periksa','Check'))+(link.canUndo?btn('code-undo',t('Batalkan sinkron terakhir','Undo last sync')):'')+'</div>';
+  if(link.mode==='page')h+='<p class="ds-note">'+t('Susunan halaman ini diatur kodenya sendiri, jadi yang disamakan adalah isi dan tampilannya, bukan posisinya.','The layout of this page is set by its own code, so content and look are kept the same, not positions.')+'</p>';
+  let shown=0;for(const [k,title] of GROUPS){const list=by(k);if(!list.length)continue;const part=list.slice(0,Math.max(0,60-shown));shown+=part.length;if(!part.length)continue;
+   h+='<div class="ds-h">'+esc(title[L])+' ('+list.length+')</div>'+part.map(i=>row(i,link)).join('');}
+  if(n>shown&&!r.error)h+='<div class="ds-empty-note">'+t('dan ','and ')+(n-shown)+t(' lagi',' more')+'</div>';
+  if(n)h+='<div class="ds-btnrow">'+btn('code-sync',t('Semua ikut desain','Everything follows the design'),' data-direction="design"')+btn('code-sync',t('Semua ikut kode','Everything follows the code'),' data-direction="code"')+'</div>';
+  if(r.items.some(i=>i.agent||i.why||i.stuck))h+='<div class="ds-code-step"><p>'+t('Sebagian perbedaan perlu dikerjakan agent di kodenya.','Some differences need an agent to work on the code.')+'</p>'+btn('code-task',t('Salin tugasnya ke chat','Copy the task for the chat'))+'</div>';
+  h+='<label class="ds-check ds-code-auto"><input type="checkbox" data-code-auto'+(link.auto?' checked':'')+(busy?' disabled':'')+'> <span>'+t('Sinkron otomatis. Perubahan di satu sisi langsung diteruskan; yang bertabrakan tetap menunggu bos.','Sync automatically. A change on one side is passed on; conflicts wait for you.')+'</span></label>';
+  h+=pictures(link);
+  h+='<div class="ds-btnrow">'+btn('code-unlink',t('Lepaskan hubungan','Unlink'))+'</div><p class="ds-note">'+t('File dan desainnya tidak dihapus.','The files and the design are not deleted.')+'</p>';
+ }
+ h+='<details class="ds-sec"'+(o.openImport?' open':'')+'><summary>'+t('Jadikan halaman kode sebagai desain','Turn a code page into a design')+'</summary><p class="ds-note">'+t('SYNERA membuka halaman itu dan membuat artboard baru yang bisa diedit, langsung terhubung ke filenya.','SYNERA opens the page and creates a new editable artboard linked to the file.')+'</p>'+pick('import',t('Halaman yang dijadikan desain','Page to turn into a design'))+'<div class="ds-look-ask"><select class="ds-in" data-code-width aria-label="'+t('Lebar layar','Screen width')+'"><option value="1440">'+t('Desktop','Desktop')+' 1440</option><option value="768">Tablet 768</option><option value="390">'+t('HP','Phone')+' 390</option></select>'+btn('code-import',t('Buat artboard','Create artboard'),'','',none)+'</div></details>';
+ return h;
+
+ function value(i,side){
+  const x=i[side];if(x==null||x==='')return '<i>'+t('kosong','empty')+'</i>';const c=['fill','color','bg'].includes(i.prop)?rgba(x):null;
+  if(c==='')return '<i>'+t('tanpa warna','no colour')+'</i>';if(c)return '<i class="ds-swatch" style="background:'+esc(c)+'"></i>'+esc(c);
+  if(i.prop==='src')return t('gambar lain','another image');
+  const s=String(x).replace(/(\d+),(\d+),(\d+),([\d.]+)/g,m=>rgba(m)||t('tanpa warna','no colour')).replace(/^linear:/,'').replace(/[[\]]/g,'').replace(/\|/g,' → ');
+  return esc(s==='none'?en?'none':'tidak ada':s==='ellipse'?en?'round':'bulat':s.length>70?s.slice(0,69)+'…':s)+(typeof x==='number'&&['fontSize','radius','x','y','w','h'].includes(i.prop)?' px':'');
+ }
+ function row(i){
+  const exists=i.prop==='exists',p=PROPS[i.prop]||[i.prop,i.prop],label=exists?'':' · '+p[L];
+  const say={newDesign:i.agent?['Belum ada di halaman. Tempatnya perlu ditentukan agent.','Not in the page yet. An agent has to decide where it goes.']:['Akan ditulis ke kode.','Will be written to the code.'],newCode:['Akan ditambahkan ke desain.','Will be added to the design.'],twice:['Perbaiki di kodenya: satu penanda untuk satu elemen.','Fix this in the code: one marker for one element.']}[i.kind];
+  const pair={goneDesign:[['Hapus di kode','Delete in the code'],['Kembalikan ke desain','Restore in the design']],goneCode:[['Tulis lagi di kode','Write it again'],['Hapus di desain','Delete in the design']],newCode:[null,['Tambahkan','Add']],newDesign:[['Tulis','Write'],null]}[i.kind]||[['Pakai desain','Use design'],['Pakai kode','Use code']];
+  const acts=i.kind==='twice'?'':['design','code'].map((side,k)=>pair[k]&&!(side==='design'&&i.agent||side==='code'&&i.oneWay)?btn('code-choose',esc(pair[k][L]),' data-key="'+esc(i.key)+'" data-side="'+side+'"','ds-small'):'').join('');
+  const why=i.stuck?['Aturan lain di halaman ini masih menimpanya.','Another rule in this page still overrides it.']:i.why==='children'?['Masih berisi elemen lain, jadi tidak dihapus.','Still contains other elements, so it was not deleted.']:i.agent&&!exists?['Kalimat ini tersusun dari beberapa bagian, jadi kodenya diubah lewat agent.','This text is made of several parts, so an agent has to change the code.']:i.why?['Belum bisa diubah otomatis.','Cannot be changed automatically yet.']:null;
+  return '<div class="ds-code-row '+i.kind+'"><button type="button" class="ds-code-name" data-ds-act="code-show" data-id="'+esc(i.id)+'"><b>'+esc(i.id==='@board'?(en?'Screen':'Layar'):i.name)+'</b>'+esc(label)+'</button>'+(exists?(say?'<small>'+esc(say[L])+'</small>':''):'<div class="ds-code-pair"><span><em>'+t('Desain','Design')+'</em> '+value(i,'design')+'</span><span><em>'+t('Kode','Code')+'</em> '+value(i,'code')+'</span></div>')+(why?'<small>'+esc(why[L])+'</small>':'')+(acts?'<div class="ds-btnrow">'+acts+'</div>':'')+'</div>';
+ }
+ function pictures(link){
+  const p=o.pictures&&o.pictures.artboardId===link.artboardId?o.pictures:null,members=o.members||[];
+  let x='<div class="ds-h">'+t('Bandingkan gambarnya','Compare the pictures')+'</div><div class="ds-btnrow">'+btn('code-pictures',t('Ambil kedua gambar','Take both pictures'))+'</div>';
+  if(p){const d=p.difference;x+='<div class="ds-code-pics"><figure>'+(p.design?'<img src="'+esc(p.design)+'" alt="'+t('Gambar desain','Picture of the design')+'">':'')+'<figcaption>'+t('Desain','Design')+'</figcaption></figure><figure>'+(p.page?'<img src="'+esc(p.page)+'" alt="'+t('Gambar halaman','Picture of the page')+'">':'')+'<figcaption>'+t('Halaman jadinya','The real page')+'</figcaption></figure></div><p class="ds-check-sum">'+(d==null?t('Kedua gambar tidak bisa dibandingkan titik per titik.','The pictures cannot be compared point by point.'):d===0&&p.old?t('Saat itu kedua gambar sama persis.','Both pictures were exactly the same then.'):d===0?t('Kedua gambar sama persis.','Both pictures are exactly the same.'):'<b class="bad">'+Math.max(1,Math.round(d*100))+'%</b> '+t('dari luas gambar berbeda.','of the picture area is different.'))+(p.old?' <small>'+t('Desain atau kodenya sudah berubah sejak gambar ini. Ambil lagi untuk membandingkan yang terbaru.','The design or its code changed since these pictures. Take them again to compare the latest.')+'</small>':'')+'</p>';}
+  if(o.canLook&&members.length)x+='<div class="ds-look-ask"><select class="ds-in" data-vision-member aria-label="'+t('Anggota yang membandingkan','Member who compares')+'">'+members.map(m=>'<option value="'+esc(m.id)+'"'+(m.id===o.member?' selected':'')+'>'+esc(m.name)+'</option>').join('')+'</select>'+btn('code-look',o.looking?t('Sedang dilihat…','Looking…'):t('Minta agent membandingkan','Ask an agent to compare'),'','',o.looking)+'</div>';
+  return x+(o.looks||'');
+ }
+}
+// What an agent has to finish in the code, as an ordinary chat task.
+function task(link,name,en){
+ const list=(link.report?link.report.items:[]).filter(i=>i.agent||i.why||i.stuck).slice(0,20),L=en?1:0;
+ return (en?'Update the page '+link.page+' so that it follows the design "'+name+'" in Design Studio. Keep every data-synera-id attribute. Remaining differences:':'Perbarui halaman '+link.page+' supaya mengikuti desain "'+name+'" di Design Studio. Pertahankan semua atribut data-synera-id. Perbedaan yang tersisa:')+'\n'+list.map((i,k)=>(k+1)+'. '+(i.prop==='exists'?(en?'add the element "':'tambahkan elemen "')+i.name+'" (data-synera-id="'+i.id+'")':i.name+' (data-synera-id="'+i.id+'"): '+(PROPS[i.prop]||[i.prop,i.prop])[L]+(en?' must be ':' harus ')+JSON.stringify(rgba(i.design)||i.design))).join('\n');
+}
+const api={html,task,PROPS,rgba};
+if(typeof module==='object'&&module.exports)module.exports=api;else root.SYNERA_DSCODE=api;
+})(typeof window==='undefined'?globalThis:window);

@@ -21,11 +21,11 @@ class ClipboardImport{
  }
  async finish(id){
   const j=this.jobs.get(id);if(!j||j.busy||j.items.some(f=>f.size!==f.offset))throw Error('Incomplete attachment import');
-  j.busy=true;try{const files=[];for(const f of j.items)files.push(await this.store.finish(f.item));this.jobs.delete(id);return {files};}catch(e){j.busy=false;await this.abort(id);throw e}
+  j.busy=true;try{for(const f of j.items)await this.store.finish(f.item,null,{deferCommit:true});const files=await this.store.commitBatch(j.items.map(f=>f.item));this.jobs.delete(id);return {files};}catch(e){j.busy=false;await this.abort(id);throw e}
  }
  async abort(id){
   const j=this.jobs.get(id);if(!j)return {};if(j.busy)throw Error('Import busy');
-  this.jobs.delete(id);for(const f of j.items){this.store.items.delete(f.item.id);await fs.promises.rm(f.item.dir,{recursive:true,force:true});}this.store.persist();return {};
+  await this.store.discard(j.items.map(f=>f.item));this.jobs.delete(id);return {};
  }
 }
 module.exports={ClipboardImport};

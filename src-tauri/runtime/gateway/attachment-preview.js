@@ -24,11 +24,11 @@ async function renderPdf(canonical,page){
  if(r.page!==page||!Number.isSafeInteger(r.pages)||r.pages<page||b.length<33||b.length>8000000||!b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||b.readUInt32BE(16)<1||b.readUInt32BE(20)<1||b.readUInt32BE(16)>1400||b.readUInt32BE(20)>1400)throw Error('Invalid PDF render');
  return {kind:'pdf',page:r.page,pages:r.pages,data:r.data};
 }
-async function inspectAttachment(item,page=1){
+async function inspectAttachmentUncached(item,page=1){
  if(!item?.path)throw Error('Attachment not available');
  // Refuse replaced files, directory escapes, symlinks and huge files.
  const canonical=await fs.promises.realpath(item.path);
- if(path.resolve(canonical)!==path.resolve(item.path))throw Error('Attachment path changed');
+ if(path.relative(path.resolve(item.path),canonical)!=='')throw Error('Attachment path changed');
  const st=await fs.promises.stat(canonical);if(!st.isFile()||st.size>50*1024*1024)throw Error('Invalid attachment');
  const ext=path.extname(item.name).toLowerCase();
  if(ext==='.zip'||ext==='.docx'||ext==='.xlsx'||ext==='.pptx')return {...zipEntries(await fs.promises.readFile(canonical)),extension:ext};
@@ -39,4 +39,27 @@ async function inspectAttachment(item,page=1){
  if(b.includes(0))return {kind:'binary'};
  try{return {kind:'text',content:new TextDecoder('utf-8',{fatal:true}).decode(b),extension:ext};}catch{return {kind:'binary',reason:'encoding'}}
 }
-module.exports={inspectAttachment,zipEntries,MAX_TEXT};
+// Derived preview cache only. Never delete or overwrite original attachments.
+const crypto=require('crypto'),cache=new Map(),inflight=new Map();let cacheBytes=0;
+const stats={hits:0,misses:0,evictions:0};
+const limit=()=>Math.max(2*1024*1024,Math.min(32*1024*1024,Math.floor(require('os').freemem()*.002)));
+function trim(){while(cache.size&&(cacheBytes>limit()||cache.size>128)){const k=cache.keys().next().value;cacheBytes-=cache.get(k).cost;cache.delete(k);stats.evictions++;}}
+async function sourceSignature(item){
+ if(!item?.path)throw Error('Attachment not available');
+ const real=await fs.promises.realpath(item.path);if(path.relative(path.resolve(item.path),real)!=='')throw Error('Attachment path changed');
+ const st=await fs.promises.stat(real);if(!st.isFile()||st.size<=0||st.size>50*1024*1024||item.size!=null&&st.size!==item.size)throw Error('Invalid attachment');
+ return [real,st.dev,st.ino,st.size,st.mtimeMs,st.ctimeMs].join('|');
+}
+async function inspectAttachment(item,page=1){
+ const sig=await sourceSignature(item),key=crypto.createHash('sha256').update(sig+'|'+page).digest('hex'),old=cache.get(key);
+ if(old){stats.hits++;cache.delete(key);cache.set(key,old);trim();return structuredClone(old.value);}
+ if(inflight.has(key)){stats.hits++;return structuredClone(await inflight.get(key));}
+ stats.misses++;
+ const work=(async()=>{const value=await inspectAttachmentUncached(item,page);
+   if(await sourceSignature(item)!==sig)throw Error('Attachment changed during preview');
+   const cost=JSON.stringify(value).length*2;if(cost<=limit()){cache.set(key,{value,cost});cacheBytes+=cost;trim();}return value;
+ })();inflight.set(key,work);
+ try{return structuredClone(await work);}finally{inflight.delete(key);}
+}
+function previewCacheStatus(){return {...stats,entries:cache.size,bytes:cacheBytes,budget:limit()};}
+module.exports={inspectAttachment,zipEntries,MAX_TEXT,previewCacheStatus};

@@ -1,0 +1,10 @@
+.synera-ask{width:min(440px,calc(100vw - 32px));padding:22px;border:1px solid #d9e1ee;border-radius:14px;background:#fff;color:#14213d;box-shadow:0 18px 70px #0006;overflow:visible}
+.synera-ask::backdrop{background:#03091480}
+.synera-ask p{margin:0 0 20px;font-size:14px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere;max-height:55vh;overflow:auto}
+.synera-ask-foot{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.synera-ask-foot button{min-height:40px;padding:0 18px;border-radius:9px;border:1px solid #c6d1e3;background:transparent;color:inherit;font:600 13.5px/1 inherit;font-family:inherit;cursor:pointer}
+.synera-ask-foot button.primary{background:#345e50;border-color:#345e50;color:#fff}
+.synera-ask-foot button.danger{background:#c92a2a;border-color:#c92a2a;color:#fff}
+.synera-ask-foot button:focus-visible{outline:3px solid #7fb09c;outline-offset:2px}
+.synera-ask[data-mode=dark]{background:#121a2b;color:#e7edf9;border-color:#2b3854}
+.synera-ask[data-mode=dark] .synera-ask-foot button.plain{border-color:#3a4a6d}

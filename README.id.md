@@ -1,232 +1,176 @@
 # SYNERA
 
-**Ruang kerja desktop Windows untuk tim AI dari Muse, ChatGPT, Gemini, dan Claude.** Satukan anggota dengan peran berbeda, percakapan grup, DM dengan tampilan chat asli setiap layanan, folder proyek lokal, terminal, Git, dan pemeriksaan hasil dalam satu aplikasi.
+**Satu aplikasi desktop Windows untuk tim akun AI â€” Muse, ChatGPT, Gemini, dan Claude â€” yang bekerja bersama di PC Anda sendiri.**
 
-[English](README.md) · [Unduh installer Windows](https://github.com/anggaset1705/synera/releases/latest) · [Panduan kontribusi](CONTRIBUTING.md) · [Panduan pengembangan](DEVELOPMENT.md)
+Tambahkan anggota sebanyak yang Anda mau, campuran apa pun: semua Muse, semua Gemini, semua ChatGPT, semua Claude, atau gabungan semuanya. Beri tiap anggota nama dan peran, masukkan ke grup, dan biarkan mereka bekerja paralel pada folder proyek lokal â€” tanpa server, tanpa relay, tanpa kode pairing. Pasang SYNERA, login ke akun Anda sendiri, pilih folder, dan tim mulai bekerja di PC itu.
 
-> **Status rilis 0.6.0:** kini dengan **Skill** — pasang SKILL.md nyata (folder, ZIP, cari di GitHub, atau suruh anggota mencari dan memasang; pemilik menyetujui sebelum aktif) dan skill yang cocok diambil otomatis tiap tugas. Status sebelumnya 0.5.0: source terbuka dan installer Windows tersedia, kini dengan **Design Studio** — editor desain infinite canvas tempat anggota Muse, ChatGPT, Gemini, dan Claude mendesain barengan dengan kursor masing-masing, design system bersama, dan ekspor jadi kode nyata. Pemilik telah menguji login dan balasan dari keempat layanan, percakapan grup, dan penerimaan Design Studio di PC-nya. Hapus akun terkonfirmasi pemilik membuang draf/pesan belum terkonfirmasi dan membersihkan sesi/profil lokal. Perilaku UI web, kuota, dan izin akun dapat berubah. Lihat bukti perubahan proyek sebelum menganggap sebuah tugas selesai.
+[English](README.md) Â· [Unduh installer Windows](https://github.com/anggaset1705/synera/releases/latest) Â· [Panduan kontribusi](CONTRIBUTING.md) Â· [Panduan pengembangan](DEVELOPMENT.md)
 
-## Isi halaman
-
-- [Kemampuan utama](#kemampuan-utama)
-- [Design Studio](#design-studio)
-- [Tampilan aplikasi](#tampilan-aplikasi)
-- [Memulai](#memulai)
-- [Cara kerja tim dan proyek lokal](#cara-kerja-tim-dan-proyek-lokal)
-- [Panduan tiap menu](#panduan-tiap-menu)
-- [DM tiap layanan](#dm-tiap-layanan)
-- [Terminal, Git, dan review](#terminal-git-dan-review)
-- [Pemecahan masalah](#pemecahan-masalah)
-- [Arsitektur](#arsitektur)
-- [Keamanan dan batasan](#keamanan-dan-batasan)
-- [Build, pengujian, dan kontribusi](#build-pengujian-dan-kontribusi)
-
-## Kemampuan utama
-
-| Area | Yang tersedia |
-| --- | --- |
-| Anggota AI | Tambah akun Muse, ChatGPT, Gemini, atau Claude; beri nama dan peran; profil browser terpisah; login manual. |
-| Percakapan grup | Pesan biasa diarahkan ke semua anggota grup; gunakan `@nama` untuk tugas terarah. Balasan muncul pada ruang tim. |
-| DM | Tampilkan antarmuka chat asli layanan yang dipilih, termasuk kontrol, pilihan model yang disediakan layanan, dan riwayat akunnya. |
-| Proyek lokal | Pilih folder proyek pada DM atau grup. Mesin tugas lokal SYNERA membaca dan mengubah file sesuai pekerjaan yang dijalankan. |
-| Pengawas kerja | Pembagian tugas, progres, validasi, dan review hasil tersedia di halaman Proyek. |
-| Terminal dan Git | Terminal pada folder proyek, status/perubahan Git, serta opsi otomasi branch, push, PR, dan merge sesudah review. |
-| Review visual | Preview dan screenshot untuk proyek yang mempunyai URL lokal yang dapat dibuka. |
-| Desktop | Host Tauri dengan WebView2 pada Windows; penggunaan memori bergantung pada jumlah layanan aktif. |
+> **Rilis 1.0.9:** rilis stabilitas dan keandalan di atas garis stabil pertama 1.0.0/1.0.1. Sejak 1.0.1 SYNERA mendapat perbaikan performa melawan lag, mode skill (Otomatis / Manual / Hybrid / Nonaktif) dengan skill dan peran kustom, ganti provider/akun tanpa menghapus anggota, penanganan tugas baca **dan** tulis ringkas untuk akun dengan batas pesan kecil, pemakaian ulang konteks, pemulihan giliran Design Studio dan pengikatan ke artboard yang sudah ada, perbaikan receipt gerbang Master, dan satu pekerjaan tim live terpadu yang selesai ujung-ke-ujung di PC pemilik. Ruang kerja mencakup **Ringkasan, Percakapan, Anggota, Proyek, Design Studio, Skill, Aktivitas, dan Setelan** dengan tema terang/gelap dan antarmuka Bahasa Indonesia/Inggris. Kontrol provider tetap bebas bahasa - selektor struktural lebih dulu, label multibahasa (termasuk Jerman) sebagai cadangan. Versi aplikasi sama dengan rilisnya, dan installer resmi membawa **21 skill bawaan** yang aktif sejak pertama dibuka (paket skill-nya sendiri tidak ada di repo ini). Batasan jujur ada di bawah - baca dulu sebelum memasang. Catatan lengkap: [docs/release-notes-v1.0.9.md](docs/release-notes-v1.0.9.md).
 
 SYNERA adalah proyek komunitas mandiri. Aplikasi ini **bukan produk resmi** Muse, OpenAI, Google, atau Anthropic. Gunakan akun sesuai ketentuan masing-masing layanan.
 
-## Design Studio
-
-Design Studio adalah editor desain **infinite canvas** di dalam SYNERA, seperti kanvas multi-agen di video referensi: artboard Desktop, Tablet, dan Mobile berdampingan dalam satu kanvas, bisa digeser dan di-zoom, lengkap dengan minimap, snap grid, dan panduan perataan. Kanvas kosong bila belum ada garapan; frame muncul saat anggota mulai bekerja.
-
-- Anggota Muse, ChatGPT, Gemini, dan Claude mendesain **barengan** di kanvas yang sama lewat Canvas Tool API internal SYNERA — tanpa API key tambahan dan tanpa berebut mouse Windows. Satu anggota landing page, satu dashboard desktop, satu layar mobile, satu design system dan review.
-- Tiap anggota punya kursor berwarna, nama, dan aktivitas hidupnya sendiri di kanvas, jadi terlihat siapa mengedit apa. Kunci elemen mencegah saling menimpa, artboard lain tetap jalan paralel.
-- Pemilik tetap memegang kendali: ikut mengedit, menjeda anggota, atau mengambil alih kapan pun. Status jujur — Bekerja hanya saat benar-benar bekerja, selebihnya Standby.
-- **Design system bersama**: palet warna, tipografi, spacing, radius, bayangan, dan breakpoint sebagai design token. Token berubah, semua elemen yang memakainya ikut. Komponen bisa dipakai ulang antar-artboard.
-- **Design to code**: ekspor kode nyata yang bisa dijalankan — HTML/CSS/JS, komponen React TSX, Tailwind, SVG, PNG, dan design tokens JSON — ke folder proyek `design-export/`, lalu pratinjau di localhost dan bandingkan dengan kanvas. Bukan screenshot: kode yang bisa dijalankan dan diedit.
-- Cara pakai: buka menu **Design Studio**, buat artboard atau beri instruksi di chat grup, misalnya "Tim, buat ekosistem aplikasi: Roland landing, SOUKLE dashboard, Baskara mobile, Aldo design system dan review." Desain tersimpan otomatis dan tetap ada sesudah aplikasi ditutup, dengan undo/redo dan riwayat perubahan. Panduan lengkap: [docs/design-studio.md](docs/design-studio.md).
-
-![SYNERA Design Studio](docs/screenshots/design-studio.png)
-
-## Browser anggota — live seperti Muse
-
-- Perintah seperti "buka browser dan masuk ke shellauction.net dan nanti jika perlu login kabarin saya" menampilkan **satu kartu Browser** di chat: status **Mengerjakan**, pratinjau hidup, tombol **Buka tab**. Jendela browser tidak terbuka sendiri; baru keluar kalau pemilik klik Buka tab. Kartu yang sama berubah di tempat dari menyiapkan sampai status akhir.
-- Anggota benar-benar mengendalikan browser langkah demi langkah dan terlihat di pratinjau: alamat diketik, situs dibuka, tautan diklik, kolom pencarian diklik lalu pencariannya diketik, formulir diisi, file diunggah. Mereka bekerja sampai tujuan perintah tercapai — **Selesai** hanya sesudah itu, bukan hanya karena halaman pertama terbuka.
-- Mentok login, kata sandi, kode OTP, captcha, atau persetujuan: kartu **Menunggu bantuan** dan anggota mengabari natural dengan kata-katanya sendiri sesuai halaman yang tampil. Pemilik klik Buka tab, memasukkan sendiri, lalu Kembalikan ke anggota dan mereka lanjut sampai tuntas. Berlaku untuk semua anggota, DM maupun grup `@nama`.
-
-## Skill
-
-- Pasang skill nyata ke SYNERA tiga jalur: unggah folder / `SKILL.md` / ZIP sendiri di menu **Skill**, kirim ZIP di chat dan suruh anggota memasangnya, atau suruh anggota mencari skill di GitHub — SYNERA mengunduhnya dan menunggu persetujuan pemilik sebelum aktif.
-- Skill adalah folder berisi `SKILL.md` dan file pendukungnya, tersimpan lokal di SYNERA. Skill dari anggota, ZIP, dan pencarian selalu menunggu persetujuan pemilik; tiap skill bisa dinyalakan, dimatikan, dan dihapus.
-- Pengambilannya otomatis: saat tugas berjalan, SYNERA mencocokkan tugas dengan nama, deskripsi, dan pemicu skill terpasang, lalu menyisipkan aturan skill yang cocok ke instruksi tugas anggota itu. Chat tetap bersih. Paksa satu skill dengan "pakai skill <nama>" atau `@skill:<nama>`.
-- Bukan pajangan: pasang skill, beri tugas yang cocok, hasil anggota mengikuti skill; matikan skill-nya, tugas yang sama kembali biasa. Panduan lengkap: [docs/skills.md](docs/skills.md).
-
 ## Tampilan aplikasi
 
-Gambar diambil dari aplikasi yang diuji pemilik. Contoh akun, percakapan, dan jalur folder pada gambar adalah keadaan saat pengambilan, bukan data demo bawaan installer.
+Screenshot di bawah adalah ruang kerja asli dari set rilis publik sebelumnya; itu menunjukkan susunannya, bukan setiap detail 1.0.9.
 
-### Menu utama
+Ringkasan â€” status ruang kerja dan aktivitas terbaru:
 
-| Menu | Screenshot | Kegunaan |
-| --- | --- | --- |
-| Ringkasan | ![Ringkasan SYNERA](docs/screenshots/ringkasan.png) | Aktivitas dan status ruang kerja. |
-| Percakapan grup | ![Percakapan grup SYNERA](docs/screenshots/percakapan.png) | Koordinasi anggota dalam satu ruang. |
-| Anggota | ![Anggota AI SYNERA](docs/screenshots/anggota.png) | Akun, peran, koneksi, dan kuota yang tersedia. |
-| Proyek | ![Proyek lokal SYNERA](docs/screenshots/proyek.png) | Papan kerja, instruksi, progres, dan review. |
-| Terminal | ![Terminal SYNERA](docs/screenshots/terminal.png) | Perintah pada proyek lokal. |
-| Git | ![Git SYNERA](docs/screenshots/git.png) | Perubahan dan alur repo. |
-| Setelan | ![Setelan SYNERA](docs/screenshots/setelan.png) | Preferensi aplikasi dan otomasi. |
-| Installer | ![Installer Windows SYNERA](docs/screenshots/installer-preview.png) | Instalasi dengan identitas SYNERA. |
+![Ringkasan SYNERA](docs/screenshots/overview.png)
 
-### DM dengan tampilan asli layanan
+Percakapan grup dengan seluruh tim:
 
-| Layanan | Screenshot | Catatan |
-| --- | --- | --- |
-| Muse (SOUKLE) | ![DM Muse di SYNERA](docs/screenshots/dm-muse.png) | Chat Muse berada di panel SYNERA; kartu proyek menunjukkan folder yang dipilih. |
-| Gemini (Roland) | ![DM Gemini di SYNERA](docs/screenshots/dm-gemini.png) | Tampilan dan kontrol Gemini tetap berasal dari layanannya. |
-| ChatGPT (Aldo) | ![DM ChatGPT di SYNERA](docs/screenshots/dm-chatgpt.png) | Riwayat lama tetap ada; kartu proyek Data di kanan adalah folder yang dipilih saat gambar diambil, sedangkan percakapan terbuka membahas proyek lain. |
-| Claude (Baskara) | ![DM Claude di SYNERA](docs/screenshots/dm-claude.png) | Tampilan Claude tampil bersama konteks dan status proyek SYNERA. |
+![Percakapan grup SYNERA](docs/screenshots/group-chat.png)
 
+DM dengan anggota, dengan tombol **Buka chat asli** di samping **Kerjakan proyek**:
+
+![DM SYNERA](docs/screenshots/direct-message.png)
+
+Anggota, masing-masing dengan layanan, peran, dan status koneksi:
+
+![Anggota SYNERA](docs/screenshots/members.png)
+
+Proyek â€” folder lokal, papan kerja, dan progres terverifikasi:
+
+![Proyek SYNERA](docs/screenshots/project.png)
+
+Design Studio â€” anggota mendesain barengan di satu kanvas tak berujung, tiap anggota dengan kursor dan artboard sendiri:
+
+![Design Studio SYNERA](docs/screenshots/design-studio.png)
+
+Skill â€” skill bawaan dan skill `SKILL.md` terpasang, masing-masing bisa dinyalakan/dimatikan:
+
+![Skill SYNERA](docs/screenshots/skills.png)
+
+Aktivitas â€” log bukti di balik setiap baris status:
+
+![Aktivitas SYNERA](docs/screenshots/activity.png)
+
+Setelan â€” tema, bahasa, otomasi, dan update:
+
+![Setelan SYNERA](docs/screenshots/settings.png)
+
+Tema gelap, antarmuka Inggris:
+
+![Tema gelap SYNERA](docs/screenshots/dark-theme.png)
+
+## Kemampuan utama
+
+### Campuran akun AI apa pun
+
+- Tambah anggota dari **Muse, ChatGPT, Gemini, dan Claude** dalam satu aplikasi.
+- Campur bebas: empat akun Muse, empat Gemini, empat ChatGPT, empat Claude â€” atau satu dari tiap layanan. Tiap anggota punya profil browser sendiri dan login manual, jadi SYNERA tidak pernah memegang password Anda.
+- Tiap anggota diberi nama dan peran (frontend, backend, DevOps, SEO, UI/UX, QA, mobile, dan sebagainya). Anda yang menentukan siapa bergabung dan mengerjakan apa.
+- Instalasi baru mulai tanpa grup sama sekali â€” Anda membuat grup sendiri dan memilih anggotanya.
+
+### Percakapan grup dan DM di dalam SYNERA
+
+- Grup dan DM memakai chat SYNERA sendiri yang bersih. Pesan Anda terkirim persis seperti diketik â€” tidak ada konteks tersembunyi yang ditempelkan.
+- Mention adalah routing: `` `@nama` `` mengirim pesan hanya ke anggota itu. Yang lain tetap standby, jadi balasan tidak berantai jadi banjir.
+- Di DM, sesudah anggota login dan terhubung, tombol **Buka chat asli** muncul di samping **Kerjakan proyek** supaya Anda bisa melihat atau memakai chat asli layanan kapan pun. Grup tetap di chat SYNERA.
+- Kebisingan proses tidak memenuhi chat. Tiap anggota yang bekerja menampilkan satu baris status hidup â€” "Aldo sedang mengetikâ€¦", "Roland sedang bekerjaâ€¦" â€” dalam bahasa antarmuka pilihan Anda, dan hilang begitu mereka selesai, terhalang, atau kehabisan kuota. Hanya pesan Anda dan hasil akhir yang jadi gelembung chat; detail lengkapnya ada di Aktivitas.
+
+### Kerja paralel yang selesai tanpa dijaga terus
+
+- Tugas grup dibagi per peran dan anggota bekerja **bersamaan**, bukan bergantian: SEO mengerjakan SEO, frontend frontend, UI/UX desain, backend backend.
+- Serah terima terarah: anggota yang selesai menyebut berikutnya (`` `@Aldo` backend selesai ``), integrator menggabungkan bagian-bagiannya, menjalankan tes lokal, dan QA mengembalikan yang salah ke pemiliknya.
+- Pengawas SYNERA memegang seluruh pekerjaan: pesan yang gagal mendarat dikirim ulang, anggota yang macet diingatkan, dan kegagalan dilaporkan dengan titik putus yang persis, bukan diam menggantung. Anda tidak perlu bertanya "sudah selesai belum?" agar tim tetap bergerak.
+- Hasil diverifikasi sebelum disebut selesai â€” file dibaca kembali dan diperiksa, dan ringkasan terverifikasi itulah yang dihitung, bukan klaim anggota.
+
+### Design Studio â€” desain paralel di kanvas tak berujung, kini bisa melihat dan sinkron kode
+
+- Editor desain penuh di dalam SYNERA: kanvas tak berujung dengan geser, zoom, pas-layar, minimap, snap grid dan panduan perataan, serta artboard Desktop / Tablet / Mobile berdampingan. Kanvas kosong bila belum ada garapan; frame muncul saat anggota mulai bekerja.
+- Anggota Muse, ChatGPT, Gemini, dan Claude Anda mendesain **bersamaan** di kanvas yang sama lewat Canvas Tool API internal SYNERA â€” tanpa API key tambahan dan tanpa berebut mouse Windows. Satu anggota landing page, satu dashboard desktop, satu layar mobile, satu design system dan review.
+- Tiap anggota punya kursor berwarna, nama, dan aktivitas hidupnya sendiri di kanvas ("Membuat frame", "Menambah teks", "Meninjau desain"), jadi terlihat siapa mengedit apa. Kunci elemen mencegah saling menimpa, artboard lain tetap jalan paralel.
+- **Anggota melihat hasil desainnya sendiri.** Sesudah menggambar, anggota menerima render asli artboard lalu memperbaiki yang terlihat salah; master menilai gambar yang sama sebelum menyetujui (paling banyak dua putaran perbaikan). Setiap render punya kode acak di pita atas yang hanya ada di gambar, jadi anggota yang tidak membuka gambarnya ketahuan dan penilaiannya dibuang. Temuan tampil di **Periksa > Penilaian gambar** sebagai butir yang bisa diklik untuk menandai areanya di kanvas. Bisa dimatikan di **Setelan > Otomatisasi**.
+- **Desain dan kode tetap sama.** Tab Kode menghubungkan satu artboard dengan satu halaman HTML/CSS di folder proyek â€” dibuat dari desain, dihubungkan ke halaman yang sudah ada, atau sebaliknya. Elemen dan tag dicocokkan lewat `data-synera-id`, perubahan diteruskan dua arah, yang bentrok menunggu pilihan Anda, dan lima sinkron terakhir bisa dibatalkan. **Bandingkan gambarnya** memotret desain dan halaman jadinya lalu melaporkan berapa persen bedanya.
+- Anda tetap memegang kendali: ikut mengedit selagi anggota bekerja, menjeda anggota, atau mengambil alih bagiannya kapan pun. Status jujur â€” Bekerja hanya saat benar-benar bekerja, selebihnya Standby.
+- **Design system bersama**: palet warna, tipografi, spacing, radius, bayangan, dan breakpoint sebagai design token. Token berubah, semua elemen yang memakainya ikut. Komponen bisa dipakai ulang antar-artboard.
+- **Design to code**: ekspor kode nyata yang bisa dijalankan â€” HTML/CSS/JS, komponen React TSX, Tailwind, SVG, PNG, dan design tokens JSON â€” ke folder proyek `design-export/`, lalu pratinjau di localhost dan bandingkan dengan kanvas. Bukan screenshot: kode yang bisa dijalankan dan diedit.
+- Cara pakai: buka **Design Studio**, buat artboard atau beri instruksi di chat grup, misalnya "Tim, buat ekosistem aplikasi: Roland landing, SOUKLE dashboard, Baskara mobile, Aldo design system dan review." Desain tersimpan otomatis dan tetap ada sesudah aplikasi ditutup, dengan undo/redo dan riwayat perubahan. Panduan lengkap: [docs/design-studio.md](docs/design-studio.md).
+
+### Skill â€” 21 bawaan, ditambah milik Anda sendiri
+
+- Installer resmi membawa **21 skill bawaan** (master orchestrator, project manager, system architect, frontend, backend, mobile, desktop, database, UI/UX, AI automation, API integration, SEO, ASO/marketing, DevOps, cybersecurity, QA, performance, code review, documentation, dan lainnya). Skill itu di-seed sekali saat pertama dibuka dan langsung aktif. Paket skill adalah bagian installer saja â€” **tidak ada di repo ini**, jadi build dari source publik mulai tanpa skill bawaan.
+- Seeding menghormati Anda sesudahnya: skill bawaan yang Anda hapus tetap hilang, yang Anda matikan tetap mati, dan editan Anda tidak pernah ditimpa update atau restart.
+- Pasang skill lain tiga jalur: unggah folder / `SKILL.md` / ZIP sendiri di menu **Skill**, kirim ZIP di chat dan suruh anggota memasangnya, atau suruh anggota mencari skill di GitHub â€” SYNERA mengunduhnya dan menunggu persetujuan Anda sebelum aktif.
+- Skill adalah folder berisi `SKILL.md` dan file pendukungnya, tersimpan lokal di SYNERA. Skill dari anggota, ZIP, dan pencarian selalu menunggu persetujuan pemilik; tiap skill bisa dinyalakan, dimatikan, dan dihapus. File sensitif (`.env`, kunci, kredensial) tidak pernah ikut tersalin, dan SYNERA tidak menjalankan skrip skill sendiri.
+- Pengambilannya otomatis: saat tugas berjalan, SYNERA mencocokkan tugas dengan nama, deskripsi, dan pemicu skill terpasang, lalu menyisipkan aturan skill yang cocok ke instruksi tugas anggota itu. Chat tetap bersih. Paksa satu skill dengan "pakai skill <nama>" atau `` `@skill:<nama>` ``. Panduan lengkap: [docs/skills.md](docs/skills.md).
+
+### Kontrol provider yang tidak bergantung bahasa UI
+
+- Anggota mengendalikan chat web layanan, dan chat itu bisa berbahasa apa pun. SYNERA menemukan tombol kirim, tombol berhenti, kontrol unggah, dan kolom pesan **secara struktural lebih dulu** (test id stabil dan kontrol dalam lingkupnya), dengan label multibahasa sebagai cadangan â€” Inggris, Indonesia, Jerman, Prancis, Spanyol, Portugis, Jepang, Korea, Tionghoa, Arab â€” hanya bila struktur tidak cukup.
+- Ini berawal dari laporan nyata: di v0.14.4 pengguna dengan antarmuka Gemini berbahasa Jerman tidak bisa mengirim sama sekali. Kirim normal di UI Jerman dikonfirmasi berfungsi oleh pelapor itu. Di 1.0.1 tugas baca file mereka jalan, tetapi tugas tulis kecil masih terhalang sebelum Send. Sejak itu jalur ringkas mencakup tugas baca **dan** tulis, composer diisi bertahap dan diverifikasi sebelum kirim, dan konteks dipakai ulang alih-alih dikirim ulang penuh. Pekerjaan itu ada di 1.0.9 dan teruji lokal, termasuk tugas tulis Gemini dengan readback isi persis - tetapi **belum** diklaim beres untuk pelapor sampai mereka tes ulang rilis ini. Lihat Batasan jujur.
+
+### Auto reasoning hemat kuota
+
+- Untuk layanan yang punya pemilih model/reasoning (ChatGPT, Gemini, Claude), SYNERA membaca opsi yang benar-benar tampil di chat web akun itu â€” bukan daftar model yang dikunci di kode â€” lalu memilih yang cukup untuk tugasnya: tugas ringan opsi tercepat, sedang menengah, berat terkuat. Kuota menipis, tingkatnya turun.
+- Anda bisa mengunci batas tertinggi tiap anggota (Rendah / Sedang / Tinggi); auto reasoning tidak pernah melewatinya. Anggota Muse tidak disentuh â€” tidak ada pemilih untuk dikendalikan.
+
+### Kendali PC lokal, per anggota, tanpa relay
+
+- Anggota bisa bekerja langsung di PC Anda: PowerShell, membaca dan menulis file, screenshot, membuka aplikasi, klik, ketik, dialog file, Docker, dan tes localhost.
+- Izin per anggota: **satu folder proyek**, **penuh**, atau **chat saja**. Default aman adalah satu folder dengan file sensitif (`.env`, kunci SSH, kredensial) terblokir. Anggota yang mencoba menulis di luar folder izin ditolak dan dicatat.
+- Semuanya berjalan lokal. Tidak ada server relay dan tidak ada kode pairing: pasang SYNERA di sebuah PC dan tim bekerja di PC itu.
+- SYNERA mengenali folder proyek yang Anda pilih untuk tiap DM atau grup dan menjawab pertanyaan folder sendiri dengan jujur, bukan membiarkan anggota menebak dari ingatan lama.
+
+### Browser yang terlihat dan bisa dikendalikan anggota
+
+- SYNERA menyediakan browser sendiri yang dikendalikan anggota secara live. Perintah seperti "buka browser, masuk ke situs ini, dan kabari kalau perlu login" menampilkan **satu kartu Browser** di chat â€” status **Mengerjakan**, pratinjau hidup, **Buka tab** â€” dan jendelanya tetap tersembunyi sampai Anda klik Buka tab. Kartu yang sama berubah di tempat dari menyiapkan sampai status akhir.
+- Anggota benar-benar mengendalikannya langkah demi langkah, terlihat di pratinjau: alamat diketik, situs dibuka, tautan diklik, kolom pencarian diklik lalu pencariannya diketik, formulir diisi, file diunggah. Mereka bekerja sampai tujuan perintah tercapai â€” **Selesai** hanya sesudah itu, bukan hanya karena halaman pertama terbuka.
+- Mentok login, kata sandi, kode OTP, captcha, atau persetujuan yang hanya Anda bisa beri, kartu menampilkan **Menunggu bantuan** dan anggota mengabari natural dengan kata-katanya sendiri sesuai halaman yang tampil. Anda klik Buka tab dan memasukkan sendiri â€” anggota tidak pernah memegang password atau kode Anda â€” lalu kembalikan ke anggota dan mereka lanjut sampai tuntas.
+- **Ambil alih** kapan pun dengan **Buka tab**: anggota berhenti mengendalikan dan kartu menampilkan "Diambil alih pemilik". Tekan **Kembalikan ke anggota** dan mereka lanjut dari posisi halaman terakhir.
+
+### Project intelligence dan quality gates (opsional)
+
+- Untuk checkout Git bersih yang terpasang, SYNERA bisa membagikan dokumen proyek ter-commit Anda (README, roadmap, blueprint, arsitektur, kebijakan kualitas) ke tim dengan izin eksplisit, membekukannya selama pekerjaan berjalan, dan bekerja di file paralel terisolasi dengan peninjau terpisah. Lihat [docs/PROJECT-INTELLIGENCE.md](docs/PROJECT-INTELLIGENCE.md).
+- Kebijakan `synera-quality.json` ter-commit bisa mewajibkan assertions, tes Node pemilik, build Node terdeklarasi, pemeriksaan pratinjau Chromium statis ukuran mobile dan desktop, serta pemindaian rahasia â€” semuanya diperiksa pada revisi terintegrasi yang persis sebelum branch review lokal diterbitkan untuk persetujuan Anda. Tanpa push, merge, atau deploy otomatis. Lihat [docs/QUALITY-GATES-V2.md](docs/QUALITY-GATES-V2.md).
+- Alur produksi opsional menjalankan tes/build pemilik di image Docker lokal yang dipin (tanpa jaringan, non-root, read-only) dengan pemeriksaan interaksi web deklaratif dan lima atestasi review pemilik sebelum publikasi lokal, dengan rollback eksplisit. Lihat [docs/PRODUCTION-WORKFLOW.md](docs/PRODUCTION-WORKFLOW.md). Gate ini adalah bukti, bukan sertifikasi menyeluruh â€” dokumennya menyebut batasannya terus terang.
+
+### Kenyamanan dan update
+
+- **Tema gelap dan terang**, serta antarmuka **Bahasa Indonesia / Inggris** â€” menu, panel, notifikasi, dan baris status hidup mengikuti pilihan Anda. Balasan anggota mengikuti bahasa yang Anda tulis.
+- Ringkasan, Percakapan, Anggota, Proyek, Design Studio, Skill, Aktivitas, dan Setelan dalam satu jendela. Mesinnya bekerja di belakang layar dan Aktivitas menyimpan buktinya.
+- **Update dalam aplikasi:** lencana pada lonceng menunjukkan versi baru tersedia; update terpasang diam-diam, aplikasi mulai ulang, dan data Anda tetap utuh. Versi yang tampil di aplikasi selalu sama dengan rilis asalnya.
+
+## Yang berubah sejak 1.0.1 (v1.0.2-v1.0.9)
+
+- **Performa:** perbaikan melawan lag / "Not Responding" selama pekerjaan tim panjang, dengan kesehatan antrean dan engine tetap terlihat di Aktivitas.
+- **Skill dan peran:** mode skill Otomatis / Manual / Hybrid (default) / Nonaktif, skill kustom, dan peran kustom; pencocokan dicatat sehingga tugas menunjukkan aturan skill mana yang dipakai.
+- **Ganti provider:** ganti provider atau akun anggota tanpa menghapus anggota, nama, peran, dan tempatnya di tim tetap.
+- **Tugas file ringkas:** bila akun provider hanya menerima pesan pendek, tugas baca dan tulis jatuh ke prompt ringkas; teks tugas penuh diverifikasi di composer sebelum Send ditekan, dan draf terpotong tidak pernah dikirim.
+- **Pemakaian ulang konteks:** konteks proyek yang berulang dipakai ulang alih-alih dikirim ulang penuh tiap giliran.
+- **Pemulihan Design Studio:** giliran desain yang terputus bisa pulih, dan pekerjaan lanjutan terikat ke artboard yang sudah ada alih-alih membuat duplikat.
+- **Gerbang Master:** penanganan receipt persetujuan orkestrator diperbaiki sehingga keputusan gerbang yang selesai tercatat dan dijalankan.
+- **Pekerjaan live terpadu:** satu pekerjaan tim penuh dijalankan live sampai selesai di PC pemilik dengan build produksi 1.0.9.
 ## Memulai
 
-### 1. Persyaratan
+1. Unduh `SYNERA_1.0.9_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest) lalu pasang. Windows mungkin memberi peringatan karena installer belum ditandatangani; cocokkan unduhan dengan aset rilis resmi. SHA-256 installer resmi: `550c19a27e408912f778951550e38be599cdca0b69d673dc292d3c48a588d5ff` (30.530.009 byte).
+2. Buka SYNERA dan tambahkan anggota pertama: pilih layanan (Muse, ChatGPT, Gemini, atau Claude), beri nama dan peran, lalu login manual di jendela yang terbuka.
+3. Tambahkan anggota lain campuran apa pun, lalu buat grup Anda sendiri dan pilih isinya.
+4. Pilih folder proyek untuk grup atau DM, atur izin PC tiap anggota (mulai dari satu folder), dan beri tim tugas â€” atau sekadar ngobrol.
 
-- Windows 10/11 x64.
-- Microsoft Edge WebView2 Runtime.
-- Koneksi internet dan akun pada layanan AI yang ingin digunakan.
-- Folder lokal yang memang ingin Anda izinkan untuk tugas proyek.
-- Git dan autentikasi remote bila akan memakai alur Git jarak jauh.
+## Cara kerja tugas tim
 
-### 2. Instalasi
+1. Anda menjelaskan pekerjaan di grup, menyebut anggota atau peran.
+2. Anggota memulai bagiannya masing-masing secara paralel, di area sendiri-sendiri agar file tidak bentrok. Bagian yang benar-benar bergantung hasil anggota lain menunggu; sisanya terus bergerak.
+3. Bagian selesai diserahterimakan dengan mention (`` `@nama` ``). Integrator menggabungkan, mengetes di localhost, dan QA memeriksa hasilnya; yang salah kembali ke pemiliknya.
+4. SYNERA memverifikasi bukti, pengawas mengulang yang macet, dan laporan akhir terverifikasi mendarat di chat sesudah semuanya lulus.
 
-1. Unduh `SYNERA_0.6.0_x64-setup.exe` dari [Releases](https://github.com/anggaset1705/synera/releases/latest).
-2. Jalankan installer. Nama aplikasi, pintasan, dan jendela rilis adalah **SYNERA**.
-3. Buka menu **Anggota**, tambahkan layanan, lalu login sendiri pada tiap akun. Password dan profil akun tidak disertakan dalam source.
-4. Buka **Percakapan** untuk DM atau grup. Untuk tugas PC, pilih folder melalui **Kerjakan proyek** atau **Proyek tim**.
+## Batasan jujur
 
-Installer Windows menggunakan wizard NSIS dengan logo dan gambar SYNERA, dalam bahasa Indonesia. Build rilis tidak menampilkan jendela CMD untuk host maupun proses Node yang dibundel. Binary saat ini belum memiliki tanda tangan kode Windows; SmartScreen dapat memberi peringatan.
+- **Windows saja** untuk saat ini (Tauri + WebView2). Belum ada installer macOS atau Linux.
+- **Installer belum ditandatangani kode.** SmartScreen Windows mungkin memberi peringatan; verifikasi unduhan terhadap aset rilis resmi dan digest SHA-256-nya.
+- **Anggota ChatGPT dan Claude belum terbukti live oleh pemilik**, yang sehari-hari menjalankan akun Muse dan Gemini. Adapter-nya ada dan tercakup tes otomatis, tetapi anggap perilaku ChatGPT/Claude belum sekuat buktinya dan laporkan yang Anda lihat.
+- Dari issue #1: kirim normal di **antarmuka Gemini berbahasa Jerman** dikonfirmasi berfungsi oleh pelapor, dan di 1.0.1 membaca file lokal jalan sementara tugas tulis kecil masih terhalang sebelum Send. 1.0.9 membawa jalur baca/tulis ringkas, pengisian composer bertahap dengan verifikasi, dan pemakaian ulang konteks, teruji lokal - sampai pelapor tes ulang rilis ini di VM Windows UI Jerman mereka, issue #1 **tidak** diklaim beres.
+- Uji soak 24 jam build produksi 1.0.9 dimulai 2027-01-01 16:57 WIB dan masih berjalan saat rilis ini disiapkan; selesai paling cepat 2027-01-02 16:57 WIB. Hasilnya akan dilaporkan jujur bila ada yang gagal.
+- Anda login ke tiap layanan sendiri. SYNERA tidak membobol login, kuota, atau batas layanan â€” akun kehabisan kuota dilaporkan apa adanya dan baris status anggota itu hilang, bukan menggantung.
+- Anggota mengendalikan chat web layanan, jadi perubahan antarmuka layanan bisa mematahkan alur sampai SYNERA diperbarui.
+- Kendali PC itu kuat. Pertahankan izin satu folder kecuali Anda percaya anggota dengan lebih dari itu, dan tinjau Aktivitas untuk melihat yang dikerjakan.
+- 21 skill bawaan hanya ada di installer resmi dan tidak ada di repo ini; build dari source publik mulai tanpa skill bawaan (Anda bisa memasang sendiri).
 
-### 3. Contoh penggunaan
+## Build dan kontribusi
 
-- **Tanya satu anggota:** buka DM anggota, pilih folder proyek bila diperlukan, lalu kirim pertanyaan di chat aslinya.
-- **Koordinasi semua anggota:** pilih grup, hubungkan folder lewat **Proyek tim**, lalu tulis pesan biasa. Grup mengarahkan pesan ke semua anggota.
-- **Tugas terarah:** tulis `@Roland periksa bagian backend` atau sebut anggota sesuai kebutuhan.
-- **Pekerjaan file:** beri instruksi yang jelas, lalu lihat progres dan file berubah pada **Proyek**. Periksa hasil validasi sebelum menerima klaim selesai.
+Lihat [DEVELOPMENT.md](DEVELOPMENT.md) untuk membangun dari source dan [CONTRIBUTING.md](CONTRIBUTING.md) untuk berkontribusi. SYNERA berlisensi MIT; lihat [LICENSE](LICENSE).
 
-## Cara kerja tim dan proyek lokal
-
-### Anggota, ruang, dan routing
-
-Setiap anggota memakai profil layanan sendiri. DM memakai tampilan chat asli layanan itu; grup memakai ruang percakapan SYNERA untuk mengumpulkan balasan anggota. Pesan grup biasa ditujukan ke semua anggota. Mention dapat mengarahkan pesan kepada anggota tertentu.
-
-Folder proyek untuk sebuah DM dapat berbeda dari folder proyek tim. Pilih folder pada ruang yang tepat. Nama dan jalur folder yang ditampilkan adalah konteks dari SYNERA, bukan bukti bahwa layanan web memperoleh akses langsung ke disk Windows.
-
-### Eksekusi file di PC
-
-Mesin lokal menerima tugas pada folder yang dipilih, menjadwalkan pekerja, dan menjalankan operasi file/alat yang diizinkan oleh alur tugas. Pengawas mencatat progres, validasi, dan hasil review. Jawaban AI dalam DM saja tidak membuktikan adanya file yang dibuat atau diubah; lihat halaman **Proyek**, file di disk, dan diff Git.
-
-Pada tugas baca saja, jangan berharap file berubah. Pada tugas pengembangan, tentukan hasil yang diinginkan dan kriteria pemeriksaan. Jika pekerja terhalang login, kuota, UI layanan, izin, atau validasi, status dapat tetap perlu tindakan meskipun chat memberi jawaban.
-
-### Riwayat dan sesi
-
-DM asli menampilkan riwayat yang tersimpan pada akun layanan. Profil browser disimpan secara lokal per akun pengguna Windows. Login dapat memerlukan pengulangan jika sesi layanan kedaluwarsa. Proyek dan percakapan grup SYNERA memakai data aplikasi lokal; source publik tidak memuat profil, cookie, token, atau chat pemilik.
-
-## Panduan tiap menu
-
-### Ringkasan
-
-Ringkasan membantu melihat keadaan aplikasi dan aktivitas terbaru sebelum mulai bekerja. Status terhubung berarti profil layanan tersedia, bukan jaminan bahwa kuota cukup atau suatu pekerjaan lokal telah lulus validasi.
-
-### Percakapan
-
-Panel kiri berisi grup dan DM. Pilih grup untuk diskusi tim atau anggota untuk membuka chat asli layanannya. Header ruang menunjukkan anggota atau nama grup, peran, serta proyek yang terpilih. Panel kanan menampilkan anggota dan kartu proyek ruang. Folder yang dipilih pada satu DM tidak otomatis mengganti folder grup atau DM lain.
-
-Untuk sebuah tugas tim: buka grup, pilih **Proyek tim**, tetapkan folder lokal, lalu kirim instruksi. Pesan biasa menjangkau semua anggota grup. Gunakan mention bila hanya satu anggota yang diperlukan. Balasan setiap anggota muncul dengan identitasnya; bila ada peringatan antrean, draf, atau halaman percakapan berubah, periksa status anggota dan ulangi setelah penyebabnya selesai.
-
-Untuk sebuah tugas DM: buka anggota, pilih **Kerjakan proyek** bila ingin bekerja pada folder tertentu, lalu gunakan kolom pesan asli layanan. Konteks folder dapat diberikan kepada chat, sedangkan pekerjaan file yang nyata harus ditangani mesin lokal dan dibuktikan di proyek. Memilih folder saja tidak membuat tugas baru atau mengubah file.
-
-### Anggota
-
-Tambahkan layanan dan nama anggota, lalu login secara manual. Kartu anggota menampilkan peran, status akun, dan kuota bila adapter dapat membacanya. Kuota yang belum tersedia tidak boleh ditafsirkan sebagai sisa 100%. Gunakan pengaturan anggota untuk mengubah identitas atau peran; menghapus akun dapat memengaruhi profil lokal anggota tersebut.
-
-### Proyek
-
-Halaman ini menampilkan folder aktif, papan antrean/dikerjakan/selesai, instruksi, progres terverifikasi, review visual, dan log pengawas. Pilih jenis tugas sesuai hasil yang dibutuhkan. Progres 100% pada kartu dan balasan chat harus tetap dicocokkan dengan file, validasi, serta status review. Tugas yang memerlukan screenshot perlu aplikasi preview atau URL yang berjalan.
-
-### Terminal
-
-Terminal adalah alat untuk proyek lokal, termasuk pemeriksaan struktur folder, build, dan tes. Jalankan perintah hanya pada proyek yang Anda pilih. Perintah dapat mempunyai efek di disk; baca output dan pastikan direktori kerja sebelum operasi yang mengubah file.
-
-### Git
-
-Tab Git membantu membaca status, diff, branch, dan remote. Alur otomatis bergantung pada repo Git, autentikasi remote, izin push, aturan branch, dan hasil review. Repo tanpa remote tidak dapat membuat PR. Merge dapat ditolak oleh aturan perlindungan branch meskipun review lokal lulus.
-
-### Setelan
-
-Setelan mengatur perilaku aplikasi dan opsi kerja. Sesuaikan otomasi dengan proyek yang memang boleh diubah. Akses terminal bebas dan push/merge otomatis memberi kemampuan luas pada pekerjaan lokal, jadi tinjau hasilnya pada repo yang penting.
-
-## DM tiap layanan
-
-- **Muse:** tampilan chat dan media mengikuti Muse. Tugas folder Windows dieksekusi melalui mesin lokal SYNERA, bukan VM web Muse.
-- **ChatGPT:** tampilan akun ChatGPT asli ada di DM; pilihan model dan riwayat bergantung pada akun. Pesan web tidak otomatis menjadi operasi file PC tanpa alur tugas SYNERA.
-- **Gemini:** tampilan dan model tersedia sesuai akun serta UI Gemini. Perubahan UI penyedia bisa memengaruhi adapter.
-- **Claude:** tampilan Claude asli ada di DM. Jalur proyek yang disebut dalam chat adalah informasi dari SYNERA; verifikasi file tetap melalui mesin lokal. Login pihak ketiga dan kuota dapat bergantung pada pembatasan penyedia.
-
-Label nama seperti SOUKLE, Aldo, Roland, dan Baskara adalah contoh anggota pemilik, bukan akun bawaan bagi instalasi baru.
-
-## Terminal, Git, dan review
-
-Terminal menjalankan perintah dalam konteks folder proyek yang dipilih. Gunakan tab **Git** untuk meninjau perubahan, branch, dan remote. Opsi otomasi Git dapat membuat commit, push branch, PR, dan merge sesudah review lulus jika remote dan autentikasi telah dikonfigurasi. Untuk repo penting, tinjau diff, hasil tes, serta aturan perlindungan branch.
-
-Review visual memerlukan URL aplikasi yang berjalan atau langkah preview yang disiapkan proyek. Screenshot tidak dapat dihasilkan untuk folder kosong tanpa aplikasi atau URL. Status validasi harus dibaca sesuai jenis tugas.
-
-## Pemecahan masalah
-
-| Gejala | Pemeriksaan awal |
-| --- | --- |
-| Anggota tidak membalas | Periksa login, kuota, koneksi, draf yang masih ada, dan apakah halaman chat berubah. Muat ulang ruang setelah masalah akun selesai. |
-| Chat tahu nama proyek, tetapi tidak melihat file | Nama folder adalah konteks. Periksa status mesin proyek, file nyata, dan hasil validasi; chat web tidak membuka disk PC sendiri. |
-| Tugas masih “Perlu tindakan” | Buka log pengawas dan alasan pekerja terhalang. Validasi atau screenshot mungkin belum tersedia untuk jenis proyek itu. |
-| Kuota tidak muncul | Adapter mungkin belum dapat membaca kuota pada akun atau UI layanan tersebut. Lihat kuota langsung pada layanan bila diperlukan. |
-| Login melalui Google gagal di jendela tersemat | Coba metode login lain yang disediakan layanan atau buka alur akun sesuai pembatasan penyedia. Jangan menyalin cookie ke repo. |
-| PR atau merge otomatis tidak terjadi | Periksa remote, autentikasi Git, izin repo, status review, dan perlindungan branch. |
-| Preview kosong | Jalankan proyek lebih dahulu, isi URL preview yang benar, dan pastikan localhost dapat dibuka. |
-| Windows memberi peringatan saat instalasi | Binary 0.6.0 belum ditandatangani sertifikat penerbit. Cocokkan unduhan dengan aset Release resmi dan digest SHA-256 yang ditampilkan GitHub. |
-
-## Arsitektur
-
-| Bagian | Lokasi source | Tanggung jawab |
-| --- | --- | --- |
-| Renderer | `renderer/` | UI desktop, ruang, anggota, proyek, terminal, dan Git. |
-| Host | `src-tauri/src/` | Jendela Tauri, WebView2, IPC, profil akun, dan integrasi Windows. |
-| Gateway | `src-tauri/runtime/main.js`, `src-tauri/runtime/gateway/` | Routing pesan, adapter layanan, media, antrean, dan pengawas. |
-| Mesin proyek | `src-tauri/muse-agent-engine/` | Eksekusi tugas Rust melalui jalur stdio privat dengan batasan pekerjaan. |
-| Build | `scripts/build-windows.ps1`, `.github/workflows/` | Build engine, bundle runtime, installer Windows, dan rilis tag. |
-
-Mesin proyek memakai komponen `muse-agent` dan `muse-store` yang diadaptasi dari [Muse CLI](https://github.com/anggaset1705/muse-cli) di bawah MIT; lihat pemberitahuan lisensinya di source. Komponen tersebut tidak menjalankan server HTTP atau profil akun kedua. Adapter layanan web lain berada di gateway SYNERA.
-
-## Keamanan dan batasan
-
-- Pilih hanya folder yang ingin Anda berikan kepada mesin proyek. Perintah terminal dan otomasi Git dapat mengubah file atau remote.
-- Login akun dilakukan manual. Jangan unggah cookie, token, password, profil WebView2, AppData, atau log yang memuat rahasia.
-- UI penyedia AI dapat berubah tanpa pemberitahuan. Chat, kuota, model, login, dan media bergantung pada layanan serta paket akun.
-- Tampilan chat asli layanan tidak dengan sendirinya memiliki akses ke file PC. Perubahan file harus dibuktikan oleh mesin lokal, validasi, dan diff.
-- Konsumsi RAM/CPU bergantung pada jumlah tab WebView2 dan pekerjaan aktif. Tauri mengurangi overhead host dibanding Electron, tetapi layanan web tetap memakai memori.
-- Rilis 0.6.0 adalah tahap awal. Pengujian pemilik tidak menjamin setiap kombinasi akun, proyek, dan remote Git akan berhasil.
-
-### Hal yang belum dijanjikan oleh rilis ini
-
-Tidak ada installer macOS/Linux, server kolaborasi bersama yang menyinkronkan akun antar-PC, maupun jaminan bahwa semua fitur layanan web akan terus bekerja setelah penyedia mengubah UI. Ketersediaan kuota per akun dan login pihak ketiga dapat berbeda. Isu baru dan perbaikan diprioritaskan melalui GitHub Issues.
-
-## Build, pengujian, dan kontribusi
-
-Untuk membangun dari source, siapkan Rust stable, Visual Studio C++ Build Tools, WebView2 Runtime, Node.js x64, dan npm pada Windows. Jalankan `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1` dari root repo. Binary Node dan mesin proyek dibuat atau disediakan saat build; keduanya tidak di-commit. Lihat [DEVELOPMENT.md](DEVELOPMENT.md) untuk perintah serta struktur lengkap.
-
-Tes Node gateway dan Cargo tersedia di source. CI GitHub membangun installer pada branch `main` dan menerbitkan aset `.exe` untuk tag `v*`. Akun layanan sungguhan diperlukan untuk pengujian integrasi; jalankan dengan akun Anda sendiri.
-
-Kontribusi diterima melalui issue dan pull request. Lihat [CONTRIBUTING.md](CONTRIBUTING.md) atau [English contribution guide](CONTRIBUTING.en.md). Perubahan adapter, keamanan akses proyek, validasi, dan dokumentasi sangat membantu. Sertakan langkah reproduksi serta hasil tes tanpa data akun pribadi.
-
-## Lisensi dan kredit
-
-Kode SYNERA memakai [MIT](LICENSE). Komponen Muse CLI yang diadaptasi mempertahankan [pemberitahuan lisensinya](src-tauri/muse-agent-engine/LICENSE-MUSE-CLI). Dependensi pihak ketiga mengikuti lisensi masing-masing.
+Catatan rilis versi ini: [docs/release-notes-v1.0.9.md](docs/release-notes-v1.0.9.md). Sebelumnya: [docs/release-notes-v1.0.1.md](docs/release-notes-v1.0.1.md).

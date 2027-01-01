@@ -32,7 +32,7 @@ api.onTerminalOutput?.(v=>{const k=v.room;if(!k)return;wsTerminal.set(k,((wsTerm
 api.onWorkStatus?.(v=>{v3WorkStatus(v);const k=v.room,j=v.job;if(!k||!j)return;const w=wsState(k),changed=j.changed||[],sig=JSON.stringify(changed);if(changed.length&&w.changed!==sig){w.changed=sig;w.fileRows=null;}if(j.status!=='running')w.seen.delete('terminal-live')});
 function wsRows(rows){return rows.length?'<div class="ws-timeline">'+rows.map(r=>'<div class="ws-step"><span class="ws-step-mark '+e(r.status||'')+'">'+icon(r.status==='done'?'checkcircle':r.status==='failed'||r.status==='blocked'?'shield':r.stage==='browser'?'globe':'activity','sm')+'</span><div><strong>'+e(r.title)+'</strong><small>'+e(r.who||'SYNERA')+' · '+e(new Date(r.at||Date.now()).toLocaleTimeString(uiLang==='en'?'en-US':'id-ID'))+'</small></div></div>').join('')+'</div>':'<p class="ws-empty">'+wt('Aktivitas nyata akan muncul saat AI bekerja.','Actual activity will appear as AI works.')+'</p>'}
 function wsTimeline(compact=false){
- const all=wsEvents.get(room)||[],logs=(job?.log||[]).slice(-35).map(l=>({who:l.who,title:String(l.text||'').slice(0,450),at:l.at,status:'',stage:'work'})),rows=[...all,...logs].sort((a,b)=>(a.at||0)-(b.at||0)).slice(compact?-8:-70);
+ const all=(wsEvents.get(room)||[]).map(r=>r.stage==='browser'?r:{...r,title:localizedWorkLog(r.title).text}),logs=(job?.log||[]).slice(-35).map(l=>({who:l.who,title:localizedWorkLog(String(l.text||'').slice(0,450),l).text,at:l.at,status:'',stage:'work'})),rows=[...all,...logs].sort((a,b)=>(a.at||0)-(b.at||0)).slice(compact?-8:-70);
  if(!rows.length)return '';if(!compact)return wsRows(rows);
  const active=Boolean((typingByRoom.get(room)||[]).length||job?.running||[...wsActiveRuns.keys()].some(k=>k.startsWith(room+'|')));
  return '<details class="ws-activity-summary" '+(active?'open':'')+'><summary>'+icon(active?'activity':'history','sm')+'<span>'+e(active?wt('AI sedang bekerja','AI is working'):wt('Riwayat aktivitas sesi','Session activity'))+'</span><small>'+rows.length+' event</small></summary>'+wsRows(rows)+'</details>';
@@ -88,7 +88,7 @@ function refreshWorkspace(force=false){
 }
 async function wsSyncNative(){
  if(wsNativeBusy)return;const w=wsState(),host=$('#ws-browser-host');if(w.releasePending)return;let desired=null;
- if(currentPage==='chat'&&w.open&&w.tab==='browser'&&w.dock&&host&&!$('#dialog')?.open&&!document.hidden){const r=host.getBoundingClientRect(),s=window.devicePixelRatio||1,left=Math.max(0,Math.ceil(r.left*s)),top=Math.max(0,Math.ceil(r.top*s)),right=Math.min(Math.floor(innerWidth*s),Math.floor(r.right*s)),bottom=Math.min(Math.floor(innerHeight*s),Math.floor(r.bottom*s));if(right-left>=120&&bottom-top>=100)desired={...w.dock,rect:{x:left,y:top,width:right-left,height:bottom-top}}}
+ if(currentPage==='chat'&&w.open&&w.tab==='browser'&&w.dock&&host&&!document.querySelector('dialog[open]')&&!document.hidden){const r=host.getBoundingClientRect(),s=window.devicePixelRatio||1,left=Math.max(0,Math.ceil(r.left*s)),top=Math.max(0,Math.ceil(r.top*s)),right=Math.min(Math.floor(innerWidth*s),Math.floor(r.right*s)),bottom=Math.min(Math.floor(innerHeight*s),Math.floor(r.bottom*s));if(right-left>=120&&bottom-top>=100)desired={...w.dock,rect:{x:left,y:top,width:right-left,height:bottom-top}}}
  const key=JSON.stringify(desired);if(key===wsNativeKey){if(desired&&wsNativeApplied)host?.classList.add('ws-docked');return}wsNativeBusy=true;
  try{if(wsNativeApplied&&(!desired||desired.room!==wsNativeApplied.room||desired.member!==wsNativeApplied.member||desired.tabId!==wsNativeApplied.tabId)){const prev=wsNativeApplied;wsNativeApplied=null;await api.dockBrowser({...prev,rect:null})}
  if(desired){const r=await api.dockBrowser(desired);if(r?.ok){wsNativeApplied=desired;$('#ws-browser-host')?.classList.add('ws-docked')}else{wsNativeKey='';notify((r?.error||'Browser dock unavailable')+' — tutup lalu buka kembali panel untuk mencoba lagi.');return}}wsNativeKey=key}
@@ -98,7 +98,7 @@ function wsTools(){modal(wt('Alat workspace','Workspace tools'),'<div class="ws-
 async function wsAct(name,el){const w=wsState();switch(name){
  case 'ws-collapse':if(browserFocus()){w.focusExpanded=!w.focusExpanded;wsApplyLayout();return;}wsCollapsed=!wsCollapsed;localStorage.setItem('synera-layout-left-v3',wsCollapsed?'collapsed':'expanded');wsApplyLayout();if(currentPage==='settings')renderPage();return;
  case 'ws-toggle':w.focusExpanded=false;if(currentPage!=='chat'){go('chat');wsState().open=true;wsState().dismissed=false}else{w.open=!w.open;w.dismissed=!w.open}wsMax=false;wsApplyLayout();refreshWorkspace(true);return;
- case 'ws-close':w.focusExpanded=false;w.open=false;w.dismissed=true;wsMax=false;wsApplyLayout();return;
+ case 'ws-close':for(const video of $$('#ws-content video'))video.pause();w.focusExpanded=false;w.open=false;w.dismissed=true;wsMax=false;wsApplyLayout();return;
  case 'ws-max':wsMax=!wsMax;wsApplyLayout();return;
  case 'ws-pin':w.pin=!w.pin;refreshWorkspace(true);return;
  case 'ws-auto':wsAuto=!wsAuto;localStorage.setItem('synera-layout-auto',String(wsAuto));refreshWorkspace(true);return;
@@ -108,9 +108,9 @@ async function wsAct(name,el){const w=wsState();switch(name){
  case 'ws-browser-card':{if(w.control?.takenOver&&w.dock?.cardId!==el.dataset.card)throw Error('Selesaikan kontrol browser aktif terlebih dahulu.');w.dismissed=false;const m=(messages.get(room)||[]).find(m=>m.browser&&wsBrowserData(m).cardId===el.dataset.card);w.selectedBrowser=m||null;wsSelect('browser');return}
  case 'ws-takeover':case 'ws-handback':await browserOwnerAction(name,el);return;
  case 'ws-browser-nav':case 'ws-browser-new':case 'ws-browser-switch':case 'ws-browser-close-tab':await browserNavAction(name,el);return;
- case 'ws-files-root':if(!wsClearPreview(w))return;if(!projectPath)throw Error('Pilih folder proyek dahulu');await wsLoad(projectPath,true);return;
- case 'ws-browse':if(!wsClearPreview(w))return;await wsLoad(el.dataset.path,true);return;
- case 'ws-read-file':{const origin=room;if(!wsClearPreview(w))return;await wsLoad(el.dataset.path,false);if(!w.err&&w.file&&room===origin)wsCodeEditor(w.file.content,w.file.path.split(/[\\/]/).pop(),{path:w.file.path});return;}
+ case 'ws-files-root':await window.syneraBoot.loadPreview();if(!await wsClearPreview(w))return;if(!projectPath)throw Error('Pilih folder proyek dahulu');await wsLoad(projectPath,true);return;
+ case 'ws-browse':await window.syneraBoot.loadPreview();if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,true);return;
+ case 'ws-read-file':{const origin=room;await window.syneraBoot.loadPreview();if(!await wsClearPreview(w))return;await wsLoad(el.dataset.path,false);if(!w.err&&w.file&&room===origin)await wsCodeEditor(w.file.content,w.file.path.split(/[\\/]/).pop(),{path:w.file.path});return;}
 }}
 document.addEventListener('click',ev=>{const el=ev.target.closest('#app [data-act^="ws-"]');if(!el)return;ev.preventDefault();ev.stopImmediatePropagation();wsAct(el.dataset.act,el).catch(err=>notify(err.message||String(err)))},true);
 let wsDragging=false,wsLeftOverlay=false;
@@ -119,5 +119,5 @@ document.addEventListener('pointermove',ev=>{if(!wsDragging)return;const l=$('.c
 document.addEventListener('pointerup',()=>{if(wsDragging){wsDragging=false;localStorage.setItem('synera-layout-width-v3',String(wsWidth));wsSyncNative()}});
 document.addEventListener('pointercancel',()=>{wsDragging=false});
 document.addEventListener('keydown',ev=>{if(ev.target.id==='ws-grip'&&['ArrowLeft','ArrowRight'].includes(ev.key)){ev.preventDefault();const next=Math.max(30,Math.min(75,(browserFocus()?wsState().browserWidth||68:wsWidth)+(ev.key==='ArrowLeft'?2:-2)));if(browserFocus())wsState().browserWidth=next;else wsWidth=next;localStorage.setItem('synera-layout-width-v3',String(wsWidth));wsApplyLayout()}});
-setInterval(()=>{refreshWorkspace();browserRefreshFrames();},350);
+setInterval(()=>{if(document.hidden||currentPage!=="chat")return;refreshWorkspace();browserRefreshFrames();},600);
 window.addEventListener('resize',()=>{wsApplyLayout();wsSyncNative()});document.addEventListener('visibilitychange',wsSyncNative);

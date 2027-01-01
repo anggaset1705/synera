@@ -91,7 +91,9 @@ function routeTargets(sender, text, members) {
   //    Frasa yang lebih panjang menang: "qa visual" -> Nadia, bukan Yoga.
   const hits = [];
   for (const member of others) {
-    const keys = ROLE_KEYS[firstName(member)] || [];
+        const builtIn=require('./role-skills').roleKeys(member);
+    const keys=(builtIn||(!String(member.role||'').trim()?ROLE_KEYS[firstName(member)]:[String(member.role||'').trim().toLowerCase(),...require('./universal-skills').tokens(member.role)])||[]).slice();
+    if(Array.isArray(member.skillCapabilities))for(const label of member.skillCapabilities)if(typeof label==='string'&&label.trim().length>=4)keys.push(label.trim().toLowerCase());
     let best = 0;
     for (const k of keys) {
       const kk = k.replace(/-/g, ' ');
@@ -106,7 +108,7 @@ function routeTargets(sender, text, members) {
   // Semua peran yang kena menerima, kecuali frasa spesifik menelan yang
   // umum: "qa visual" -> Nadia saja, "qa"-nya Yoga tidak ikut.
   let out = hits.map((h) => h.member);
-  if (norm.indexOf(' qa visual ') !== -1) out = out.filter((m) => firstName(m) !== 'yoga');
+  if (norm.indexOf(' qa visual ') !== -1 && out.some(m=>firstName(m)==='nadia'&&!String(m.role||'').trim())) out = out.filter((m) => firstName(m) !== 'yoga'||String(m.role||'').trim());
   return out;
 }
 

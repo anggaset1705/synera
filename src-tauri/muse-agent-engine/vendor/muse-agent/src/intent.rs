@@ -419,6 +419,21 @@ fn requests_command(text: &str) -> bool {
             .split(|c| matches!(c, '\r' | '\n' | ';' | '!' | '?'))
             .next()
             .unwrap_or("");
+        // Commas do not cancel a coordinated English prohibition.
+        // An explicit transition to a positive command still wins.
+        let sentence_prefix = before
+            .rsplit(|c| matches!(c, '\r' | '\n' | ';' | '.' | '!' | '?'))
+            .next()
+            .unwrap_or("")
+            .trim();
+        let coordinated_prohibition = sentence_prefix.contains(',')
+            && re(r"^(?:please\s+)?(?:do not|don't|never)\b").is_match(sentence_prefix)
+            && !re(r"\b(?:but|however|instead|then|afterwards|nevertheless|please run|please execute)\b").is_match(sentence_prefix)
+            && (re(r",\s*(?:or|and)\s+\w+").is_match(tail)
+                || re(r"\b(?:or|and)\s*$").is_match(sentence_prefix));
+        if coordinated_prohibition {
+            continue;
+        }
         if re(r"\b(dung|cho|khong|chua|do not|don't|never)(?: can)?(?: tu)?(?: dong)?$")
             .is_match(clause)
             || re(r"^.*\b(co can|tai sao|vi sao|nghia la gi|de lam gi|why|what happens)\b")
@@ -539,5 +554,24 @@ pub fn unambiguous_edit_filename(prompt: &str) -> Option<String> {
         matches.pop()
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod synera_coordinated_prohibition_tests {
+    use super::{required, work};
+    #[test]
+    fn negative_command_list_does_not_require_shell() {
+        let task = "@Roland Create only qa-result.txt with the exact text SYNERA QA 101 PASS. Read it back to verify. Do not modify any existing file, run scripts, use the terminal, or commit.";
+        let flags = required(task);
+        assert_eq!(flags & (work::COMMAND | work::COMMAND_VERIFIED), 0);
+        assert_ne!(flags & work::READ, 0);
+        assert_ne!(flags & work::EDIT, 0);
+    }
+    #[test]
+    fn positive_command_remains_required() {
+        for task in ["Do not modify files, then run npm test.", "Do not change files. Run npm test.", "Create a file, run npm test."] {
+            assert_ne!(required(task) & work::COMMAND, 0, "{task}");
+        }
     }
 }

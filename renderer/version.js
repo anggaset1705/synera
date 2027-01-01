@@ -1,1 +1,1 @@
-window.SYNERA_VERSION="0.14.4";
+window.SYNERA_VERSION="1.0.9";

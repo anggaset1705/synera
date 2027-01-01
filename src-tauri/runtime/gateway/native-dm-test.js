@@ -11,7 +11,7 @@ const {chatScope}=require('./rooms');
   const native=async(method,p)=>{
    calls.push([method,p.id,p.url]);
    if(method==='dm-create'){assert(!views.has(p.id));views.set(p.id,p.url);}
-   if(method==='dm-close')views.delete(p.id);
+   if(method==='dm-close'||method==='dm-sleep')views.delete(p.id);
    if(method==='dm-url')return views.get(p.id);
    if(method==='dm-downloads')return downloads.get(p.id)||0;
    if(method==='dm-evaluate')return states.get(p.id);
@@ -30,7 +30,7 @@ const {chatScope}=require('./rooms');
   now=2000;await mgr.tick();assert(views.has(a.id),'generation must stay awake');
   states.set(a.id,{composer:true,pageKey:'https://muse.ai/thread/new-dm',composerText:'draft'});
   now=4000;await mgr.tick();assert(views.has(a.id),'draft must stay awake');
-  states.set(a.id,{composer:true,pageKey:'https://muse.ai/thread/new-dm',text:'done',userCount:1,count:1});
+  states.set(a.id,{composer:true,pageKey:'https://muse.ai/thread/new-dm',text:'done',userCount:1,count:1,providerActivity:{state:'idle'}});
   downloads.set(a.id,1);now=6000;await mgr.tick();assert(views.has(a.id),'download must stay awake');
   downloads.set(a.id,0);now=8000;await mgr.tick();assert(views.has(a.id));
   now=24000;await mgr.tick();assert(!views.has(a.id),'safe hidden DM should sleep');

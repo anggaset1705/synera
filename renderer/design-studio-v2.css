@@ -39,7 +39,7 @@
 .ds .ds-kindbtns svg{width:12px;height:12px}
 #app[data-workspace="v3"] .ds .ds-stage{background-color:var(--ds-stage);background-image:radial-gradient(var(--ds-dot) .65px,transparent .65px);background-size:18px 18px}
 .ds .ds-art{border-radius:0;box-shadow:0 4px 20px #0002}
-.ds .ds-art-label{font-weight:600;color:var(--ds-muted);max-width:none}
+.ds .ds-art-label{font-weight:600;color:var(--ds-muted)}
 .ds .ds-el{color:initial}
 #app[data-workspace="v3"] .ds .ds-tools{top:auto;left:50%;bottom:20px;transform:translateX(-50%);display:flex;flex-direction:row;gap:2px;background:var(--ds-panel);border:1px solid var(--ds-line);padding:5px;border-radius:10px;box-shadow:var(--ds-shadow)}
 .ds .ds-tools button{width:32px;height:32px;border-radius:6px}

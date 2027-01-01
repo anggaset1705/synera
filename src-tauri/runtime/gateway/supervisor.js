@@ -60,7 +60,7 @@ class Supervisor {
 
   restore() {
     try {
-      const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const data = require('./safe-json').loadJson(this.file).value || {};
       for (const [id, v] of Object.entries(data)) {
         if (v && typeof v.task === 'string') this.tasks.set(id, v);
       }
@@ -69,8 +69,7 @@ class Supervisor {
 
   save() {
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify(Object.fromEntries(this.tasks), null, 2));
+      require('./safe-json').saveJson(this.file, Object.fromEntries(this.tasks));
     } catch { /* persisten gagal tidak boleh menjatuhkan gateway */ }
   }
 

@@ -98,12 +98,9 @@ class GitHost {
   }
 
   _writeAll(data) {
-    const dir = path.dirname(this.credentialsPath);
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    // Tulis ke file sementara lalu rename, supaya tidak ada file setengah jadi.
-    const tmp = this.credentialsPath + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, this.credentialsPath);
+    fs.mkdirSync(path.dirname(this.credentialsPath), { recursive: true, mode: 0o700 });
+    // Atomik, tetapi tanpa salinan: token hanya boleh ada di satu file.
+    require('./safe-json').saveJson(this.credentialsPath, data, { backup: false, mode: 0o600 });
     try { fs.chmodSync(this.credentialsPath, 0o600); } catch { /* Windows: abaikan */ }
   }
 
