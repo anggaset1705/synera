@@ -1,3 +1,4 @@
+const et=(id,en,zh)=>{const l=localStorage.getItem('synera-lang');return l==='zh'?(zh??en):l==='en'?en:id;};
 (function(){
 // Kantor AI — logika renderer.
 // Chat grup/DM lokal, routing sapaan terarah, kartu anggota,
@@ -228,12 +229,12 @@ function richText(text) {
   if(named&&window.SyneraSyntax.lang(named[2],named[3])!=='text')source=named[1]+'\n\x60\x60\x60'+named[2]+'\n'+named[3]+'\n\x60\x60\x60';
  }
  const parts=source.split(/\x60\x60\x60([\w.+#-]*)[ \t]*\r?\n?([\s\S]*?)\x60\x60\x60/g);
- const en=localStorage.getItem('synera-lang')==='en';let out='';
+ let out='';
  for(let i=0;i<parts.length;i+=3){
   if(parts[i])out+=esc(parts[i]).replace(/\n/g,'<br>');
   if(parts[i+2]!==undefined){
    const code=parts[i+2].replace(/\r?\n$/,''),lang=window.SyneraSyntax.lang(parts[i+1],code),attrs='data-code="'+esc(code)+'" data-lang="'+esc(lang)+'"';
-   out+='<div class="code-block"><div class="code-head"><span>'+chatIcon('code')+esc(lang)+'</span><span class="code-actions">'+iconAction('code-copy',attrs,en?'Copy code':'Salin kode','copy')+iconAction('code-dl',attrs,en?'Download code':'Unduh kode','download')+iconAction('code-open',attrs,en?'Open in Workspace':'Buka Workspace','expand')+'</span></div><div class="syntax-body" tabindex="0">'+window.SyneraSyntax.lines(code,lang)+'</div></div>';
+   out+='<div class="code-block"><div class="code-head"><span>'+chatIcon('code')+esc(lang)+'</span><span class="code-actions">'+iconAction('code-copy',attrs,et('Salin kode','Copy code','复制代码'),'copy')+iconAction('code-dl',attrs,et('Unduh kode','Download code','下载代码'),'download')+iconAction('code-open',attrs,et('Buka Workspace','Open in Workspace','在工作区打开'),'expand')+'</span></div><div class="syntax-body" tabindex="0">'+window.SyneraSyntax.lines(code,lang)+'</div></div>';
   }
  }
  return out;
@@ -244,20 +245,20 @@ const fileSize=n=>n>=1024*1024?(n/(1024*1024)).toFixed(1)+' MB':Math.max(1,Math.
 function mediaHtml(files){
  return (files||[]).map(f=>{
   const preview=typeof f.preview==='string'&&/^(?:file:\/\/\/|asset:\/\/localhost\/|http:\/\/asset\.localhost\/)/i.test(f.preview)?esc(f.preview):'';
-  const en=localStorage.getItem('synera-lang')==='en',view=en?'Open in Workspace':'Buka di Workspace',id=esc(f.id),isMedia=['image','video'].includes(f.kind)&&preview;
+  const view=et('Buka di Workspace','Open in Workspace','在工作区打开'),id=esc(f.id),isMedia=['image','video'].includes(f.kind)&&preview;
   const w=Number(f.width),h=Number(f.height),valid=w>0&&h>0&&Number.isFinite(w)&&Number.isFinite(h);
   const width=valid?Math.min(640,440*w/h):f.kind==='video'?480:320;
   const cls='attachment-card '+(isMedia?'attachment-visual':'attachment-document'),sizing=isMedia?' style="--media-width:'+Math.round(width)+'px"':'';
   const image=f.kind==='image'&&preview?'<button type="button" class="media-open" data-act="media-preview" data-id="'+id+'" title="'+view+'" aria-label="'+view+'"><img class="chat-img" src="'+preview+'" alt="'+esc(f.name)+'" loading="lazy" decoding="async"'+(valid?' width="'+w+'" height="'+h+'"':'')+'></button>':'';
   const video=f.kind==='video'&&preview?'<video class="chat-video" src="'+preview+'" controls preload="none" playsinline'+(valid?' width="'+w+'" height="'+h+'"':'')+'></video>':'';
   const dimensions=valid?' · '+w+' × '+h+' px':'';
-  const quality=f.quality==='original'?(en?' · Original':' · Unduhan asli'):f.quality==='display'?(en?' · Provider display':' · Versi tampilan layanan'):f.quality==='display-reencoded'?(en?' · Gemini preview':' · Pratinjau Gemini'):f.quality==='claude-export'?' · Claude PNG':f.quality==='claude-preview'?' · Artifact preview':'';
+  const quality=f.quality==='original'?(et(' · Unduhan asli',' · Original',' · 原始')):f.quality==='display'?(et(' · Versi tampilan layanan',' · Provider display',' · 服务商显示版')):f.quality==='display-reencoded'?(et(' · Pratinjau Gemini',' · Gemini preview',' · Gemini 预览')):f.quality==='claude-export'?' · Claude PNG':f.quality==='claude-preview'?' · Artifact preview':'';
   const stored=f.kind!=='artifact';
-  const meta=esc(stored?fileSize(f.size)+dimensions+quality:'Claude Artifact · '+(en?'Account access':'Akses akun'));
+  const meta=esc(stored?fileSize(f.size)+dimensions+quality:'Claude Artifact · '+(et('Akses akun','Account access','账号访问')));
   const info='<div class="attachment-details"><span class="attachment-name" title="'+esc(f.name)+'">'+esc(f.name)+'</span><small title="'+meta+'">'+meta+'</small></div>';
   const head=isMedia?image+video+info:'<button type="button" class="attachment-file-open" data-act="media-preview" data-id="'+id+'" title="'+view+'"><span class="attachment-file-symbol">'+chatIcon('file')+'</span>'+info+'</button>';
   const attrs='data-file-id="'+id+'"';
-  const actions=(f.artifact?iconAction('attachment-open-artifact',attrs,en?'Open original artifact':'Buka artifact asli','expand'):'')+(stored?iconAction('attachment-save',attrs,en?'Download':'Unduh','download')+iconAction('attachment-forward',attrs,en?'Forward':'Teruskan','forward'):'')+(isMedia?iconAction('media-preview-link','data-act="media-preview" data-id="'+id+'"',view,'expand'):'');
+  const actions=(f.artifact?iconAction('attachment-open-artifact',attrs,et('Buka artifact asli','Open original artifact','打开原始 artifact'),'expand'):'')+(stored?iconAction('attachment-save',attrs,et('Unduh','Download','下载'),'download')+iconAction('attachment-forward',attrs,et('Teruskan','Forward','转发'),'forward'):'')+(isMedia?iconAction('media-preview-link','data-act="media-preview" data-id="'+id+'"',view,'expand'):'');
   return '<div class="'+cls+'"'+sizing+'>'+head+'<div class="attachment-actions">'+actions+'</div></div>';
  }).join('');
 }
@@ -271,18 +272,18 @@ function renderAttachmentDraft(){
   for(const f of files){
     const item=document.createElement('div');item.className='attachment-chip';
     const name=document.createElement('span');name.textContent=f.name+' · '+fileSize(f.size);
-    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.title='Buang lampiran';
+    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.title=et('Buang lampiran','Remove attachment','移除附件');
     remove.addEventListener('click',()=>{draftFiles.set(thread,draftFor(thread).filter(x=>x.id!==f.id));renderAttachmentDraft();});
     item.append(name,remove);box.appendChild(item);
   }
   if(files.length&&groupOf(thread)){
-    const note=document.createElement('small');note.className='attachment-route';note.textContent='Tanpa @nama atau sapaan terarah, lampiran dikirim ke semua anggota grup.';box.appendChild(note);
+    const note=document.createElement('small');note.className='attachment-route';note.textContent=et('Tanpa @nama atau sapaan terarah, lampiran dikirim ke semua anggota grup.','Without an @name or directed greeting, attachments are sent to all group members.','没有 @名称 或定向问候时，附件将发送给所有群组成员。');box.appendChild(note);
   }
 }
 function addDraftFiles(key,files){if(!roomKeys().includes(key))return false;
   const all=[...draftFor(key),...(files||[])].filter((f,i,a)=>a.findIndex(x=>x.id===f.id)===i);
   if(all.length>5||all.reduce((n,f)=>n+f.size,0)>150*1024*1024){
-    attachmentNotice('Maksimal 5 lampiran dan total 150 MB per pesan. Buang lampiran sebelum menambah lagi.');return false;
+    attachmentNotice(et('Maksimal 5 lampiran dan total 150 MB per pesan. Buang lampiran sebelum menambah lagi.','Maximum 5 attachments and 150 MB total per message. Remove an attachment before adding more.','每条消息最多 5 个附件，总计 150 MB。添加更多前请先移除附件。'));return false;
   }
   draftFiles.set(key,all);if(thread===key)renderAttachmentDraft();return true;
 }
@@ -291,7 +292,7 @@ async function chooseFiles(dropped){
   try{
     const res=dropped?await window.kantor.dropAttachments(dropped):await window.kantor.pickAttachments();
     if(!res.ok)attachmentNotice(res.error);else addDraftFiles(key,res.files);
-  }catch(err){attachmentNotice('Lampiran gagal: '+String(err.message||err));}
+  }catch(err){attachmentNotice(et('Lampiran gagal: ','Attachment failed: ','附件失败：')+String(err.message||err));}
   finally{button.disabled=false;}
 }
 let forwardFile=null;
@@ -678,7 +679,6 @@ $('member-save').onclick=async()=>{
 };
 function confirmDeleteMember(m){
  return new Promise(resolve=>{
-  const en=localStorage.getItem('synera-lang')==='en';
   const overlay=document.createElement('div');
   overlay.id='delete-member-confirm';
   overlay.setAttribute('role','alertdialog');
@@ -687,17 +687,17 @@ function confirmDeleteMember(m){
   const card=document.createElement('div');
   card.style.cssText='width:min(480px,100%);border-radius:18px;padding:24px;background:var(--surface,#fff);color:var(--ink,#172033);box-shadow:0 24px 70px rgba(0,0,0,.35);border:1px solid var(--line,#dbe3ef)';
   const title=document.createElement('h2');
-  title.textContent=en?('Remove '+m.name+'?'):('Hapus '+m.name+'?');
+  title.textContent=et('Hapus '+m.name+'?','Remove '+m.name+'?','移除 '+m.name+'？');
   title.style.cssText='margin:0 0 12px;font-size:22px';
   const body=document.createElement('p');
-  body.textContent=en?('Remove '+m.name+' from SYNERA and every group? Any draft or unconfirmed message will be discarded. The member session/profile, PC permission, and DM data in SYNERA will be cleaned. Project files will not be deleted.'):('Hapus '+m.name+' dari SYNERA dan semua grup? Draf atau pesan yang belum terkonfirmasi akan dibuang. Sesi/profil anggota, izin kendali PC, dan data DM di SYNERA akan dibersihkan. File proyek tidak ikut dihapus.');
+  body.textContent=et('Hapus '+m.name+' dari SYNERA dan semua grup? Draf atau pesan yang belum terkonfirmasi akan dibuang. Sesi/profil anggota, izin kendali PC, dan data DM di SYNERA akan dibersihkan. File proyek tidak ikut dihapus.','Remove '+m.name+' from SYNERA and every group? Any draft or unconfirmed message will be discarded. The member session/profile, PC permission, and DM data in SYNERA will be cleaned. Project files will not be deleted.','将 '+m.name+' 从 SYNERA 和所有群组中移除？任何草稿或未确认消息将被丢弃。该成员在 SYNERA 中的会话/资料、PC 权限和私信数据将被清理。项目文件不会被删除。');
   body.style.cssText='margin:0 0 22px;line-height:1.55;color:var(--muted,#5b6b82)';
   const row=document.createElement('div');
   row.style.cssText='display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap';
   const cancel=document.createElement('button');
-  cancel.type='button';cancel.className='btn-ghost';cancel.textContent=en?'Cancel':'Batal';cancel.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid var(--line,#dbe3ef);background:transparent;color:inherit;cursor:pointer;font-weight:600';
+  cancel.type='button';cancel.className='btn-ghost';cancel.textContent=et('Batal','Cancel','取消');cancel.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid var(--line,#dbe3ef);background:transparent;color:inherit;cursor:pointer;font-weight:600';
   const accept=document.createElement('button');
-  accept.type='button';accept.className='btn-danger';accept.textContent=en?'Remove account':'Tetap hapus';accept.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid #dc2626;background:#dc2626;color:#fff;cursor:pointer;font-weight:700';
+  accept.type='button';accept.className='btn-danger';accept.textContent=et('Tetap hapus','Remove account','移除账号');accept.style.cssText='padding:10px 16px;border-radius:10px;border:1px solid #dc2626;background:#dc2626;color:#fff;cursor:pointer;font-weight:700';
   const done=value=>{document.removeEventListener('keydown',onKey);overlay.remove();resolve(value);};
   const onKey=e=>{if(e.key==='Escape')done(false);};
   cancel.onclick=()=>done(false);
@@ -720,7 +720,8 @@ $('member-delete').onclick=async()=>{
 let editingGroup=null;
 function openGroupModal(g=null){
  editingGroup=g;const box=$('group-member-list');box.replaceChildren();
- $('group-modal-title').textContent=g?'Pengaturan Grup':'Buat Grup';
+ $('group-modal-title').textContent=g?et('Pengaturan Grup','Group settings','群组设置'):et('Buat Grup','Create group','创建群组');
+ $('group-delete').textContent=et('Hapus grup','Delete group','删除群组');$('group-cancel').textContent=et('Batal','Cancel','取消');$('group-save').textContent=et('Simpan','Save','保存');
  $('group-name').value=g?.name||'';$('group-delete').hidden=!g;$('group-error').textContent='';
  for(const m of members){const label=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.value=m.accountId;cb.checked=!!g&&(g.all||g.memberIds.includes(m.accountId));
   label.append(cb,document.createTextNode(m.name+' · '+m.role));box.append(label);}
@@ -743,7 +744,7 @@ $('group-save').onclick=async()=>{
  }catch(e){err.textContent=String(e.message||e);}finally{btn.disabled=false;}
 };
 $('group-delete').onclick=async()=>{
- const g=editingGroup;if(!g||!await syneraAsk(localStorage.getItem('synera-lang')==='en'?'Delete the group '+g.name+'? Members and project files stay.':'Hapus grup '+g.name+'? Anggota dan file di folder proyek tetap aman.',{danger:true,ok:localStorage.getItem('synera-lang')==='en'?'Delete group':'Hapus grup'}))return;
+ const g=editingGroup;if(!g||!await syneraAsk(et('Hapus grup '+g.name+'? Anggota dan file di folder proyek tetap aman.','Delete the group '+g.name+'? Members and project files stay.','删除群组 '+g.name+'？成员和项目文件夹中的文件将保留。'),{danger:true,ok:et('Hapus grup','Delete group','删除群组')}))return;
  const btn=$('group-delete');btn.disabled=true;
  try{const res=await window.kantor.officeGroupChange({room:g.id,remove:true});if(!res.ok)throw Error(res.error);
   groups.splice(groups.indexOf(g),1);forgetRoom(g.id);$('group-modal').hidden=true;officeRefresh();

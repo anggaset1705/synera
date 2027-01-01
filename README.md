@@ -129,7 +129,7 @@ Dark theme, English interface:
 
 ### Comfort and updates
 
-- **Dark and light theme**, and an **English / Indonesian** interface â€” menus, panels, notifications, and live status lines all follow your choice. Member replies follow the language you write in.
+- **Dark and light theme**, and an **English / Indonesian / Simplified Chinese** interface â€” menus, panels, notifications, and live status lines all follow your choice. Member replies follow the language you write in.
 - Overview, Chat, Members, Project, Design Studio, Skills, Activity, and Settings in one window. The machinery works behind the scenes and Activity keeps the evidence.
 - **In-app updates:** a badge on the bell shows when a new version is available; updating installs silently, the app restarts, and your data stays intact. The version shown in the app always matches the release it came from.
 

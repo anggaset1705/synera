@@ -7,16 +7,16 @@
  */
 (function(){
 'use strict';
-const english=()=>{try{return localStorage.getItem('synera-lang')==='en';}catch{return false;}};
+const uiLanguage=()=>{try{return localStorage.getItem('synera-lang')||'id';}catch{return 'id';}};
 let chain=Promise.resolve();
 function open(text,{ask,ok,cancel,danger=false}){
  return new Promise(resolve=>{
-  const en=english(),d=document.createElement('dialog'),body=document.createElement('p'),foot=document.createElement('div');
+  const lang=uiLanguage(),en=lang==='en',zh=lang==='zh',d=document.createElement('dialog'),body=document.createElement('p'),foot=document.createElement('div');
   d.className='synera-ask';d.setAttribute('role','alertdialog');d.dataset.mode=document.getElementById('app')?.dataset.mode||'light';
-  body.id='synera-ask-text';body.textContent=window.SYNERA_NOTICE?.translateMessage(text,en?'en':'id',typeof trText==='function'?trText:x=>x)??String(text??'');d.setAttribute('aria-labelledby',body.id);
+  body.id='synera-ask-text';body.textContent=window.SYNERA_NOTICE?.translateMessage(text,lang,typeof trText==='function'?trText:x=>x)??String(text??'');d.setAttribute('aria-labelledby',body.id);
   foot.className='synera-ask-foot';
   const add=(label,value,kind)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.className=kind;b.onclick=()=>d.close(value);foot.append(b);return b;};
-  const no=ask?add(cancel||(en?'Cancel':'Batal'),'no','plain'):null,yes=add(ok||(ask?(en?'Continue':'Lanjutkan'):(en?'Close':'Tutup')),'yes',danger?'danger':'primary');
+  const no=ask?add(cancel||(zh?'取消':en?'Cancel':'Batal'),'no','plain'):null,yes=add(ok||(ask?(zh?'继续':en?'Continue':'Lanjutkan'):(zh?'关闭':en?'Close':'Tutup')),'yes',danger?'danger':'primary');
   d.append(body,foot);document.body.append(d);
   d.addEventListener('close',()=>{const answer=d.returnValue==='yes';d.remove();window.dispatchEvent(new Event('resize'));resolve(answer);},{once:true});
   // Provider pages are native views above the page; they step aside while a dialog is open.
