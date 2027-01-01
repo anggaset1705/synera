@@ -6,15 +6,15 @@ function clipboardDraftHtml(key){
  const safePreview=f=>typeof f.preview==='string'&&/^(?:file:\/\/\/|asset:\/\/localhost\/|http:\/\/asset\.localhost\/)/i.test(f.preview)?e(f.preview):'';
  return files.map(f=>{
   const preview=safePreview(f),visual=preview&&['image','video'].includes(f.kind);
-  const label=wt('Buang lampiran','Remove attachment');
+  const label=wt('Buang lampiran','Remove attachment','移除附件');
   return '<div class="clipboard-chip '+(visual?'clipboard-visual':'clipboard-document')+'">'+(visual?(f.kind==='image'?'<img src="'+preview+'" alt="'+e(f.name)+'">':'<video src="'+preview+'" muted preload="metadata" playsinline></video>'):'<span class="clipboard-file-icon">'+icon('file')+'</span><span class="clipboard-file-info"><b title="'+e(f.name)+'">'+e(f.name)+'</b><small>'+e(engine.fileSize(f.size))+'</small></span>')+'<button type="button" class="clipboard-remove" data-act="remove-file" data-id="'+e(f.id)+'" title="'+label+'" aria-label="'+label+'">×</button></div>';
- }).join('')+(pending?'<div class="clipboard-chip clipboard-pending" role="status">'+e(wt('Menambahkan lampiran…','Adding attachments…'))+'</div>':'');
+ }).join('')+(pending?'<div class="clipboard-chip clipboard-pending" role="status">'+e(wt('Menambahkan lampiran…','Adding attachments…','正在添加附件…'))+'</div>':'');
 }
 async function importClipboardFiles(key,files){
  if(!key||!files.length)return false;
- if(clipboardPending.has(key)){notify(wt('Lampiran masih ditambahkan.','Attachments are still importing.'));return false}
+ if(clipboardPending.has(key)){notify(wt('Lampiran masih ditambahkan.','Attachments are still importing.','附件仍在导入中。'));return false}
  const existing=sessionFiles.get(key)||[];
- if(existing.length+files.length>5||files.some(f=>f.size<1||f.size>50*1024*1024)||[...existing,...files].reduce((n,f)=>n+f.size,0)>150*1024*1024){notify(wt('Maksimal 5 file, 50 MB/file, total 150 MB.','Maximum 5 files, 50 MB each, 150 MB total.'));return false}
+ if(existing.length+files.length>5||files.some(f=>f.size<1||f.size>50*1024*1024)||[...existing,...files].reduce((n,f)=>n+f.size,0)>150*1024*1024){notify(wt('Maksimal 5 file, 50 MB/file, total 150 MB.','Maximum 5 files, 50 MB each, 150 MB total.','最多 5 个文件，每个 50 MB，总计 150 MB。'));return false}
  clipboardPending.set(key,true);updateView(true);
  try{
   const r=await api.dropAttachments(files);if(!r?.ok)throw Error(r?.error||'Import failed');
