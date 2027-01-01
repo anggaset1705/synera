@@ -5,15 +5,15 @@
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const PROPS={text:['teks','text','文本'],fill:['warna isi','fill','填充颜色'],color:['warna teks','text colour','文本颜色'],fontSize:['ukuran huruf','font size','字号'],fontWeight:['tebal huruf','font weight','字重'],fontFamily:['jenis huruf','font','字体'],lineHeight:['jarak baris','line height','行高'],textAlign:['perataan teks','text alignment','文本对齐'],radius:['lengkung sudut','corner radius','圆角半径'],border:['garis tepi','border','边框'],shadow:['bayangan','shadow','阴影'],opacity:['transparansi','opacity','不透明度'],x:['posisi kiri','left position','左位置'],y:['posisi atas','top position','上位置'],w:['lebar','width','宽度'],h:['tinggi','height','高度'],rotation:['putaran','rotation','旋转'],src:['gambar','image','图片'],bg:['latar layar','screen background','屏幕背景'],link:['tujuan tombol','link target','链接目标']};
 const GROUPS=[
- ['conflict',['Berubah di dua tempat, pilih salah satu','Changed on both sides, choose one'],'两处都已更改，选择其一'],
- ['toCode',['Berubah di desain','Changed in the design'],'设计中已更改'],
- ['toDesign',['Berubah di kode','Changed in the code'],'代码中已更改'],
- ['newDesign',['Baru di desain','New in the design'],'设计中新增'],
- ['newCode',['Baru di kode','New in the code'],'代码中新增'],
- ['goneDesign',['Dihapus di desain, masih ada di kode','Deleted in the design, still in the code'],'设计中已删除，代码中仍有'],
- ['goneCode',['Hilang dari kode, masih ada di desain','Missing in the code, still in the design'],'代码中缺失，设计中仍有'],
- ['known',['Sudah berbeda sejak dihubungkan','Different since they were linked'],'链接以来一直不同'],
- ['twice',['Penandanya dipakai dua kali di halaman','The same marker is used twice in the page'],'同一标记在页面中使用两次']
+ ['conflict',['Berubah di dua tempat, pilih salah satu','Changed on both sides, choose one','两处都已更改，选择其一']],
+ ['toCode',['Berubah di desain','Changed in the design','设计中已更改']],
+ ['toDesign',['Berubah di kode','Changed in the code','代码中已更改']],
+ ['newDesign',['Baru di desain','New in the design','设计中新增']],
+ ['newCode',['Baru di kode','New in the code','代码中新增']],
+ ['goneDesign',['Dihapus di desain, masih ada di kode','Deleted in the design, still in the code','设计中已删除，代码中仍有']],
+ ['goneCode',['Hilang dari kode, masih ada di desain','Missing in the code, still in the design','代码中缺失，设计中仍有']],
+ ['known',['Sudah berbeda sejak dihubungkan','Different since they were linked','链接以来一直不同']],
+ ['twice',['Penandanya dipakai dua kali di halaman','The same marker is used twice in the page','同一标记在页面中使用两次']]
 ];
 const rgba=v=>{const m=/^(\d+),(\d+),(\d+),([\d.]+)$/.exec(String(v));return m?m[4]==='0'?'':m[4]==='1'?'#'+m.slice(1,4).map(x=>(+x).toString(16).padStart(2,'0')).join(''):'rgba('+m.slice(1,5).join(', ')+')':null;};
 function html(o){
@@ -59,9 +59,9 @@ function html(o){
   return esc(s==='none'?zh?'无':en?'none':'tidak ada':s==='ellipse'?zh?'圆形':en?'round':'bulat':s.length>70?s.slice(0,69)+'…':s)+(typeof x==='number'&&['fontSize','radius','x','y','w','h'].includes(i.prop)?' px':'');
  }
  function row(i){
-  const exists=i.prop==='exists',p=PROPS[i.prop]||[i.prop,i.prop],label=exists?'':' · '+p[L];
+  const exists=i.prop==='exists',p=PROPS[i.prop]||[i.prop,i.prop,i.prop],label=exists?'':' · '+p[L];
   const say={newDesign:i.agent?['Belum ada di halaman. Tempatnya perlu ditentukan agent.','Not in the page yet. An agent has to decide where it goes.','尚不在页面中。需要 Agent 决定其位置。']:['Akan ditulis ke kode.','Will be written to the code.','将写入代码。'],newCode:['Akan ditambahkan ke desain.','Will be added to the design.','将添加到设计。'],twice:['Perbaiki di kodenya: satu penanda untuk satu elemen.','Fix this in the code: one marker for one element.','在代码中修复：一个标记对应一个元素。']}[i.kind];
-  const pair={goneDesign:[['Hapus di kode','Delete in the code','在代码中删除'],['Kembalikan ke desain','Restore in the design','在设计中恢复']],goneCode:[['Tulis lagi di kode','Write it again','重新写入'],['Hapus di desain','Delete in the design','在设计中删除']],newCode:[null,['Tambahkan','Add','添加']],newDesign:[['Tulis','Write','写入'],null]}[i.kind]||[['Pakai desain','Use design'],['Pakai kode','Use code']];
+  const pair={goneDesign:[['Hapus di kode','Delete in the code','在代码中删除'],['Kembalikan ke desain','Restore in the design','在设计中恢复']],goneCode:[['Tulis lagi di kode','Write it again','重新写入'],['Hapus di desain','Delete in the design','在设计中删除']],newCode:[null,['Tambahkan','Add','添加']],newDesign:[['Tulis','Write','写入'],null]}[i.kind]||[['Pakai desain','Use design','使用设计'],['Pakai kode','Use code','使用代码']];
   const acts=i.kind==='twice'?'':['design','code'].map((side,k)=>pair[k]&&!(side==='design'&&i.agent||side==='code'&&i.oneWay)?btn('code-choose',esc(pair[k][L]),' data-key="'+esc(i.key)+'" data-side="'+side+'"','ds-small'):'').join('');
   const why=i.stuck?['Aturan lain di halaman ini masih menimpanya.','Another rule in this page still overrides it.','此页面中的另一条规则仍覆盖它。']:i.why==='children'?['Masih berisi elemen lain, jadi tidak dihapus.','Still contains other elements, so it was not deleted.','仍包含其他元素，因此未被删除。']:i.agent&&!exists?['Kalimat ini tersusun dari beberapa bagian, jadi kodenya diubah lewat agent.','This text is made of several parts, so an agent has to change the code.','此文本由几部分组成，因此需要 Agent 修改代码。']:i.why?['Belum bisa diubah otomatis.','Cannot be changed automatically yet.','尚不能自动更改。']:null;
   return '<div class="ds-code-row '+i.kind+'"><button type="button" class="ds-code-name" data-ds-act="code-show" data-id="'+esc(i.id)+'"><b>'+esc(i.id==='@board'?(zh?'屏幕':en?'Screen':'Layar'):i.name)+'</b>'+esc(label)+'</button>'+(exists?(say?'<small>'+esc(say[L])+'</small>':''):'<div class="ds-code-pair"><span><em>'+t('Desain','Design','设计')+'</em> '+value(i,'design')+'</span><span><em>'+t('Kode','Code','代码')+'</em> '+value(i,'code')+'</span></div>')+(why?'<small>'+esc(why[L])+'</small>':'')+(acts?'<div class="ds-btnrow">'+acts+'</div>':'')+'</div>';
@@ -75,9 +75,10 @@ function html(o){
  }
 }
 // What an agent has to finish in the code, as an ordinary chat task.
-function task(link,name,en){
- const list=(link.report?link.report.items:[]).filter(i=>i.agent||i.why||i.stuck).slice(0,20),L=en==='zh'?2:en?1:0;
- return (en==='zh'?'更新页面 '+link.page+'，使其遵循 Design Studio 中的设计「'+name+'」。保留每个 data-synera-id 属性。剩余差异：':en?'Update the page '+link.page+' so that it follows the design "'+name+'" in Design Studio. Keep every data-synera-id attribute. Remaining differences:':'Perbarui halaman '+link.page+' supaya mengikuti desain "'+name+'" di Design Studio. Pertahankan semua atribut data-synera-id. Perbedaan yang tersisa:')+'\n'+list.map((i,k)=>(k+1)+'. '+(i.prop==='exists'?(en==='zh'?'添加元素「':en?'add the element "':'tambahkan elemen "')+i.name+'" (data-synera-id="'+i.id+'")':i.name+' (data-synera-id="'+i.id+'"): '+(PROPS[i.prop]||[i.prop,i.prop])[L]+(en?' must be ':' harus ')+JSON.stringify(rgba(i.design)||i.design))).join('\n');
+function task(link,name,lang){
+ const L=lang==='zh'?'zh':lang==='en'?'en':'id',i=L==='zh'?2:L==='en'?1:0;
+ const list=(link.report?link.report.items:[]).filter(x=>x.agent||x.why||x.stuck).slice(0,20);
+ return (L==='zh'?'更新页面 '+link.page+'，使其遵循 Design Studio 中的设计「'+name+'」。保留每个 data-synera-id 属性。剩余差异：':L==='en'?'Update the page '+link.page+' so that it follows the design "'+name+'" in Design Studio. Keep every data-synera-id attribute. Remaining differences:':'Perbarui halaman '+link.page+' supaya mengikuti desain "'+name+'" di Design Studio. Pertahankan semua atribut data-synera-id. Perbedaan yang tersisa:')+'\n'+list.map((x,k)=>(k+1)+'. '+(x.prop==='exists'?(L==='zh'?'添加元素「':L==='en'?'add the element "':'tambahkan elemen "')+x.name+(L==='zh'?'」':'"')+' (data-synera-id="'+x.id+'")':x.name+' (data-synera-id="'+x.id+'"): '+(PROPS[x.prop]||[x.prop,x.prop,x.prop])[i]+(L==='zh'?' 应为 ':L==='en'?' must be ':' harus ')+JSON.stringify(rgba(x.design)||x.design))).join('\n');
 }
 const api={html,task,PROPS,rgba};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.SYNERA_DSCODE=api;

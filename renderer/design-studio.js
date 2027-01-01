@@ -1164,7 +1164,7 @@ function createElement(type, art, rect, extra) {
   var el = Object.assign({
     id: uid('el'), artboardId: art.id, parentId: null, type: type,
     name: names[type] || type, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-    text: type === 'text' ? (S.lang === 'en' ? 'Double-click to edit' : 'Klik dua kali untuk ubah') : '',
+    text: type === 'text' ? studioText('Klik dua kali untuk ubah', 'Double-click to edit', '双击编辑') : '',
     style: defaultStyle(type), layout: { mode: 'none', gap: 12, padding: 16, constraint: 'left' },
     prototype: { target: null }, componentId: null, tokenRefs: {}, owner: 'user'
   }, extra || {});
